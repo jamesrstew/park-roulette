@@ -16,7 +16,7 @@ import { fold, parkRouletteVcard } from "./vcard";
 import { VCARD_PHOTO_JPEG } from "./vcard-photo";
 
 describe("Weekend texts words", () => {
-  it("every text is GSM-7 and one segment (the MMS confirmation aside)", () => {
+  it("every reply is GSM-7 and one segment (the MMS confirmation aside)", () => {
     for (const [name, t] of Object.entries(TEXTS)) {
       expect(isGsm7(t), name).toBe(true);
       if (name !== "confirmation")
@@ -24,11 +24,26 @@ describe("Weekend texts words", () => {
       expect(t.startsWith("Park Roulette:"), name).toBe(true);
       if (name !== "stop") expect(t, name).toContain("STOP");
     }
-    // The MMS confirmation (with our contact card), word for word.
-    expect(TEXTS.confirmation).toBe(
-      "Park Roulette: You're in! One playground pick every Friday afternoon (up to 5/mo). Save this contact to see weekend previews. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
-    );
-    expect(TEXTS.confirmationSms).toContain("Reply HELP for help");
+    // The MMS confirmation (with our contact card) says to save the contact.
+    expect(TEXTS.confirmation).toMatch(/save this contact/i);
+    // Every reply that turns texts on keeps the carrier's required words.
+    for (const name of ["confirmation", "confirmationSms", "start"] as const)
+      for (const words of [
+        "Weekend Pick",
+        "text every Friday",
+        "Msg & data rates may apply.",
+        "Reply HELP for help, STOP to opt out.",
+      ])
+        expect(TEXTS[name], name).toContain(words);
+    expect(TEXTS.stop).toContain("Reply START to rejoin.");
+    // Carriers expect the program's name in HELP and STOP replies too.
+    for (const name of ["help", "stop"] as const)
+      expect(TEXTS[name], name).toContain("Weekend Pick");
+    // One exclamation point at most, and no dashes (docs/voice.md).
+    for (const [name, t] of Object.entries(TEXTS)) {
+      expect((t.match(/!/g) ?? []).length, name).toBeLessThanOrEqual(1);
+      expect(t, name).not.toMatch(/--| - /);
+    }
     expect(isGsm7("Curly ’quote’")).toBe(false);
     expect(isGsm7("dash — here")).toBe(false);
   });
@@ -49,9 +64,10 @@ describe("Weekend texts words", () => {
     expect(checkboxLine("sms-2026-11-20", null)).toBe(
       "Yes, text me a weekend park pick from Park Roulette at this number.",
     );
-    expect(TEXTS.help).toBe(
-      "Park Roulette: Weekend Pick, about 1 text a week on Fridays. Help: hello@parkroulette.quest. Msg & data rates may apply. Reply STOP to opt out.",
-    );
+    expect(TEXTS.help).toContain("hello@parkroulette.quest");
+    expect(TEXTS.help).toContain("Msg & data rates may apply.");
+    expect(TEXTS.help).toContain("STOP to opt out");
+    expect(TEXTS.help).toContain("every Friday");
     expect(TEXTS.help.length).toBeLessThanOrEqual(160);
     expect(prettyPhone("+15415550199")).toBe("(541) 555-0199");
   });

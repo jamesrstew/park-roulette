@@ -14,6 +14,7 @@ const ROUTES = [
   "api/news/check/route",
   "api/news/plan/route",
   "api/cron/news-send/route",
+  "api/cron/weekend-pick/route",
   "newsletter/[date]/post.png/route",
   "newsletter/[date]/weather.png/route",
   "newsletter/[date]/page",

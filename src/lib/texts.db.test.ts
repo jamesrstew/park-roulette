@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { testDbOn } from "@/lib/local-db";
+import { TEXTS } from "./texts";
 import { twilioSignature } from "./twilio-signature";
 
 /**
@@ -144,8 +145,7 @@ describe.skipIf(!local)("Weekend texts, against Postgres", () => {
         );
         const label = `${body} ${withType ? "with" : "without"} OptOutType`;
         if (withType) expect(r.text, label).not.toContain("<Message>");
-        else if (kind === "stop")
-          expect(r.text, label).toContain("You're unsubscribed");
+        else if (kind === "stop") expect(r.text, label).toContain(TEXTS.stop);
         else expect(r.text, label).toContain("Help: hello@parkroulette.quest");
         expect(await store.textsOn(A), label).toBe(kind !== "stop");
       }
@@ -186,7 +186,7 @@ describe.skipIf(!local)("Weekend texts, against Postgres", () => {
     });
     expect(sent).toEqual([]);
     expect((await store.sendPendingConfirmations(DAY)).sent).toBe(1);
-    expect(sent[0]).toContain("You're in!");
+    expect(sent[0]).toContain("You're in for the Weekend Pick!");
     expect(await store.confirmedForTexts(A)).toBe(true);
     // Only once.
     expect((await store.sendPendingConfirmations(DAY)).sent).toBe(0);
@@ -197,7 +197,7 @@ describe.skipIf(!local)("Weekend texts, against Postgres", () => {
     const night = new Date("2026-12-04T05:00:00Z"); // 9 pm Pacific
     expect(await store.optIn(A, "texts_page", details)).toBe("on");
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain("Save this contact to see weekend previews.");
+    expect(sent[0]).toContain("Save this contact so you know it's us.");
     expect(await store.confirmedForTexts(A)).toBe(true);
     // Whatever the hour, here or in Hawaii: optIn has no window at all.
     const HI = "+18085550123";
@@ -340,12 +340,10 @@ describe.skipIf(!local)("Weekend texts, against Postgres", () => {
       "https://parkroulette.quest/park-roulette.vcf",
     );
     expect(calls[0].get("Body")).toContain(
-      "Save this contact to see weekend previews.",
+      "Save this contact so you know it's us.",
     );
     expect(calls[1].get("MediaUrl")).toBeNull();
-    expect(calls[1].get("Body")).toBe(
-      "Park Roulette: You're in! 1 weekend playground pick a week, Fridays (up to 5/mo). Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
-    );
+    expect(calls[1].get("Body")).toBe(TEXTS.confirmationSms);
     expect(await store.confirmedForTexts(A)).toBe(true);
 
     // The MMS goes: one text, with the card.
@@ -441,11 +439,11 @@ describe.skipIf(!local)("Weekend texts, against Postgres", () => {
     await store.optIn(B, "texts_page", details);
     // A stop in plain words: the only reply we send ourselves.
     const r = await reply(B, "please stop texting me", "SM3");
-    expect(r.text).toContain("You're unsubscribed");
+    expect(r.text).toContain(TEXTS.stop);
     // The same message again (Twilio retry): handled once, no second reply.
     expect(
       (await reply(B, "please stop texting me", "SM3")).text,
-    ).not.toContain("unsubscribed");
+    ).not.toContain(TEXTS.stop);
     expect(await store.textsOn(B)).toBe(false);
     await store.optIn(A, "texts_page", details);
     const handled = await reply(A, "STOP", "SM4", { OptOutType: "STOP" });

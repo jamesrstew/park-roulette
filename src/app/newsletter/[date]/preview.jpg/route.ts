@@ -3,11 +3,11 @@ import { draftPreview, sentPreview } from "@/lib/news/preview-store";
 import { isIsoDate } from "@/lib/news/time";
 
 /**
- * The issue's link preview (its og:image) and the Friday Weekend Pick's
- * MMS picture: a 1200 x 630 JPEG rendered once and kept in Blob
- * (lib/news/preview-store.ts). Only for an issue that went out, cached for
- * good by browsers and the CDN; a draft's needs the dry-run key and is
- * never cached long. Skipped weeks and unknown dates get a 404.
+ * The issue's link preview (its og:image; the Friday text's picture is its
+ * own card, /newsletter/{date}/card/): a 1200 x 630 JPEG rendered once and
+ * kept in Blob (lib/news/preview-store.ts). Only for an issue that went
+ * out, cached for good by browsers and the CDN; a draft's needs the
+ * dry-run key and is never cached long. Skipped weeks and unknown dates get a 404.
  */
 export async function GET(
   req: Request,

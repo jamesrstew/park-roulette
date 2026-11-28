@@ -88,12 +88,25 @@ export type Plan = {
   /**
    * Written by the Friday Weekend Pick sender, never the plan: Friday's
    * forecast flipped a weekend day into or out of disruptive, so the text
-   * started "Update:" and the issue page shows this line.
+   * used Friday's forecast and the issue page shows this line.
    */
   friday_update?: {
     words: string;
     /** The plan the text named: the page's plan and heading follow it. */
     plan?: { kind: "park"; date: string } | { kind: "indoor" };
+    at: string;
+  };
+  /**
+   * Written once by the first real Friday run, never the plan: the words
+   * every number gets this week and the key of the picture that rides
+   * with them (null: plain SMS). Later runs send these words (every
+   * number gets the same text) and store the card if it's null.
+   */
+  text_week?: {
+    text: string;
+    card: string | null;
+    /** What the card draws, so a later run can store a card that failed. */
+    input?: import("./preview-store").CardInput;
     at: string;
   };
   /** The week in one word: indoor (gate open), plan_around or fine. */

@@ -1,7 +1,7 @@
 import { CATALOG } from "./catalog";
 import type { ForecastDay, Issue } from "./issue";
 import type { Plan } from "./plan-types";
-import type { Tier } from "./tiers";
+import type { Hazard, Tier } from "./tiers";
 import { addDays } from "./time";
 
 /**
@@ -16,6 +16,18 @@ export function planTiers(
   const bend = plan?.weather?.tiers?.towns?.Bend;
   return bend?.length
     ? Object.fromEntries(bend.map((d) => [d.date, d.tier]))
+    : null;
+}
+
+/** What made each of Bend's disruptive days disruptive, from the plan. */
+export function planHazards(
+  plan: Pick<Plan, "weather"> | null | undefined,
+): Partial<Record<string, Hazard[]>> | null {
+  const bend = plan?.weather?.tiers?.towns?.Bend;
+  return bend?.length
+    ? Object.fromEntries(
+        bend.map((d) => [d.date, (d.disruptive ?? []).map((f) => f.hazard)]),
+      )
     : null;
 }
 

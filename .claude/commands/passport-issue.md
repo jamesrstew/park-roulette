@@ -96,6 +96,8 @@ Write one JSON object. Unknown keys are refused, so use exactly these:
 
 ### Voice
 
+The brand voice is `docs/voice.md` (read its "Thursday email" row and word lists); the rules below are the email's own and win where they differ.
+
 - One named human, James: a warm greeting, a real reason this week matters (weather first, because in Central Oregon the weather _is_ the plan), and short practical sentences of 12 to 20 words.
 - **Holiday weeks open warmly.** When `calendar.greeting` is set, lead with it, in a few words and in your own way, then the weather. Short and genuine, never saccharine: one greeting, one kind line at most, no gushing. The greeting spends the issue's one exclamation point, so use none elsewhere. Examples:
   - Thanksgiving: "Happy Thanksgiving! I hope today is slow, full and warm. The forecast calls for rain Friday (an 88% chance), so Saturday is the park day."
