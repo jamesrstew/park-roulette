@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/news/**": ["./public/fonts/**"],
     "/api/cron/news-send": ["./public/fonts/**"],
+    // The Weekend Pick card (components/news/TextCard.tsx).
+    "/api/cron/weekend-pick": ["./public/fonts/**"],
     "/newsletter/**": ["./public/fonts/**"],
     // Instagram slides (lib/social/render.tsx, imported only where slides
     // are drawn).

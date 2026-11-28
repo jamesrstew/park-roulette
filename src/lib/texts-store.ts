@@ -80,7 +80,13 @@ export const ALERT_CODES = new Set([
 ]);
 
 export type SendResult =
-  | { ok: true; sid?: string; logged?: boolean }
+  | {
+      ok: true;
+      sid?: string;
+      logged?: boolean;
+      /** Twilio refused the picture, so the words went as plain SMS. */
+      smsFallback?: boolean;
+    }
   | {
       ok: false;
       why: string;
@@ -320,7 +326,7 @@ export async function confirmedForTexts(phone: string): Promise<boolean> {
 
 /**
  * A weekend pick: never to a number that hasn't had its confirmation.
- * With `mediaUrl` it goes as MMS (the issue's preview picture); if Twilio
+ * With `mediaUrl` it goes as MMS (the Weekend Pick card); if Twilio
  * refuses the media (anything but 21610, a 5xx or a timeout), the same
  * body goes as plain SMS, like the confirmation.
  */
@@ -344,7 +350,8 @@ export async function sendWithFallback(
   const mms = await sendText(to, body, { enabled, mediaUrl });
   if (mms.ok || mms.temporary || mms.code === TWILIO_STOPPED) return mms;
   console.warn(`[texts] MMS refused (${mms.why}); sending SMS`);
-  return sendText(to, body, { enabled });
+  const sms = await sendText(to, body, { enabled });
+  return sms.ok ? { ...sms, smsFallback: true } : sms;
 }
 
 export type ConfirmationsResult = {

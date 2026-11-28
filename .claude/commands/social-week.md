@@ -43,6 +43,7 @@ Only `clear` lets a photo into a post, and only while the file still has the sam
 
 Pick one of `post_parks` (a `clear` photo first). Write:
 
+- Voice: `docs/voice.md` (the Instagram row and word lists).
 - `hook`: a keyword hook, 8 words at most, that someone would search ("Bend playground for little climbers", "A Bend playground built for every kid"). Code adds ": <Park name>" after it.
 - `who`: who it fits (ages, stage).
 - `what`: what's there, **only from the park's `features`** (the checker refuses swings, slides, a zipline, a splash pad, a fence, a toddler area, climbing, accessible play, shade, picnic tables, trails, courts, water or stroller paths the record doesn't list).

@@ -192,30 +192,31 @@ export function checkboxLine(version: string, number: string | null): string {
 // --- The texts we send (GSM-7) ----------------------------------------------
 
 /**
- * Every text we send. All are one SMS segment except `confirmation`, an MMS
+ * Every text we send, in the voice of docs/voice.md. All are one SMS
+ * segment except `confirmation`, an MMS
  * that carries our contact card (/park-roulette.vcf); if Twilio refuses the
- * media it goes as `confirmationSms` instead. iOS loads link previews only
- * from saved contacts (else "Tap to Load Preview"), hence "Save this
- * contact".
+ * media it goes as `confirmationSms` instead. "Save this contact so you
+ * know it's us": the texts then show up as Park Roulette (and iOS loads
+ * link previews only from saved contacts).
  */
 export const TEXTS = {
   confirmation:
-    "Park Roulette: You're in! One playground pick every Friday afternoon (up to 5/mo). Save this contact to see weekend previews. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+    "Park Roulette: You're in for the Weekend Pick! One playground text every Friday afternoon. Save this contact so you know it's us. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
   confirmationSms:
-    "Park Roulette: You're in! 1 weekend playground pick a week, Fridays (up to 5/mo). Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
-  help: "Park Roulette: Weekend Pick, about 1 text a week on Fridays. Help: hello@parkroulette.quest. Msg & data rates may apply. Reply STOP to opt out.",
-  stop: "Park Roulette: You're unsubscribed and won't get more texts. Reply START to rejoin.",
+    "Park Roulette: You're in for the Weekend Pick! One playground text every Friday afternoon. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+  help: "Park Roulette: Weekend Pick texts one playground every Friday. Help: hello@parkroulette.quest. Msg & data rates may apply. Reply STOP to opt out.",
+  stop: "Park Roulette: Got it, no more Weekend Pick texts. Happy playing. Reply START to rejoin.",
   start:
-    "Park Roulette: Welcome back! 1 weekend playground pick a week, Fridays (up to 5/mo). Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+    "Park Roulette: Welcome back to the Weekend Pick, one playground text every Friday. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
 } as const;
 
 /**
- * A Weekend Pick as it looks (batch 6 sample 2), for the success state.
- * Its link is the December 3, 2026 issue; until that issue goes out it
- * lands on the home page.
+ * A Weekend Pick as it looks, for the success state (exactly what the
+ * generator writes for that week). Its link is the December 3, 2026
+ * issue; until that issue goes out it lands on the home page.
  */
 export const SAMPLE_TEXT =
-  "Park Roulette: Sunny Sat and Sun, 47 and 49. Go Saturday: Wildflower Park, Bend. Fenced toddler area. Reply STOP to opt out. https://parkroulette.quest/w/5ljn";
+  "Park Roulette: Happy December! Two park days in a row, sunny and in the high 40s. Wildflower Park works either day. It's got swings and a fenced toddler area, handy if you've got a runner. https://parkroulette.quest/w/5ljn";
 
 /** GSM-7 only (one bad character makes a text Unicode: 70 a segment). */
 export function isGsm7(s: string): boolean {

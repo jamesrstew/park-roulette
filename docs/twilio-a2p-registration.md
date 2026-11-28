@@ -38,6 +38,8 @@ Copy and paste:
 
 > Park Roulette, operated by True Craft Ventures LLC, sends weekly promotional SMS messages to adult users who explicitly subscribe to park recommendations. Messages feature parks and playgrounds in Central Oregon and link to park information on parkroulette.quest, encouraging families to discover local parks and use Park Roulette. Subscribers receive approximately one promotional message per week and can reply STOP to unsubscribe or HELP for assistance.
 
+> **Note (November 28, 2026):** the live Weekend Pick now reads like a friend and carries no opt-out line; the confirmation (welcome) text carries the full opt-out words ("Reply HELP for help, STOP to opt out."), and Twilio's Advanced Opt-Out honors STOP in any case. The samples below are what was filed. If the campaign is ever resubmitted, use current texts from `docs/voice.md`, for example: "Park Roulette: Happy December! Two park days in a row, sunny and in the high 40s. Wildflower Park works either day. It's got swings and a fenced toddler area, handy if you've got a runner. https://parkroulette.quest/w/5ljn"
+
 ### Sample Message #1
 
 Copy and paste:
@@ -56,12 +58,12 @@ Leave blank; these fields are optional.
 
 ### Message Contents
 
-| Checkbox | Selection |
-| --- | --- |
-| Embedded links | Check |
-| Phone numbers in message content | Unchecked |
+| Checkbox                            | Selection |
+| ----------------------------------- | --------- |
+| Embedded links                      | Check     |
+| Phone numbers in message content    | Unchecked |
 | Direct lending or loan arrangements | Unchecked |
-| Age-gated content | Unchecked |
+| Age-gated content                   | Unchecked |
 
 ### Privacy Policy URL
 

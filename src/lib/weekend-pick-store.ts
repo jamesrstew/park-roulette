@@ -5,6 +5,7 @@ import { db } from "@/db";
 import {
   contactConsents,
   explorers,
+  kidEvents,
   newsIssues,
   newsSettings,
   parks,
@@ -12,14 +13,20 @@ import {
   smsProgramSends,
 } from "@/db/schema";
 import { alertLater } from "./alerts";
-import { sentPreview } from "./news/preview-store";
+import { type CardInput, storeCard } from "./news/preview-store";
 import { SITE_URL } from "./site";
 import { conditionFromNws } from "@/components/news/WeatherCard";
 import { airQuality } from "./news/airnow";
-import { IssueSchema } from "./news/issue";
-import { indoorVenue, planTiers } from "./news/issue-preview";
+import { type Issue, IssueSchema } from "./news/issue";
+import {
+  type EventStatus,
+  isFree,
+  type StoredEvent,
+  statusOn,
+} from "./events/model";
+import { indoorVenue, planHazards, planTiers } from "./news/issue-preview";
 import type { Plan } from "./news/plan-types";
-import { dayTier, type Tier } from "./news/tiers";
+import { dayTier, type Hazard, type Tier } from "./news/tiers";
 import { addDays, pacific } from "./news/time";
 import { fetchAlerts, fetchForecast } from "./news/weather";
 import {
@@ -36,6 +43,7 @@ import {
   type SendStops,
   stopRate,
   type TextDay,
+  type TextEvent,
   weatherWord,
   type WeekInput,
   type WeekText,
@@ -179,18 +187,28 @@ export async function freshWeekend(issueDate: string): Promise<Fresh | null> {
   if (!periods?.length) return null;
   const days: TextDay[] = [];
   const tiers: Partial<Record<string, Tier>> = {};
+  const hazards: Partial<Record<string, Hazard[]>> = {};
   for (const date of [addDays(issueDate, 2), addDays(issueDate, 3)]) {
     const p = periods.find(
       (x) => x.isDaytime && x.startTime.slice(0, 10) === date,
     );
     if (!p) continue;
     const pop = p.probabilityOfPrecipitation?.value ?? null;
+    const { condition, icon } = conditionFromNws(p.shortForecast, pop);
+    const night = periods.find(
+      (x) => !x.isDaytime && x.startTime.slice(0, 10) === date,
+    );
     days.push({
       date,
-      word: weatherWord(conditionFromNws(p.shortForecast, pop).condition),
+      word: weatherWord(condition),
       high: Math.round(p.temperature),
+      card: {
+        condition,
+        icon,
+        low: night ? Math.round(night.temperature) : null,
+      },
     });
-    tiers[date] = dayTier({
+    const t = dayTier({
       date,
       periods,
       alerts: alerts.Bend ?? [],
@@ -198,9 +216,80 @@ export async function freshWeekend(issueDate: string): Promise<Fresh | null> {
         forecast: air?.forecast[date] ?? null,
         observed: air?.observed ?? null,
       },
-    }).tier;
+    });
+    tiers[date] = t.tier;
+    hazards[date] = t.disruptive.map((f) => f.hazard);
   }
-  return days.length ? { days, tiers } : null;
+  return days.length ? { days, tiers, hazards } : null;
+}
+
+/**
+ * The issue's outings that may ride along in the text: this Saturday or
+ * Sunday, and, when stored as an event, still scheduled that day, still
+ * confirmed on its official page (the nightly check), and still listing
+ * that day; its time is the stored one (current), not the issue's. In the
+ * writer's order.
+ * `indoor` only when the stored event says so (an indoor weekend never
+ * offers a parade). `free` only when it's free for everyone: the issue
+ * prints just "Free" and the stored event, if any, agrees.
+ */
+export async function textEvents(
+  issueDate: string,
+  outings: NonNullable<Issue["weekend"]>,
+): Promise<TextEvent[]> {
+  const weekend = [addDays(issueDate, 2), addDays(issueDate, 3)];
+  const slugs = outings.flatMap((o) => (o.event ? [o.event] : []));
+  const rows = slugs.length
+    ? await db
+        .select({
+          slug: kidEvents.slug,
+          data: kidEvents.data,
+          status: kidEvents.status,
+          confirm: kidEvents.confirm,
+        })
+        .from(kidEvents)
+        .where(inArray(kidEvents.slug, slugs))
+    : [];
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  return outings.flatMap((o) => {
+    if (!weekend.includes(o.day)) return [];
+    const row = o.event ? bySlug.get(o.event) : undefined;
+    const data = row?.data as StoredEvent | undefined;
+    let date: StoredEvent["dates"][number] | undefined;
+    if (o.event) {
+      if (!row || !data || row.confirm !== "ok") return [];
+      if (statusOn(data, o.day, row.status as EventStatus) !== "scheduled")
+        return [];
+      // Still on that day, and its time as the event now stands (the
+      // nightly check keeps it current; the issue's may be stale).
+      date = data.dates?.find((d) => d.day === o.day);
+      if (!date) {
+        console.info(`[texts] event ${o.event} no longer lists ${o.day}`);
+        return [];
+      }
+    }
+    const free = /^free\.?$/i.test(o.cost.trim()) && (!data || isFree(data));
+    return [
+      {
+        name: o.name,
+        day: o.day,
+        time: date?.start
+          ? clock(date.start) + (date.end ? ` to ${clock(date.end)}` : "")
+          : o.time,
+        town: o.town,
+        free,
+        indoor: data?.setting === "indoor",
+      },
+    ];
+  });
+}
+
+/** "10:30" as "10:30 am", "12:00" as "noon", "14:00" as "2 pm". */
+function clock(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (h === 12 && m === 0) return "noon";
+  const hour = h % 12 || 12;
+  return `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }
 
 /** Does the issue page answer 200? Checked in production only. */
@@ -222,9 +311,14 @@ async function linkOk(url: string): Promise<boolean> {
 /** Over this, WhatsApp and some phones drop a link preview's image. */
 const PREVIEW_MAX_BYTES = 600 * 1024;
 
-/** The issue's 1200x630 preview picture (og:image and the MMS media). */
+/** The issue's 1200x630 preview picture (the page's og:image). */
 export function previewImageUrl(issueDate: string): string {
   return `${SITE_URL}/newsletter/${issueDate}/preview.jpg`;
+}
+
+/** The Friday text's picture (its MMS): the Weekend Pick card. */
+export function cardUrl(issueDate: string, key: string): string {
+  return `${SITE_URL}/newsletter/${issueDate}/card/${key}.jpg`;
 }
 
 /**
@@ -276,6 +370,9 @@ export async function weekText(
       text: string;
       update: string | null;
       plan: WeekText["plan"];
+      days: WeekText["days"];
+      place: WeekText["place"];
+      either: boolean;
       sent: boolean;
     }
   | { why: string }
@@ -306,17 +403,28 @@ export async function weekText(
     issueDate: sent.date,
     days: sent.issue.weekend_ahead?.days,
     tiers: planTiers(sent.plan),
+    hazards: planHazards(sent.plan),
     park: park ?? null,
     indoor: (() => {
       const v = indoorVenue(sent.issue);
       return v ? { name: v.short, city: v.city } : null;
     })(),
+    events: await textEvents(sent.date, sent.issue.weekend ?? []).catch((e) => {
+      console.error("[texts] events", e);
+      alertLater({
+        key: `texts:events:${sent.date}`,
+        subject: "Weekend Pick: couldn't read this week's events",
+        text: `The text went without an event (${(e as Error)?.message ?? e}).`,
+        everyMinutes: 24 * 60,
+      });
+      return [];
+    }),
     fresh: await fresh(sent.date).catch(() => null),
   });
   if (!week)
     return {
       why: park
-        ? `No text fits for ${park.name}, this week's featured park (closed, or the text won't fit in 160 characters).`
+        ? `No text fits for ${park.name}, this week's featured park (closed, or the text won't fit in 300 characters).`
         : `The featured park ${slug} isn't on the map, and there's no Indoor pick to text.`,
     };
   // The page the short link lands on (a dry run's draft has none yet).
@@ -328,6 +436,9 @@ export async function weekText(
     text: week.text,
     update: week.update,
     plan: week.plan,
+    days: week.days,
+    place: week.place,
+    either: week.either,
     sent: sent.sent,
   };
 }
@@ -443,15 +554,58 @@ async function textSoFar(
         isNotNull(smsProgramSends.body),
         inArray(
           smsProgramSends.status,
-          dryRun
-            ? ["dry_run", "logged"]
-            : ["sending", "sent", "failed", "logged"],
+          // "logged" rows come only from dry runs (a real run never
+          // starts with sending off).
+          dryRun ? ["dry_run", "logged"] : ["sending", "sent", "failed"],
         ),
       ),
     )
     .orderBy(smsProgramSends.id)
     .limit(1);
   return r?.body ?? null;
+}
+
+type WeekRecord = NonNullable<Plan["text_week"]>;
+
+/** The week's frozen words and picture key, if a real run decided them. */
+async function weekRecord(issueDate: string): Promise<WeekRecord | null> {
+  const [r] = await db
+    .select({ rec: sql<WeekRecord | null>`${newsIssues.plan}->'text_week'` })
+    .from(newsIssues)
+    .where(eq(newsIssues.issueDate, issueDate));
+  return r?.rec?.text ? r.rec : null;
+}
+
+/** A later run stored the card the first run couldn't. */
+async function saveWeekCard(issueDate: string, key: string) {
+  await db
+    .update(newsIssues)
+    .set({
+      plan: sql`jsonb_set(${newsIssues.plan}, '{text_week,card}', ${JSON.stringify(key)}::jsonb)`,
+    })
+    .where(
+      and(
+        eq(newsIssues.issueDate, issueDate),
+        sql`${newsIssues.plan}->'text_week'->'card' = 'null'::jsonb`,
+      ),
+    );
+}
+
+/** Freeze the week's record; false when another run froze one first. */
+async function saveWeekRecord(issueDate: string, rec: WeekRecord) {
+  const done = await db
+    .update(newsIssues)
+    .set({
+      plan: sql`jsonb_set(coalesce(${newsIssues.plan}, '{}'::jsonb), '{text_week}', ${JSON.stringify(rec)}::jsonb)`,
+    })
+    .where(
+      and(
+        eq(newsIssues.issueDate, issueDate),
+        sql`${newsIssues.plan}->'text_week' is null`,
+      ),
+    )
+    .returning({ id: newsIssues.issueDate });
+  return done.length > 0;
 }
 
 /**
@@ -554,50 +708,111 @@ async function run(
     return { action: "paused", why: "STOP-rate guardrail tripped." };
   }
   const made = await weekText(friday, { dryRun, fresh });
-  // Once a text has gone this week, every later run sends the same words
-  // (a forecast that changes mid-window never splits the list).
-  const week =
-    "why" in made
-      ? made
-      : {
-          ...made,
-          text: (await textSoFar(made.issueDate, dryRun)) ?? made.text,
-        };
-  if ("why" in week) {
+  if ("why" in made) {
     alertLater({
       key: `texts:skip:${friday}`,
       subject: "No Weekend Pick this week",
-      text: week.why,
+      text: made.why,
       everyMinutes: 7 * 24 * 60,
     });
-    return { action: "skipped", why: week.why };
+    return { action: "skipped", why: made.why };
   }
-  // An Update week goes as plain SMS: the picture shows Thursday's card,
-  // which Friday's forecast just changed.
-  const isUpdate = week.text.includes(" Update: ");
-  if (!dryRun && week.update && isUpdate)
-    await noteFridayUpdate(week.issueDate, week.update, week.plan);
-  // The MMS picture: the issue's preview, rendered once and stored before
-  // the first text goes (a dry run's draft has no public picture). Any
-  // problem alerts, and that week goes as plain SMS.
-  let mediaUrl: string | undefined;
-  if (week.sent && !isUpdate) {
-    const kept = await sentPreview(week.issueDate).catch(() => null);
-    const problem = !kept
-      ? "The preview picture didn't render."
-      : !kept.stored && process.env.VERCEL === "1"
-        ? "The preview picture isn't stored in Blob (the park photo didn't load, or Blob failed)."
-        : kept.jpeg.byteLength > PREVIEW_MAX_BYTES
-          ? `The preview picture is ${Math.round(kept.jpeg.byteLength / 1024)} KB (over 600).`
-          : await previewProblem(`${SITE_URL}/newsletter/${week.issueDate}`);
-    if (problem)
+  // The card drawn from this run's own text.
+  const card: CardInput = {
+    kind: made.plan.kind,
+    goDate: made.plan.kind === "park" && !made.either ? made.plan.date : null,
+    title: made.place.name,
+    town: made.place.city,
+    days: made.days.flatMap((d) =>
+      d.card ? [{ date: d.date, high: d.high, ...d.card }] : [],
+    ),
+  };
+  const tag = dryRun ? "dry:" : "";
+  /** Draw and store a card (two tries): its key, or null (alerted). */
+  const drawn = async (input: CardInput): Promise<string | null> => {
+    let err: unknown;
+    for (let i = 0; i < 2; i++)
+      try {
+        const c = await storeCard(made.issueDate, input);
+        if (c.photoMissed)
+          alertLater({
+            key: `texts:${tag}photo:${made.issueDate}`,
+            subject: "Weekend Pick: the park photo didn't load",
+            text: "The text's picture went out with the crayon playground instead of the park photo.",
+            everyMinutes: 24 * 60,
+          });
+        return c.key;
+      } catch (e) {
+        err = e;
+      }
+    console.error("[texts] card", err);
+    alertLater({
+      key: `texts:${tag}preview:${made.issueDate}`,
+      subject: "Weekend Pick: the text's picture has a problem",
+      text: `The picture didn't render or store (${(err as Error)?.message ?? err}). Texts go as plain SMS until a later run stores it.`,
+      everyMinutes: 24 * 60,
+    });
+    return null;
+  };
+  // The week's words and picture. A real week is decided once, by the
+  // first real run inside the window, and frozen on the issue (text_week):
+  // every later run sends exactly those words, and the picture drawn from
+  // the frozen card input (a run that couldn't store it is retried by the
+  // next, same input, same card). A dry run decides only for itself.
+  let text: string;
+  let key: string | null;
+  if (dryRun) {
+    text = (await textSoFar(made.issueDate, true)) ?? made.text;
+    key = made.sent && text === made.text ? await drawn(card) : null;
+  } else {
+    const kept = await weekRecord(made.issueDate);
+    const legacy = kept ? null : await textSoFar(made.issueDate, false);
+    if (kept) {
+      text = kept.text;
+      key = kept.card;
+      if (!key && kept.input && made.sent) {
+        key = await drawn(kept.input);
+        if (key) await saveWeekCard(made.issueDate, key);
+      }
+    } else if (legacy) {
+      // Sent before records existed: same words, no picture.
+      text = legacy;
+      key = null;
+    } else if (windowMissed(clock())) {
+      // Past the window with nothing decided: nobody gets a text, so
+      // nothing is decided (the loop marks everyone skipped).
+      text = made.text;
+      key = null;
+    } else {
+      const mine: WeekRecord = {
+        text: made.text,
+        card: made.sent ? await drawn(card) : null,
+        input: card,
+        at: new Date().toISOString(),
+      };
+      const won = await saveWeekRecord(made.issueDate, mine);
+      const rec = won ? mine : ((await weekRecord(made.issueDate)) ?? mine);
+      text = rec.text;
+      key = rec.card;
+      // The run that decided the week notes Friday's update for the page.
+      if (won && made.update)
+        await noteFridayUpdate(made.issueDate, made.update, made.plan);
+    }
+  }
+  const week = { ...made, text };
+  const mediaUrl = key ? cardUrl(week.issueDate, key) : undefined;
+  if (week.sent && !dryRun) {
+    // The link's own preview (saved contacts see it too): alert only.
+    const preview = await previewProblem(
+      `${SITE_URL}/newsletter/${week.issueDate}`,
+    );
+    if (preview)
       alertLater({
-        key: `texts:preview:${week.issueDate}`,
+        key: `texts:link-preview:${week.issueDate}`,
         subject: "Weekend Pick: the link preview has a problem",
-        text: `${problem} The texts still go, as plain SMS; families just won't see the picture until it's fixed.`,
+        text: `${preview} The texts still go with their picture; only the link's preview is affected.`,
         everyMinutes: 24 * 60,
       });
-    else mediaUrl = previewImageUrl(week.issueDate);
   }
   const numbers = dryRun ? await adminNumbers() : await audience();
   if (dryRun && !numbers.length) {
@@ -651,6 +866,9 @@ async function run(
       skipped++;
       continue;
     }
+    // No opt-out line in the Friday text: the confirmation (the welcome
+    // text) carries the full opt-out words, and replying stop always works.
+    const body = week.text;
     // The idempotency key: claim (issue, number) before the text goes.
     const claimed = await db
       .insert(smsProgramSends)
@@ -658,7 +876,7 @@ async function run(
         issueDate: week.issueDate,
         phone,
         status: "sending",
-        body: week.text,
+        body,
       })
       .onConflictDoNothing()
       .returning({ id: smsProgramSends.id });
@@ -668,7 +886,7 @@ async function run(
           enabled: sendingEnabled(),
           mediaUrl,
         })
-      : await sendProgramText(phone, week.text, { mediaUrl });
+      : await sendProgramText(phone, body, { mediaUrl });
     const status = !r.ok
       ? "failed"
       : r.logged
@@ -681,7 +899,13 @@ async function run(
       .set({
         status,
         twilioSid: r.ok ? (r.sid ?? null) : null,
-        reason: r.ok ? (r.logged ? "logged (sending off)" : null) : r.why,
+        reason: r.ok
+          ? r.logged
+            ? "logged (sending off)"
+            : r.smsFallback
+              ? "picture refused: went as SMS"
+              : null
+          : r.why,
         errorCode: r.ok ? null : (r.code ?? null),
         sentAt: r.ok && !r.logged ? sql`now()` : null,
       })
@@ -715,8 +939,12 @@ async function run(
         ),
       );
     alertLater({
-      key: `texts:done:${week.issueDate}`,
-      subject: dryRun ? "Weekend Pick dry run done" : "Weekend Pick sent",
+      key: `texts:${tag}done:${week.issueDate}`,
+      subject: dryRun
+        ? "Weekend Pick dry run done"
+        : sent
+          ? "Weekend Pick sent"
+          : "Weekend Pick: nothing sent this run",
       text: `${dryRun ? "Dry run (admins only). " : ""}${sent} sent, ${failed} failed, ${skipped} skipped this run.${stuck.n ? ` ${stuck.n} stuck mid-send (status "sending"): they may or may not have gone; check Twilio's logs.` : ""}${dryRun && !sendingEnabled() ? " Sending is off (TEXTS_SENDING_ENABLED), so these were only logged." : ""}\n\n${week.text}`,
       everyMinutes: 24 * 60,
     });

@@ -17,6 +17,51 @@ const texted: string[] = [];
 const requests: URLSearchParams[] = [];
 /** When set, Twilio refuses any MMS with this code (400). */
 let refuseMedia: number | null = null;
+/** The Blob store's stand-in (path to bytes), used when VERCEL=1. */
+const blobs = new Map<string, Buffer>();
+/** The card's renderer: each input it got, and a switch to make it fail. */
+type Drawn = {
+  goDate: string | null;
+  kind: string;
+  title?: string;
+  town?: string;
+  days: { date: string; high: number }[];
+};
+const cardInputs: Drawn[] = [];
+let failRender = false;
+/** Alerts raised (never sent). */
+const alerts: { key: string; subject: string }[] = [];
+vi.mock("@vercel/blob", async (orig) => ({
+  ...(await orig<typeof import("@vercel/blob")>()),
+  get: async (path: string) => {
+    const b = blobs.get(path);
+    return b ? { stream: new Response(new Uint8Array(b)).body } : null;
+  },
+  put: async (path: string, body: Buffer) => {
+    if (blobs.has(path)) throw new Error("This blob already exists");
+    blobs.set(path, Buffer.from(body));
+    return { pathname: path };
+  },
+}));
+vi.mock("@/components/news/TextCard", async (orig) => {
+  const real = await orig<typeof import("@/components/news/TextCard")>();
+  return {
+    ...real,
+    renderTextCard: async (
+      input: Parameters<typeof real.renderTextCard>[0],
+    ) => {
+      cardInputs.push(input);
+      if (failRender) throw new Error("the card broke");
+      return real.renderTextCard(input);
+    },
+  };
+});
+vi.mock("@/lib/alerts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/alerts")>()),
+  alertLater: (a: { key: string; subject: string }) => {
+    alerts.push(a);
+  },
+}));
 const ISSUE = `{"issue_date":"2026-12-03","subject":"Juniper and the rain","preview":"Plus a covered skate this week.","hello":{"text":"Hi there, a quick one this week about the weather and a fenced park."},"wheel_pick":{"park":"wildflower-park-bend","why_now":"Now.","who_for":"All.","bring":"Gloves."},"passport":{"challenge_id":"x","text":"Stamp it."},"signoff":{"text":"Hit reply."}}`;
 
 describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
@@ -51,8 +96,14 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
     texted.length = 0;
     requests.length = 0;
     refuseMedia = null;
+    blobs.clear();
+    cardInputs.length = 0;
+    failRender = false;
+    alerts.length = 0;
+    delete process.env.VERCEL;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
     await q(
-      "truncate sms_program_sends, contact_consents, sms_opt_outs, sms_last_texts, news_sends, news_issues, news_settings, news_clicks, parks, explorers, crews restart identity cascade",
+      "truncate sms_program_sends, contact_consents, sms_opt_outs, sms_last_texts, news_sends, news_issues, news_settings, news_clicks, kid_events, parks, explorers, crews restart identity cascade",
     );
     await q(`insert into parks (slug, name, city, lat, lng, approved_at, features)
       values ('wildflower-park-bend', 'Wildflower Park', 'Bend', 44.05, -121.29, now(), '{toddler_area,fenced}')`);
@@ -70,6 +121,101 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
   const sentIssue2 = () =>
     q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
       values ('2026-12-03', 'sent', '{}', '${ISSUE}'::jsonb, now(), now())`);
+  /** A sent issue with a sunny, fine weekend (two good days). */
+  const sunnyIssue = () => {
+    const issue = JSON.parse(ISSUE);
+    const d = (date: string, label: string, high: number) => ({
+      date,
+      label,
+      condition: "Sunny",
+      icon: "sun",
+      high,
+      low: 25,
+      precip: 0,
+    });
+    issue.weekend_ahead = {
+      days: [
+        d("2026-12-04", "Friday", 45),
+        d("2026-12-05", "Saturday", 47),
+        d("2026-12-06", "Sunday", 49),
+      ],
+    };
+    const plan = {
+      weather: {
+        tiers: {
+          towns: {
+            Bend: [
+              { date: "2026-12-05", tier: "fine" },
+              { date: "2026-12-06", tier: "fine" },
+            ],
+          },
+        },
+      },
+    };
+    return q(`insert into news_issues (issue_date, status, body, sent_body, plan, sent_at, send_started_at)
+      values ('2026-12-03', 'sent', '{}', '${JSON.stringify(issue)}'::jsonb, '${JSON.stringify(plan)}'::jsonb, now(), now())`);
+  };
+  /** Friday's forecast: Saturday snows (disruptive), Sunday is sunny. */
+  const snowSaturday = async () => ({
+    days: [
+      {
+        date: "2026-12-05",
+        word: "Snow",
+        high: 29,
+        card: { condition: "Snow", icon: "snow" as const, low: 18 },
+      },
+      {
+        date: "2026-12-06",
+        word: "Sunny",
+        high: 36,
+        card: { condition: "Sunny", icon: "sun" as const, low: 20 },
+      },
+    ],
+    tiers: {
+      "2026-12-05": "disruptive" as const,
+      "2026-12-06": "fine" as const,
+    },
+    hazards: { "2026-12-05": ["snow" as const] },
+  });
+  /** Friday's forecast flipped the other way: Sunday is out, for wind. */
+  const windySunday = async () => ({
+    days: [
+      {
+        date: "2026-12-05",
+        word: "Sunny",
+        high: 50,
+        card: { condition: "Sunny", icon: "sun" as const, low: 30 },
+      },
+      {
+        date: "2026-12-06",
+        word: "Windy",
+        high: 44,
+        card: { condition: "Windy", icon: "wind" as const, low: 30 },
+      },
+    ],
+    tiers: {
+      "2026-12-05": "fine" as const,
+      "2026-12-06": "disruptive" as const,
+    },
+    hazards: { "2026-12-06": ["wind" as const] },
+  });
+  const onVercel = () => {
+    process.env.VERCEL = "1";
+    process.env.BLOB_READ_WRITE_TOKEN = "test-token";
+  };
+  const textWeek = async () =>
+    (await q("select plan->'text_week' as r from news_issues"))[0]?.r as {
+      text: string;
+      card: string | null;
+      input?: Drawn;
+      at: string;
+    } | null;
+  const confirmB = () =>
+    q(
+      `insert into contact_consents (channel, action, address, consent_version, source) values ('sms', 'confirmation_sent', '${B}', 'sms-2026-11-21', 'test')`,
+    );
+  const CARD_URL =
+    /^https:\/\/parkroulette\.quest\/newsletter\/2026-12-03\/card\/([0-9a-f]{12})\.jpg$/;
   it("sends nothing without a sent issue that week", async () => {
     const r = await pick.runWeekendPick(FRI);
     expect(r.action).toBe("skipped");
@@ -159,6 +305,8 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
     );
     expect((await pick.runWeekendPick(FRI)).action).toBe("dry_run");
     expect(texted).toEqual([B]);
+    // A draft has no public picture: plain SMS.
+    expect(requests.every((r) => !r.get("MediaUrl"))).toBe(true);
   });
 
   it("texts each confirmed number once, never twice on a retry", async () => {
@@ -170,13 +318,18 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
     const rows = await q("select phone, status, body from sms_program_sends");
     expect(rows).toHaveLength(1);
     expect(rows[0].phone).toBe(A);
-    expect(rows[0].body).toBe(
-      "Park Roulette: Go Saturday: Wildflower Park, Bend. Fenced toddler area. Reply STOP to opt out. https://parkroulette.quest/w/5ljn",
-    );
-    // An MMS with the issue's preview picture.
-    expect(requests[0].get("MediaUrl")).toBe(
-      "https://parkroulette.quest/newsletter/2026-12-03/preview.jpg",
-    );
+    const body = String(rows[0].body);
+    expect(body.startsWith("Park Roulette: ")).toBe(true);
+    expect(body).toContain("Wildflower Park");
+    expect(body).not.toContain("in Bend");
+    expect(body).toContain("fenced toddler area");
+    expect(body).not.toContain("  ");
+    // No opt-out wording, even on A's first pick (the welcome text has it).
+    expect(body).not.toMatch(/stop|opt out|opt-out/i);
+    expect(body).toBe((await textWeek())?.text);
+    expect(body.endsWith(" https://parkroulette.quest/w/5ljn")).toBe(true);
+    // An MMS with the week's text card (never the link preview).
+    expect(requests[0].get("MediaUrl")).toMatch(CARD_URL);
     expect(requests[0].get("Body")).toBe(rows[0].body);
     const again = await pick.runWeekendPick(
       new Date(FRI.getTime() + 15 * 60_000),
@@ -353,6 +506,11 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
     expect(requests.map((x) => !!x.get("MediaUrl"))).toEqual([true, false]);
     expect(requests[1].get("Body")).toBe(requests[0].get("Body"));
     expect(texted).toEqual([A]);
+    const [fell] = await q("select status, reason from sms_program_sends");
+    expect(fell).toEqual({
+      status: "sent",
+      reason: "picture refused: went as SMS",
+    });
     // 21610 (Twilio has its STOP) never falls back.
     await q("truncate sms_program_sends");
     requests.length = 0;
@@ -361,86 +519,366 @@ describe.skipIf(!local)("Weekend Pick, against Postgres", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("starts 'Update:' when Friday flips a day, notes it for the page once, and keeps the words all window", async () => {
-    const issue = JSON.parse(ISSUE);
-    issue.weekend_ahead = {
-      days: [
-        {
-          date: "2026-12-04",
-          label: "Friday",
-          condition: "Sunny",
-          icon: "sun",
-          high: 45,
-          low: 25,
-          precip: 0,
-        },
-        {
-          date: "2026-12-05",
-          label: "Saturday",
-          condition: "Sunny",
-          icon: "sun",
-          high: 47,
-          low: 25,
-          precip: 0,
-        },
-        {
-          date: "2026-12-06",
-          label: "Sunday",
-          condition: "Sunny",
-          icon: "sun",
-          high: 49,
-          low: 25,
-          precip: 0,
-        },
-      ],
-    };
-    const plan = {
-      weather: {
-        tiers: {
-          towns: {
-            Bend: [
-              { date: "2026-12-05", tier: "fine" },
-              { date: "2026-12-06", tier: "fine" },
-            ],
-          },
-        },
-      },
-    };
-    await q(`insert into news_issues (issue_date, status, body, sent_body, plan, sent_at, send_started_at)
-      values ('2026-12-03', 'sent', '{}', '${JSON.stringify(issue)}'::jsonb, '${JSON.stringify(plan)}'::jsonb, now(), now())`);
-    const fresh = async () => ({
-      days: [
-        { date: "2026-12-05", word: "Snow", high: 29 },
-        { date: "2026-12-06", word: "Sunny", high: 36 },
-      ],
-      tiers: {
-        "2026-12-05": "disruptive" as const,
-        "2026-12-06": "fine" as const,
-      },
-    });
-    await pick.runWeekendPick(FRI, { fresh });
+  it("(a) the first real run freezes the week: later runs send the same words and the same card, whatever Friday's forecast says", async () => {
+    onVercel();
+    await sunnyIssue();
+    await pick.runWeekendPick(FRI, { fresh: snowSaturday });
+    const rec = await textWeek();
+    expect(rec?.text).toBeTruthy();
+    expect(rec?.card).toMatch(/^[0-9a-f]{12}$/);
+    // Friday's forecast, said quietly: no "Update:".
     const [row] = await q("select body from sms_program_sends");
-    expect(row.body).toBe(
-      "Park Roulette: Update: Snow Sat, 29. Sunny Sun, 36. Go Sunday: Wildflower Park, Bend. Reply STOP to opt out. https://parkroulette.quest/w/5ljn",
-    );
+    const body = String(row.body);
+    // The frozen words, exactly, with no opt-out wording.
+    expect(body).toBe(rec!.text);
+    expect(body).not.toMatch(/stop|opt out|opt-out/i);
+    expect(body).not.toContain("Update");
+    expect(body).toContain("Wildflower Park");
+    expect(body).not.toContain("in Bend");
+    // Friday's forecast decides: Sunday, after Saturday's snow.
+    expect(body).toMatch(/Sunday/);
+    expect(body).toMatch(/snow/);
+    expect(body.endsWith(" https://parkroulette.quest/w/5ljn")).toBe(true);
+    // The card: stored under its key, sent as the MMS.
+    const url = `https://parkroulette.quest/newsletter/2026-12-03/card/${rec!.card}.jpg`;
+    expect(requests[0].get("MediaUrl")).toBe(url);
+    expect([...blobs.keys()]).toEqual([
+      `news/text-cards/2026-12-03-${rec!.card}.jpg`,
+    ]);
+    // (d) A week with a day to go: the card marks it.
+    expect(cardInputs.at(-1)?.goDate).toBe("2026-12-06");
+    // The run that froze the week noted Friday's update for the page.
     const [p] = await q(
       "select plan->'friday_update'->>'words' as w, plan->'friday_update'->'plan' as plan from news_issues",
     );
     expect(p.w).toBe("Snow Sat, 29. Sunny Sun, 36");
     expect(p.plan).toEqual({ kind: "park", date: "2026-12-06" });
-    // An Update week goes as plain SMS: the picture shows Thursday's card.
-    expect(requests.every((r) => !r.get("MediaUrl"))).toBe(true);
-    // A later run (B confirmed meanwhile) sends the same words, even if
-    // the forecast changed back.
-    await q(
-      `insert into contact_consents (channel, action, address, consent_version, source) values ('sms', 'confirmation_sent', '${B}', 'sms-2026-11-21', 'test')`,
-    );
+    // A later run (B confirmed meanwhile) with a different forecast:
+    // the same words and the same picture.
+    await confirmB();
     await pick.runWeekendPick(new Date(FRI.getTime() + 15 * 60_000), {
+      fresh: windySunday,
+    });
+    expect(texted.sort()).toEqual([A, B]);
+    expect(await q("select distinct body from sms_program_sends")).toEqual([
+      // B's too: the same words.
+      { body: rec!.text },
+    ]);
+    expect(requests.map((r) => r.get("MediaUrl"))).toEqual([url, url]);
+    expect(await textWeek()).toEqual(rec);
+    expect(blobs.size).toBe(1);
+  });
+
+  it("(b) a dry run decides only for itself: the real run makes its own record, never adopts the dry run's words, and notes Friday's update", async () => {
+    onVercel();
+    await sunnyIssue();
+    await q(`update news_settings set texts_dry_run = true`);
+    await q(
+      `insert into explorers (crew_id, name, color, avatar, is_admin, phone) values (1, 'James', 'blue', 'fox', true, '${B}')`,
+    );
+    // The dry run: Thursday's two good days.
+    expect(
+      (await pick.runWeekendPick(FRI, { fresh: async () => null })).action,
+    ).toBe("dry_run");
+    const [dry] = await q("select status, body from sms_program_sends");
+    expect(dry.status).toBe("dry_run");
+    expect(await textWeek()).toBeNull();
+    expect(
+      (await q("select plan->'friday_update' as u from news_issues"))[0].u,
+    ).toBeNull();
+    // (d) Two good days: the card marks no day.
+    expect(cardInputs.at(-1)?.goDate).toBeNull();
+    // The real run: Friday's forecast changed the plan.
+    await q(`update news_settings set texts_dry_run = false`);
+    await pick.runWeekendPick(new Date(FRI.getTime() + 15 * 60_000), {
+      fresh: snowSaturday,
+    });
+    const rec = await textWeek();
+    expect(rec?.text).toBeTruthy();
+    expect(rec!.text).not.toBe(String(dry.body).replace("[Dry run] ", ""));
+    const real = await q(
+      `select body from sms_program_sends where status = 'sent'`,
+    );
+    expect(real).toEqual([{ body: rec!.text }]);
+    expect(texted.at(-1)).toBe(A);
+    const [p] = await q(
+      "select plan->'friday_update'->>'words' as w from news_issues",
+    );
+    expect(p.w).toBe("Snow Sat, 29. Sunny Sun, 36");
+    expect(cardInputs.at(-1)?.goDate).toBe("2026-12-06");
+  });
+
+  it("(c) a card that won't draw (two tries): plain SMS and an alert, then a later run stores the same card and the rest get it", async () => {
+    onVercel();
+    await sunnyIssue();
+    failRender = true;
+    await pick.runWeekendPick(FRI, { fresh: async () => null });
+    const rec = await textWeek();
+    expect(rec?.text).toBeTruthy();
+    expect(rec?.card).toBeNull();
+    expect(requests.every((r) => !r.get("MediaUrl"))).toBe(true);
+    expect(alerts.map((a) => a.key)).toContain("texts:preview:2026-12-03");
+    // The card works again later in the window: the next run draws it
+    // from the frozen input (same words, so same card) and the rest get it.
+    failRender = false;
+    await confirmB();
+    const before = requests.length;
+    await pick.runWeekendPick(new Date(FRI.getTime() + 15 * 60_000), {
+      fresh: snowSaturday,
+    });
+    expect(texted.sort()).toEqual([A, B]);
+    const later = requests.slice(before);
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.every((r) => CARD_URL.test(r.get("MediaUrl") ?? ""))).toBe(
+      true,
+    );
+    expect(blobs.size).toBe(1);
+    const after = await textWeek();
+    expect(after?.text).toBe(rec!.text);
+    expect(after?.card).toMatch(/^[0-9a-f]{12}$/);
+    // Drawn from the frozen input, not this run's (snowy) forecast.
+    const { kind, goDate, title, town } = after!.input!;
+    expect(cardInputs.at(-1)).toMatchObject({ kind, goDate, title, town });
+    expect(
+      cardInputs
+        .at(-1)
+        ?.days.map((d: { date: string; high: number }) => [d.date, d.high]),
+    ).toEqual(after!.input!.days.map((d) => [d.date, d.high]));
+  });
+
+  it("(d) a two-good-days week draws its card with no day marked", async () => {
+    onVercel();
+    await sunnyIssue();
+    await pick.runWeekendPick(FRI, { fresh: async () => null });
+    const [row] = await q("select body from sms_program_sends");
+    expect(String(row.body)).toMatch(/either day|whole weekend/);
+    expect(cardInputs.at(-1)).toMatchObject({ kind: "park", goDate: null });
+    expect(requests[0].get("MediaUrl")).toMatch(CARD_URL);
+  });
+
+  it("a week sent before records existed keeps its words, with no picture", async () => {
+    onVercel();
+    await sunnyIssue();
+    const legacy =
+      "Park Roulette: Go Saturday: Wildflower Park, Bend. Reply STOP to opt out. https://parkroulette.quest/w/5ljn";
+    await q(
+      `insert into sms_program_sends (issue_date, phone, status, body, sent_at) values ('2026-12-03', '+15415550199', 'sent', '${legacy}', now())`,
+    );
+    await pick.runWeekendPick(FRI, { fresh: snowSaturday });
+    expect(texted).toEqual([A]);
+    expect(requests[0].get("Body")).toBe(legacy);
+    expect(requests[0].get("MediaUrl")).toBeNull();
+    expect(await textWeek()).toBeNull();
+  });
+
+  it("every number gets the week's frozen words, new or returning, and no opt-out wording", async () => {
+    const week = async (thu: string) => {
+      const issue = JSON.parse(ISSUE.replace("2026-12-03", thu));
+      await q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
+        values ('${thu}', 'sent', '{}', '${JSON.stringify(issue)}'::jsonb, now(), now())`);
+    };
+    const record = async (thu: string) =>
+      (
+        await q(
+          `select plan->'text_week'->>'text' as t from news_issues where issue_date = '${thu}'`,
+        )
+      )[0]?.t as string;
+    const bodies = async (thu: string) =>
+      Object.fromEntries(
+        (
+          await q(
+            `select phone, body from sms_program_sends where issue_date = '${thu}' and status = 'sent'`,
+          )
+        ).map((r) => [r.phone, r.body]),
+      );
+    // December 10: A's first pick ever.
+    await week("2026-12-10");
+    await pick.runWeekendPick(new Date("2026-12-12T00:00:00Z"), {
       fresh: async () => null,
     });
-    const bodies = await q("select distinct body from sms_program_sends");
-    expect(bodies).toHaveLength(1);
-    expect(texted.sort()).toEqual([A, B]);
+    const first = await record("2026-12-10");
+    expect(first).toBeTruthy();
+    expect(await bodies("2026-12-10")).toEqual({ [A]: first });
+    // December 17: A returning, B new. The same words for both.
+    await confirmB();
+    await week("2026-12-17");
+    await pick.runWeekendPick(new Date("2026-12-19T00:00:00Z"), {
+      fresh: async () => null,
+    });
+    const second = await record("2026-12-17");
+    expect(await bodies("2026-12-17")).toEqual({ [A]: second, [B]: second });
+    for (const t of [first, second]) {
+      expect(t).not.toMatch(/stop|opt out|opt-out/i);
+      expect(t.length).toBeLessThanOrEqual(300);
+    }
+    // What Twilio got is what was stored.
+    for (const r of requests) expect([first, second]).toContain(r.get("Body"));
+  });
+
+  it("the text's events: this weekend's outings, minus canceled, unconfirmed and no-longer-listed ones; the stored time wins; free and indoor only when the data says so", async () => {
+    await sentIssue2();
+    const SAT = "2026-12-05";
+    const SUN = "2026-12-06";
+    const row = (
+      slug: string,
+      data: object,
+      { status = "scheduled", confirm = "ok" } = {},
+    ) =>
+      q(`insert into kid_events (slug, kind, series_key, data, status, confirm)
+        values ('${slug}', 'one_off', '${slug}', '${JSON.stringify(data)}'::jsonb, '${status}', '${confirm}')`);
+    const both = [{ day: SAT }, { day: SUN }];
+    await row("ok-ev", {
+      setting: "outdoor",
+      dates: [{ day: SUN, start: "14:00" }],
+      cost: { free: false, prices: [{ label: "Kids", amount: 5 }] },
+    });
+    await row("free-ev", {
+      setting: "indoor",
+      dates: [{ day: SAT, start: "10:30", end: "12:00" }],
+      cost: { free: true, prices: [] },
+    });
+    await row("free-but-paid", {
+      setting: "indoor",
+      dates: [{ day: SAT, start: "12:00" }],
+      cost: { free: false, prices: [{ label: "Adults", amount: 10 }] },
+    });
+    await row("no-time", { setting: "indoor", dates: both });
+    await row("moved", { setting: "indoor", dates: [{ day: "2026-12-13" }] });
+    await row("canceled-day", {
+      dates: both,
+      statusByDay: { [SAT]: "canceled" },
+    });
+    await row("canceled-row", { dates: both }, { status: "canceled" });
+    await row("unconfirmed", { dates: both }, { confirm: "unconfirmed" });
+    const outing = (o: object) => ({
+      name: "X",
+      day: SAT,
+      time: "9 am",
+      cost: "$5",
+      place: "Somewhere",
+      town: "Bend",
+      what: "Fun.",
+      url: "https://example.org/",
+      evidence: [],
+      ...o,
+    });
+    const got = await pick.textEvents("2026-12-03", [
+      outing({ name: "Plain Free", cost: "Free" }),
+      outing({ name: "Plain Free Dot", cost: "free." }),
+      outing({ name: "Kids Free Only", cost: "Free for kids, $10 adults" }),
+      outing({ name: "Stored OK", event: "ok-ev", day: SUN }),
+      outing({ name: "Stored Free", event: "free-ev", cost: "Free" }),
+      // Free per the stored event, but the outing's cost line says more.
+      outing({
+        name: "Stored Free, Costly Line",
+        event: "free-ev",
+        cost: "Free for kids, $10 adults",
+      }),
+      // "Free" on the line, but the stored event has a price.
+      outing({
+        name: "Line Free, Stored Paid",
+        event: "free-but-paid",
+        cost: "Free",
+      }),
+      // Stored with the day but no start: the issue's time stands.
+      outing({ name: "No Stored Time", event: "no-time" }),
+      // The stored event no longer lists this day.
+      outing({ name: "Moved", event: "moved" }),
+      outing({ name: "Canceled That Day", event: "canceled-day" }),
+      outing({ name: "Canceled Row", event: "canceled-row" }),
+      outing({ name: "Unconfirmed", event: "unconfirmed" }),
+      outing({ name: "Unknown Slug", event: "no-such-event" }),
+      outing({ name: "Friday", day: "2026-12-04" }),
+      outing({ name: "Next Weekend", day: "2026-12-12" }),
+    ] as Parameters<typeof pick.textEvents>[1]);
+    const base = { day: SAT, time: "9 am", town: "Bend" };
+    expect(got).toEqual([
+      { ...base, name: "Plain Free", free: true, indoor: false },
+      { ...base, name: "Plain Free Dot", free: true, indoor: false },
+      { ...base, name: "Kids Free Only", free: false, indoor: false },
+      // The stored time wins over the outing's.
+      {
+        ...base,
+        name: "Stored OK",
+        day: SUN,
+        time: "2 pm",
+        free: false,
+        indoor: false,
+      },
+      {
+        ...base,
+        name: "Stored Free",
+        time: "10:30 am to noon",
+        free: true,
+        indoor: true,
+      },
+      {
+        ...base,
+        name: "Stored Free, Costly Line",
+        time: "10:30 am to noon",
+        free: false,
+        indoor: true,
+      },
+      {
+        ...base,
+        name: "Line Free, Stored Paid",
+        time: "noon",
+        free: false,
+        indoor: true,
+      },
+      { ...base, name: "No Stored Time", free: false, indoor: true },
+    ]);
+    // Canceled on another day only: still on for this one.
+    await row("canceled-sunday", {
+      dates: both,
+      statusByDay: { [SUN]: "canceled" },
+    });
+    expect(
+      await pick.textEvents("2026-12-03", [
+        outing({ name: "Saturday's On", event: "canceled-sunday" }),
+      ] as Parameters<typeof pick.textEvents>[1]),
+    ).toHaveLength(1);
+    // Early, late and on-the-hour clock times read like a person.
+    await row("clock", {
+      dates: [{ day: SAT, start: "00:30", end: "23:05" }],
+    });
+    const [c] = await pick.textEvents("2026-12-03", [
+      outing({ name: "Clock", event: "clock" }),
+    ] as Parameters<typeof pick.textEvents>[1]);
+    expect(c.time).toBe("12:30 am to 11:05 pm");
+  });
+
+  it("the card's address serves only a stored card, for good", async () => {
+    const { GET } = await import("@/app/newsletter/[date]/card/[file]/route");
+    const get = (date: string, file: string) =>
+      GET(new Request(`http://localhost/newsletter/${date}/card/${file}`), {
+        params: Promise.resolve({ date, file }),
+      });
+    onVercel();
+    blobs.set(
+      "news/text-cards/2026-12-03-0123456789ab.jpg",
+      Buffer.from("jpeg"),
+    );
+    const hit = await get("2026-12-03", "0123456789ab.jpg");
+    expect(hit.status).toBe(200);
+    expect(hit.headers.get("content-type")).toBe("image/jpeg");
+    expect(hit.headers.get("cache-control")).toMatch(/immutable/);
+    expect(Buffer.from(await hit.arrayBuffer()).toString()).toBe("jpeg");
+    for (const [date, file] of [
+      ["2026-12-03", "0123456789ac.jpg"], // not stored
+      ["2026-12-03", "0123456789AB.jpg"], // not a key
+      ["2026-12-03", "0123456789ab.png"],
+      ["2026-12-03", "../0123456789ab.jpg"],
+      ["2026-13-03", "0123456789ab.jpg"], // not a date
+      ["x", "0123456789ab.jpg"],
+    ]) {
+      const r = await get(date, file);
+      expect(r.status, `${date}/${file}`).toBe(404);
+      expect(r.headers.get("cache-control")).not.toMatch(/immutable/);
+    }
+    // Off Vercel nothing is stored, so nothing is served.
+    delete process.env.VERCEL;
+    expect((await get("2026-12-03", "0123456789ab.jpg")).status).toBe(404);
   });
 
   it("the page's beacon counts a tap per sent issue, from our own pages, 20 an hour from one address", async () => {

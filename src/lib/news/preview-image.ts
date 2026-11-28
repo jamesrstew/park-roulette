@@ -10,9 +10,9 @@ import type { Plan } from "./plan-types";
 import { photoSource } from "./validate";
 
 /**
- * The issue's link preview as a JPEG (also the Friday text's MMS picture):
- * the frozen issue in, at most 600 KB out. WhatsApp and MMS carriers drop
- * heavier images.
+ * The issue's link preview as a JPEG: the frozen issue in, at most 600 KB
+ * out. WhatsApp and MMS carriers drop heavier images (the Friday text's
+ * card goes through toJpeg too).
  */
 
 export const PREVIEW_MAX_BYTES = 600 * 1024;
@@ -35,6 +35,7 @@ export function previewDate(issueDate: string): string {
 export async function photoUri(
   src: string | undefined,
   fetchImpl: typeof fetch = fetch,
+  box: { width: number; height: number } = PHOTO_BOX,
 ): Promise<string | null> {
   if (!src || !photoSource(src)) return null;
   try {
@@ -49,7 +50,7 @@ export async function photoUri(
     if (raw.length > 15 * 1024 * 1024) return null;
     const jpeg = await sharp(raw)
       .rotate()
-      .resize(PHOTO_BOX.width, PHOTO_BOX.height, { fit: "cover" })
+      .resize(box.width, box.height, { fit: "cover" })
       .jpeg({ quality: 85 })
       .toBuffer();
     return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
@@ -85,10 +86,17 @@ export function previewInput(
 
 /** The picture as a JPEG under 600 KB. */
 export async function previewJpeg(input: PreviewInput): Promise<Buffer> {
-  const png = await renderIssuePreview(input);
+  return toJpeg(await renderIssuePreview(input), PREVIEW_SIZE);
+}
+
+/** A rendered PNG as a JPEG under 600 KB (stepping the quality down). */
+export async function toJpeg(
+  png: Buffer,
+  size?: { width: number; height: number },
+): Promise<Buffer> {
   for (const quality of [86, 78, 70, 60]) {
-    const jpeg = await sharp(png)
-      .resize(PREVIEW_SIZE.width, PREVIEW_SIZE.height)
+    const img = sharp(png);
+    const jpeg = await (size ? img.resize(size.width, size.height) : img)
       .jpeg({ quality, mozjpeg: true })
       .toBuffer();
     if (jpeg.length <= PREVIEW_MAX_BYTES || quality === 60) return jpeg;

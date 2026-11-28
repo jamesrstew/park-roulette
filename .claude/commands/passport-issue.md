@@ -95,6 +95,8 @@ Write one JSON object. Unknown keys are refused, so use exactly these:
 
 ### Voice
 
+The brand voice is `docs/voice.md` (read its "Thursday email" row and word lists); the rules below are the email's own and win where they differ.
+
 - One named human, James: a warm greeting, a real reason this week matters (weather first, because in Central Oregon the weather _is_ the plan), and short practical sentences of 12 to 20 words.
 - One kind parenthetical aside per item at most, and no snark.
 - Our ground, not the competitors': playground conditions, weather-matched outings, towns beyond Bend (Redmond, Sisters, Madras, Prineville, La Pine, Sunriver), indoor backups, and the spin and passport rituals.
