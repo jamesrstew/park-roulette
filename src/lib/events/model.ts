@@ -19,8 +19,23 @@ const Text = (max: number, min = 1) => z.string().trim().min(min).max(max);
  * date and a time ("Dec 6 · 10:30am"), or a price or "free" with a date
  * or time ("Free · Dec 6", "$5 · 10 am").
  */
+/**
+ * A family newsletter's issue in our own inbox (lib/inbox), cited as
+ * evidence for a listing event: "issue:<id>". Never public: the checker
+ * reads the stored issue, and no page ever links or shows it.
+ */
+export const ISSUE_REF = /^issue:([1-9]\d{0,9})$/;
+const IssueRef = z.string().regex(ISSUE_REF, "Use issue:<id>");
+
+/** The stored issue's id when a link is an issue reference, else null. */
+export function issueId(u: string): number | null {
+  const m = ISSUE_REF.exec(u);
+  return m ? Number(m[1]) : null;
+}
+
 export const EventEvidence = z.strictObject({
-  url: Https,
+  /** The page, or a stored newsletter issue ("issue:<id>", listing events). */
+  url: z.union([Https, IssueRef]),
   quote: Text(400, 8),
 });
 
@@ -98,6 +113,15 @@ export const EventInput = z.strictObject({
   parking: Text(120).optional(),
   /** Our own one or two sentences, from the primary page only. */
   what: Text(240, 20),
+  /**
+   * What kids do there, as one complete phrase of 70 characters or fewer,
+   * in the summary's own words ("Kids sculpt air-dry clay into a little
+   * creature"). Checked by lib/events/short.ts; a failing one is dropped
+   * with a warning, never the event: anything here parses (a null, a number,
+   * 500 characters), and lib/events/validate.ts keeps only a short that
+   * passes. The Tuesday roundup prints it under the title.
+   */
+  short: z.unknown().optional(),
   /** The official page (organizer, venue, city, parks, library, USFS). */
   url: Https,
   organizer: z.strictObject({ name: Text(80), url: Https }).optional(),
@@ -106,8 +130,19 @@ export const EventInput = z.strictObject({
    * or one organizer JSON or .ics record per date).
    */
   evidence: z.array(EventEvidence).min(1).max(30),
-  /** Where the writer found it (a roundup): never shown or linked. */
-  discovery_url: Https.optional(),
+  /**
+   * Where the writer found it (a roundup, or a stored newsletter issue as
+   * "issue:<id>"): never shown or linked.
+   */
+  discovery_url: z.union([Https, IssueRef]).optional(),
+  /**
+   * "listing": the organizer's site keeps our checker out (a bot wall, a
+   * reset, a timeout), so the event stands on a local newsletter's own
+   * listing of it (its evidence: the newsletter's page, or its issue in
+   * our inbox as "issue:<id>"), with the organizer's link as `url`.
+   * Never shown; the newsletter is never named or linked.
+   */
+  verified_via: z.enum(["listing"]).optional(),
   status: z
     .strictObject({
       kind: z.enum(["canceled", "postponed", "rescheduled"]),
@@ -123,7 +158,9 @@ export type EventInput = z.infer<typeof EventInput>;
 export type EventDate = EventInput["dates"][number];
 
 /** What a page shows: the input, plus what code worked out. */
-export type StoredEvent = Omit<EventInput, "discovery_url"> & {
+export type StoredEvent = Omit<EventInput, "discovery_url" | "short"> & {
+  /** The checked short line (lib/events/short.ts), when it passed. */
+  short?: string;
   ages: Ages | null;
   /** The venue's point (from its park on our map, or the writer's pin). */
   point: { lat: number; lng: number } | null;
@@ -174,6 +211,17 @@ export function statusOn(
 
 const TZ = "America/Los_Angeles";
 
+/** One formatter for every Pacific wall-time read (building one is slow). */
+const WALL = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 /** Pacific wall time to an instant (DST-safe). */
 export function pacificAt(day: string, time = "00:00"): Date {
   const [y, m, d] = day.split("-").map(Number);
@@ -181,8 +229,7 @@ export function pacificAt(day: string, time = "00:00"): Date {
   const guess = Date.UTC(y, m - 1, d, hh, mm);
   for (const off of [7, 8]) {
     const t = new Date(guess + off * 3_600_000);
-    const local = t.toLocaleString("sv-SE", { timeZone: TZ }).slice(0, 16);
-    if (local === `${day} ${time}`) return t;
+    if (WALL.format(t) === `${day} ${time}`) return t;
   }
   return new Date(guess + 8 * 3_600_000);
 }
@@ -209,11 +256,29 @@ export function dateEnds(d: EventDate): Date {
   return pacificAt(addDays(lastDay, 1), "00:00");
 }
 
+/** Soonest first: by day, then start time (untimed first). */
+const byWhen = (a: EventDate, b: EventDate) =>
+  a.day.localeCompare(b.day) || (a.start ?? "").localeCompare(b.start ?? "");
+
 /** Dates not over yet, soonest first. */
 export function upcomingDates(e: StoredEvent, now: Date): EventDate[] {
-  return [...e.dates]
-    .filter((d) => dateEnds(d) > now)
-    .sort((a, b) => a.day.localeCompare(b.day));
+  return [...e.dates].filter((d) => dateEnds(d) > now).sort(byWhen);
+}
+
+/** Hours a date with a start but no printed end stays on the listing. */
+export const UNTIMED_END_HOURS = 2;
+
+/**
+ * When a regular's date leaves the listing: like dateEnds, except a
+ * one-day date with a start and no end is over 2 hours after it starts (a
+ * 10 am story time isn't offered at 4 pm).
+ */
+export function listingEnds(d: EventDate): Date {
+  if (d.start && !d.end && (!d.end_day || d.end_day === d.day))
+    return new Date(
+      pacificAt(d.day, d.start).getTime() + UNTIMED_END_HOURS * 3_600_000,
+    );
+  return dateEnds(d);
 }
 
 /** The latest moment any date ends (for "passed" and the sitemap). */
@@ -532,11 +597,17 @@ export function kindOf(e: EventInput): EventRow["kind"] {
  * The page's address: annual events and series are yearless (an annual
  * page rolls to the next edition); a genuine one-off gets its year.
  */
+/**
+ * Fixed routes under /events (src/app/events/<segment>): an event page
+ * may never take one of these slugs, or the route would hide it.
+ */
+export const EVENT_ROUTE_SEGMENTS: ReadonlySet<string> = new Set(["saved"]);
+
 export function eventSlug(e: EventInput): string {
   const base = slugify(`${slugStem(e.title) || e.title} ${e.venue.name}`);
-  return kindOf(e) === "one_off"
-    ? `${base}-${e.dates[0].day.slice(0, 4)}`
-    : base;
+  const slug =
+    kindOf(e) === "one_off" ? `${base}-${e.dates[0].day.slice(0, 4)}` : base;
+  return EVENT_ROUTE_SEGMENTS.has(slug) ? `${slug}-event` : slug;
 }
 
 // --- Cost, chips -------------------------------------------------------------
@@ -546,15 +617,66 @@ export function isFree(e: StoredEvent): boolean {
   return !!e.cost?.free && !(e.cost.prices ?? []).some((p) => p.amount > 0);
 }
 
-/** The short chip: "Free", "$13 kids", "$5". */
+const dollars = (n: number) =>
+  `$${n.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+/** Add-ons, not the price of going: fees, parking, deposits, donations, tax. */
+const EXTRA =
+  /\b(fees?|parking|deposits?|donations?|suggested donation|tax(es)?|service|processing|booking|surcharge|tips?|add-?ons?)\b/i;
+/** A grown-up's price, even when a child comes along ("adult with child"). */
+const ADULTISH =
+  /\b(adults?|grown-?ups?|parents?|caregivers?|chaperones?|seniors?|members? 18)\b/i;
+const KIDISH =
+  /\b(kids?|child(ren)?|youth|students?|toddlers?|bab(y|ies)|ages? \d|under \d)\b/i;
+const FAMILY = /\b(famil(y|ies)|households?)\b/i;
+const FROM = /\b(from|starting|starts at|as low as|and up)\b/i;
+/** The page says kids are free though it lists only a grown-up's price. */
+const KIDS_FREE_TEXT =
+  /\b(kids?|children|youth)( \w+){0,2} (are |get in |go )?free\b|\bfree for (kids|children)\b/i;
+
+/**
+ * The short chip, never understating what a family pays: "Free", "$13
+ * kids", "Kids free", "$5 to $20" (the printed range), "From $5" (a lone
+ * starting price), "$10 family", "$10 adults" (when that's all that's
+ * printed). Kids' prices come from every price whose label is a kid's and
+ * not a grown-up's; fees, parking, deposits, donations and tax are left
+ * out. Null: no price the chip can show.
+ */
 export function costChip(e: StoredEvent): string | null {
   if (!e.cost) return null;
   if (isFree(e)) return "Free";
-  const paid = (e.cost.prices ?? []).filter((p) => p.amount > 0);
-  if (!paid.length) return null;
-  const kid = paid.find((p) => /kid|child|youth/i.test(p.label)) ?? paid[0];
-  const amount = `$${Number.isInteger(kid.amount) ? kid.amount : kid.amount.toFixed(2)}`;
-  return /kid|child|youth/i.test(kid.label) ? `${amount} kids` : amount;
+  const prices = (e.cost.prices ?? []).filter((p) => !EXTRA.test(p.label));
+  if (!prices.length) return null;
+  const range = (set: number[]) => {
+    const lo = Math.min(...set);
+    const hi = Math.max(...set);
+    if (lo === hi) return lo === 0 ? "Free" : dollars(lo);
+    return lo === 0
+      ? `Free to ${dollars(hi)}`
+      : `${dollars(lo)} to ${dollars(hi)}`;
+  };
+  const kids = prices.filter(
+    (p) => KIDISH.test(p.label) && !ADULTISH.test(p.label),
+  );
+  if (kids.length) {
+    if (kids.every((p) => p.amount === 0)) return "Kids free";
+    return `${range(kids.map((p) => p.amount))} kids`;
+  }
+  const paid = prices.filter((p) => p.amount > 0);
+  if (!paid.length) return e.cost.free ? "Free" : null;
+  const set = paid.map((p) => p.amount);
+  const one = new Set(set).size === 1;
+  if (paid.every((p) => ADULTISH.test(p.label)))
+    return KIDS_FREE_TEXT.test(e.cost.text)
+      ? "Kids free"
+      : `${range(set)} adults`;
+  if (paid.every((p) => FAMILY.test(p.label))) return `${range(set)} family`;
+  if (one && (paid.some((p) => FROM.test(p.label)) || FROM.test(e.cost.text)))
+    return `From ${dollars(set[0])}`;
+  return range(set);
 }
 
 export function domainOf(url: string): string {
@@ -795,7 +917,7 @@ export function icsFile(
   lines.push(
     `SUMMARY:${icsEscape(e.title)}`,
     `LOCATION:${icsEscape(where)}`,
-    `DESCRIPTION:${icsEscape(`${e.what}${hours} Plans change. Check the official page before you go: ${e.url}`)}`,
+    `DESCRIPTION:${icsEscape(`${e.what}${hours} Plans change. Check the ${eventLinkLabel(e.url).noun} before you go: ${e.url}`)}`,
     `URL:${url}`,
     ...(status === "canceled" ? ["STATUS:CANCELLED"] : []),
     "END:VEVENT",
@@ -804,13 +926,52 @@ export function icsFile(
   return `${lines.map(icsFold).join("\r\n")}\r\n`;
 }
 
+/**
+ * How an event's link is named in public: "Official page", or, for a
+ * small organizer's Instagram, Facebook or chamber page, "Event page",
+ * and "Tickets" for a booking or ticket platform (catalog
+ * event_page_domains). We never call those official.
+ */
+export function eventLinkLabel(url: string): {
+  label: "Official page" | "Event page" | "Tickets";
+  noun: "official page" | "event page" | "ticket page";
+  /** An Instagram or Facebook page: never read, it stands on an issue. */
+  byIssue: boolean;
+} {
+  let h = "";
+  try {
+    h = new URL(url).hostname.toLowerCase();
+  } catch {
+    // not a link: the official page
+  }
+  const pages = CATALOG.event_page_domains;
+  const d = Object.keys(pages).find((x) => h === x || h.endsWith(`.${x}`));
+  if (!d)
+    return { label: "Official page", noun: "official page", byIssue: false };
+  if (pages[d] === "tickets")
+    return { label: "Tickets", noun: "ticket page", byIssue: true };
+  return {
+    label: "Event page",
+    noun: "event page",
+    byIssue: pages[d] === "social",
+  };
+}
+
 /** Re-derive what code owns from the input (ages, point, check quote). */
 export function storedFrom(
   input: EventInput,
   point: { lat: number; lng: number } | null,
   checkQuote: string,
 ): StoredEvent {
-  const { discovery_url: _drop, ...rest } = input;
+  const { discovery_url: _drop, short, ...rest } = input;
   void _drop;
-  return { ...rest, ages: ageTags(input.ages_text), point, checkQuote };
+  return {
+    ...rest,
+    // Only text gets here as a short (the validator checked it); anything
+    // else is left out.
+    ...(typeof short === "string" ? { short } : {}),
+    ages: ageTags(input.ages_text),
+    point,
+    checkQuote,
+  };
 }

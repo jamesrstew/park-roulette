@@ -111,6 +111,7 @@ async function Latest() {
           eventPages: true,
           unsubscribeUrl: null,
           postalAddress: null,
+          eventsCount: latest.eventsCount,
           ...latest.images,
         } satisfies RenderOptions)
       : null;

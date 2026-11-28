@@ -16,7 +16,8 @@
     "db:seed": "tsx --env-file=.env.local scripts/seed.mts",
     "db:studio": "drizzle-kit studio",
     "db:local": "bash scripts/local-db.sh",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm format:check"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm format:check",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@react-leaflet/core": "3.0.0",
@@ -25,6 +26,7 @@
     "canvas-confetti": "^1.9.4",
     "drizzle-orm": "^0.45.4",
     "leaflet": "^1.9.4",
+    "mailauth": "^8.1.0",
     "nanoid": "^6.0.2",
     "next": "16.4.5",
     "postgres": "^4.1.0",

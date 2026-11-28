@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated="November 20, 2026"
+      updated="November 26, 2026"
       lead="Privacy"
       accent="Policy"
       intro={
@@ -98,6 +98,12 @@ export default function PrivacyPage() {
             and the dates you picked.
           </li>
           <li>
+            <b>Saved and hidden events</b>: if you save or hide kids&apos;
+            events while signed in, we keep that list with your family so
+            everyone in your family sees the same one. Signed out, it stays on
+            your phone.
+          </li>
+          <li>
             <b>Reviews</b>: stars, stickers, words, photos and videos, and who
             you chose to share each one with.
           </li>
@@ -175,8 +181,10 @@ export default function PrivacyPage() {
           Park Roulette also saves a few things in your browser&apos;s own
           storage, which stays on your phone and isn&apos;t sent to us: settings
           like sound on or off, your spin filters, which stickers you&apos;ve
-          seen, and whether you&apos;ve closed a tip. While you wait for a code,
-          the number you typed is kept in that browser tab for up to 10 minutes.
+          seen, whether you&apos;ve closed a tip, and the events you save or
+          hide while signed out (signed in, they go with your family&apos;s
+          list). While you wait for a code, the number you typed is kept in that
+          browser tab for up to 10 minutes.
         </p>
       </Section>
 
@@ -285,7 +293,9 @@ export default function PrivacyPage() {
             profile of you. Vercel uses your IP address to work out the country
             and a visit code that resets every day, and doesn&apos;t keep the IP
             address. Family invite codes and anything after a &ldquo;?&rdquo;
-            are removed from page addresses before a visit is counted.
+            are removed from page addresses before a visit is counted. When you
+            arrive from one of our own links, it notes only which kind (our
+            Instagram, Facebook, email or text), once per visit.
           </li>
           <li>
             <b>Resend</b> sends our emails. If you sign up for Bend Playground
@@ -323,8 +333,9 @@ export default function PrivacyPage() {
             you comment PARK on one of our posts or reply PICK to our Story, we
             send you one direct message with a link to sign up. To do that we
             read comments on our own posts and replies to our own Stories
-            through Instagram&apos;s tools, and we keep only Instagram&apos;s id
-            for the comment or message (so we never send two), never your
+            through Instagram&apos;s tools, and we keep only Instagram&apos;s
+            ids for the comment or message (so we never send two), for our reply
+            and for your account as Instagram gives it to us, never your
             username, your name or what you wrote. We never post anything from
             comments or messages, and we never ask for photos of kids. Our posts
             use only our own drawings and Bend Park &amp; Recreation District

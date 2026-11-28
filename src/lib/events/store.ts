@@ -5,6 +5,8 @@ import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { kidEventEdits, kidEventHandins, kidEvents } from "@/db/schema";
 import { fetchPage } from "@/lib/news/fetcher";
+import { issueById, issueForEvidence } from "@/lib/inbox/store";
+import { checkShort } from "./short";
 import { CATALOG, onList } from "@/lib/news/catalog";
 import type { EventVerdict } from "./validate";
 import {
@@ -14,10 +16,13 @@ import {
   screenEdits,
 } from "./dedupe";
 import {
+  type EventDate,
   type EventInput,
   type EventRow,
   type EventStatus,
   eventSlug,
+  issueId,
+  keyStem,
   kindOf,
   lastEnd,
   LEGACY_SERIES_KEY,
@@ -29,8 +34,24 @@ import {
   venueKey,
 } from "./model";
 import { addDays } from "@/lib/news/time";
-import { afterCheck, cancellationOf, checkTarget, judge } from "./state";
-import { eventDomains } from "./validate";
+import {
+  afterCheck,
+  cancellationOf,
+  checkTarget,
+  judge,
+  issueDay,
+  judgeListing,
+  listingUnseenDays,
+} from "./state";
+import {
+  eventDomains,
+  eventPageKind,
+  HOST_GAP_MS,
+  organizerVerdict,
+  onMultiProgramPage,
+  pagePool,
+} from "./validate";
+import { siteOf } from "@/lib/news/validate";
 
 export {
   afterCheck,
@@ -117,6 +138,124 @@ export async function createdToday(now = new Date()): Promise<number> {
 
 class CapReached extends Error {}
 
+/**
+ * A hand-in for a stored page keeps what it leaves out. The harvest
+ * re-hands known pages (new dates, printed ages); a hand-in that omits
+ * `annual`, `series`, `series_id`, `organizer` or the venue's pin would
+ * otherwise drop them, and a dropped `annual` or `series: false` changes
+ * the key and splits the page. So each verdict finds its stored page (its
+ * key, or the same venue and title stem stored as an annual page, or as a
+ * one-off sharing a day with it) and takes the page's key and those
+ * fields. The page's `url` stays when the hand-in links the same site.
+ * Printed ages and cost are not carried: a hand-in replaces them. Pure;
+ * mutates the verdicts.
+ */
+export function adoptStored(
+  verdicts: EventVerdict[],
+  rows: readonly { seriesKey: string; kind: string; data: unknown }[],
+): void {
+  for (const v of verdicts) {
+    if (!v.ok || !v.event || !v.key) continue;
+    const e = v.event;
+    const venue = venueKey(e.venue);
+    const stem = keyStem(e.title);
+    const days = new Set(e.dates.map((d) => d.day));
+    const same = (r: (typeof rows)[number]) => {
+      const d = r.data as StoredEvent;
+      return venueKey(d.venue) === venue && keyStem(d.title) === stem;
+    };
+    const row =
+      rows.find((r) => r.seriesKey === v.key || rowKey(r) === v.key) ??
+      rows.find(
+        (r) =>
+          same(r) &&
+          e.annual === undefined &&
+          (r.kind === "annual"
+            ? e.series === undefined
+            : r.seriesKey.startsWith("one:") &&
+              e.series !== true &&
+              (r.data as StoredEvent).dates.some((d) => days.has(d.day))),
+      );
+    if (!row) continue;
+    const prev = row.data as StoredEvent;
+    const samePage = (a: string, b: string) => {
+      try {
+        const x = new URL(a);
+        const y = new URL(b);
+        return (
+          x.hostname.replace(/^www\./, "") ===
+            y.hostname.replace(/^www\./, "") &&
+          x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, "")
+        );
+      } catch {
+        return false;
+      }
+    };
+    const pinned = !!(e.venue.park || e.venue.lat != null);
+    v.event = {
+      ...e,
+      ...(e.series_id === undefined && prev.series_id
+        ? { series_id: prev.series_id }
+        : {}),
+      // A re-hand without a short keeps the stored one while it's still
+      // grounded in this hand-in's own words.
+      ...(e.short === undefined &&
+      prev.short &&
+      checkShort(prev.short, { what: e.what, title: e.title }).short
+        ? { short: prev.short }
+        : {}),
+      ...(e.organizer === undefined && prev.organizer
+        ? { organizer: prev.organizer }
+        : {}),
+      ...(e.annual === undefined && prev.annual !== undefined
+        ? { annual: prev.annual }
+        : {}),
+      ...(e.series === undefined && prev.series !== undefined
+        ? { series: prev.series }
+        : {}),
+      // The stored link stays only for a per-occurrence page of the same
+      // page (same host and path, another occurrence's query). An annual
+      // page, or a new path, takes the new link (last year's is stale).
+      ...(row.kind !== "annual" &&
+      e.annual !== true &&
+      samePage(e.url, prev.url)
+        ? { url: prev.url }
+        : {}),
+      ...(!pinned && (prev.venue.park || prev.venue.lat != null)
+        ? {
+            venue: {
+              ...e.venue,
+              ...(prev.venue.park ? { park: prev.venue.park } : {}),
+              ...(prev.venue.lat != null
+                ? { lat: prev.venue.lat, lng: prev.venue.lng }
+                : {}),
+            },
+            point: prev.point,
+          }
+        : {}),
+    };
+    if (v.key !== row.seriesKey && rowKey(row) !== v.key) {
+      // Joined by venue and stem: this page's key (the one its data makes
+      // today; upsert moves a row stored under an older key), kind and slug.
+      v.key = rowKey(row);
+      v.kind = row.kind as EventRow["kind"];
+    }
+  }
+}
+
+/** adoptStored against every stored row (the route runs it before de-duplication). */
+export async function adoptStoredPages(verdicts: EventVerdict[]) {
+  if (!verdicts.some((v) => v.ok && v.event)) return;
+  const rows = await db
+    .select({
+      seriesKey: kidEvents.seriesKey,
+      kind: kidEvents.kind,
+      data: kidEvents.data,
+    })
+    .from(kidEvents);
+  adoptStored(verdicts, rows);
+}
+
 export async function upsertEvents(
   verdicts: EventVerdict[],
   opts: { network: boolean; newLeft?: number },
@@ -132,6 +271,7 @@ export async function upsertEvents(
   // Admin repairs stick, whoever calls this (the route screens first, so
   // the hand-in hears why; this is the backstop).
   screenEdits(verdicts, await editBlocks());
+  await adoptStoredPages(verdicts);
   const budget = { left: opts.newLeft ?? Infinity };
   for (const v of verdicts) {
     if (!v.ok || !v.event || !v.key || !v.slug || !v.kind) continue;
@@ -163,7 +303,8 @@ export async function upsertEvents(
   return out;
 }
 
-async function upsertOne(
+/** One hand-in, under its page's lock (exported for the race tests; callers use upsertEvents). */
+export async function upsertOne(
   v: EventVerdict,
   opts: { network: boolean; newLeft?: number },
 ): Promise<{ slug: string; created: boolean; changed: boolean }> {
@@ -207,8 +348,8 @@ async function upsertOne(
     let kind = v.kind!;
     if (old) {
       const prev = old.data as StoredEvent;
-      // Same key and not a declared one-off: one page, every date kept.
-      if (!v.key!.startsWith("one:")) {
+      // Same key: one page, every date kept (a one-off's too).
+      {
         // Keep earlier dates the new hand-in no longer lists.
         // An occurrence is its day and start time: two showtimes on one
         // day are two dates.
@@ -223,10 +364,21 @@ async function upsertOne(
           ].sort((a, b) => key(a).localeCompare(key(b))),
           targets: { ...prev.targets, ...data.targets },
         };
-        if (data.dates.length > 1 || kind === "series")
+        if (old.kind === "one_off" && v.key!.startsWith("one:"))
+          kind = "one_off";
+        else if (data.dates.length > 1 || kind === "series")
           kind =
             old.kind === "annual" || kind === "annual" ? "annual" : "series";
       }
+      // A short set meanwhile (PATCH /api/events/<slug>/short) survives a
+      // hand-in that doesn't carry one, read from the locked row, while
+      // it's still grounded in this hand-in's own words.
+      if (
+        data.short === undefined &&
+        prev.short &&
+        checkShort(prev.short, { what: data.what, title: data.title }).short
+      )
+        data = { ...data, short: prev.short };
       // Status is sticky per date: only a status hand-in changes it.
       data = {
         ...data,
@@ -348,7 +500,38 @@ export async function eventsForIssues(): Promise<
 export async function knownEvents(
   now = new Date(),
   days = 60,
-): Promise<(KnownEvent & { kind: string; confirm: string; status: string })[]> {
+): Promise<
+  (KnownEvent & {
+    kind: string;
+    confirm: string;
+    status: string;
+    /** False when its printed ages aren't kids' (coverage skips it). */
+    kids: boolean;
+    /** Dates that aren't scheduled (canceled, postponed, rescheduled). */
+    statusByDay?: Record<string, string>;
+    /**
+     * The page's stored facts, for the harvest to hand them in again (a
+     * hand-in replaces them) and to see which pages lack printed ages or
+     * cost.
+     */
+    facts: Pick<
+      StoredEvent,
+      | "venue"
+      | "setting"
+      | "cost"
+      | "ages_text"
+      | "signup"
+      | "parking"
+      | "series_id"
+      | "organizer"
+      | "annual"
+      | "series"
+      | "what"
+      | "short"
+      | "verified_via"
+    >;
+  })[]
+> {
   const today = pacificToday(now);
   const until = addDays(today, days);
   const rows = await db.select().from(kidEvents).orderBy(asc(kidEvents.id));
@@ -368,6 +551,8 @@ export async function knownEvents(
       kind: r.kind,
       confirm: r.confirm,
       status: r.status,
+      kids: e.ages?.kids !== false,
+      ...(e.statusByDay ? { statusByDay: e.statusByDay } : {}),
       title: e.title,
       url: e.url,
       venue: { name: e.venue.name, town: e.venue.town },
@@ -383,7 +568,126 @@ export async function knownEvents(
       targetUrls: [
         ...new Set(Object.values(e.targets ?? {}).map((t) => t.url)),
       ],
+      facts: {
+        venue: e.venue,
+        what: e.what,
+        ...(e.short ? { short: e.short } : {}),
+        ...(e.series_id ? { series_id: e.series_id } : {}),
+        ...(e.organizer ? { organizer: e.organizer } : {}),
+        ...(e.annual !== undefined ? { annual: e.annual } : {}),
+        ...(e.series !== undefined ? { series: e.series } : {}),
+        ...(e.verified_via ? { verified_via: e.verified_via } : {}),
+        ...(e.setting ? { setting: e.setting } : {}),
+        ...(e.cost ? { cost: e.cost } : {}),
+        ...(e.ages_text ? { ages_text: e.ages_text } : {}),
+        ...(e.signup ? { signup: e.signup } : {}),
+        ...(e.parking ? { parking: e.parking } : {}),
+      },
     }));
+}
+
+/**
+ * Set one stored event's `short` (PATCH /api/events/<slug>/short): checked
+ * against that event's own `what` and title, under the page's hand-in lock,
+ * and written only while that `what` is unchanged; nothing else changes.
+ * The old and new lines go to the server log, the only trail: `short` is
+ * a cosmetic field (a slide's descriptor), not a fact, so it has no edit
+ * table row.
+ */
+export async function setShort(
+  slug: string,
+  raw: string,
+): Promise<
+  | { ok: true; slug: string; short: string; previous: string | null }
+  | { ok: false; status: 404 | 409 | 422; error: string; problems?: string[] }
+> {
+  const r = await db.transaction(async (tx) => {
+    const [found] = await tx
+      .select({ seriesKey: kidEvents.seriesKey })
+      .from(kidEvents)
+      .where(eq(kidEvents.slug, slug));
+    if (!found)
+      return {
+        ok: false as const,
+        status: 404 as const,
+        error: "No such event.",
+      };
+    // The same lock a hand-in for this page takes (upsertOne), so the two
+    // never interleave.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`event:${found.seriesKey}`}))`,
+    );
+    const [row] = await tx
+      .select({ id: kidEvents.id, data: kidEvents.data })
+      .from(kidEvents)
+      .where(eq(kidEvents.slug, slug));
+    if (!row)
+      return {
+        ok: false as const,
+        status: 404 as const,
+        error: "No such event.",
+      };
+    const e = row.data as StoredEvent;
+    const sc = checkShort(raw, { what: e.what, title: e.title });
+    if (!sc.short)
+      return {
+        ok: false as const,
+        status: 422 as const,
+        error: "That short doesn't pass the checks.",
+        problems: sc.problems.length ? sc.problems : ["It's empty."],
+      };
+    // Only while the summary is still the one the line was checked against.
+    const done = await tx
+      .update(kidEvents)
+      .set({
+        data: sql`jsonb_set(${kidEvents.data}, '{short}', to_jsonb(${sc.short}::text))`,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(kidEvents.id, row.id),
+          sql`${kidEvents.data}->>'what' = ${e.what}`,
+        ),
+      )
+      .returning({ id: kidEvents.id });
+    if (!done.length)
+      return {
+        ok: false as const,
+        status: 409 as const,
+        error: "The event's summary changed meanwhile. Check the line again.",
+      };
+    return {
+      ok: true as const,
+      slug,
+      short: sc.short,
+      previous: e.short ?? null,
+    };
+  });
+  if (r.ok) {
+    console.info(
+      `[events] short for ${slug}: ${JSON.stringify(r.previous)} -> ${JSON.stringify(r.short)}`,
+    );
+    expireEvents();
+  }
+  return r;
+}
+
+/**
+ * The day the newsletter issue an event stands on was sent (Pacific),
+ * while it's stored: what we can say for an event whose own page we
+ * don't read. Null when it stands on no stored issue.
+ */
+export async function listedInIssueOn(
+  e: Pick<StoredEvent, "targets">,
+): Promise<string | null> {
+  const ids = Object.values(e.targets ?? {})
+    .map((t) => issueId(t.url))
+    .filter((id): id is number => id != null);
+  for (const id of [...new Set(ids)]) {
+    const i = await issueById(id).catch(() => null);
+    if (i) return i.sent_day;
+  }
+  return null;
 }
 
 export async function eventBySlug(slug: string): Promise<EventRow | null> {
@@ -391,6 +695,14 @@ export async function eventBySlug(slug: string): Promise<EventRow | null> {
 }
 
 // --- The nightly re-check ------------------------------------------------------
+
+/** A page we never read (or can't read the event on): a wall, never a miss. */
+const UNREAD = (url: string) => ({
+  status: 403,
+  finalUrl: url,
+  text: "",
+  blocked: "an event page we don't read",
+});
 
 /** At most this many official pages fetched at once at night. */
 export const CHECK_CONCURRENCY = 6;
@@ -407,8 +719,15 @@ export const CHECK_BUDGET_MS = 240_000;
 export async function recheckEvents(
   now = new Date(),
   fetcher = fetchPage,
-  opts: { budgetMs?: number; concurrency?: number } = {},
+  opts: {
+    budgetMs?: number;
+    concurrency?: number;
+    gapMs?: number;
+    /** A stored newsletter issue ("issue:<id>" targets); tests stub it. */
+    issue?: typeof issueForEvidence;
+  } = {},
 ): Promise<{ checked: number; changed: string[]; left: number }> {
+  const loadIssue = opts.issue ?? issueForEvidence;
   const started = Date.now();
   const rows = await db
     .select()
@@ -421,20 +740,113 @@ export async function recheckEvents(
   const changed: string[] = [];
   let checked = 0;
   let i = 0;
-  const domains = eventDomains(CATALOG.link_domains);
+  const domains = [
+    ...eventDomains(CATALOG.link_domains),
+    ...CATALOG.evidence_domains,
+  ];
+  // At most 2 fetches at a time per host, 500 ms apart (one page cache
+  // for the night: a shared listing page is fetched once).
+  const get = pagePool(fetcher, 2, opts.gapMs ?? HOST_GAP_MS);
   const worker = async () => {
     while (i < due.length) {
       if (Date.now() - started > (opts.budgetMs ?? CHECK_BUDGET_MS)) return;
       const { r, target } = due[i++];
-      const page = await fetcher(target!.url, domains).catch(() => null);
       const title = (r.data as StoredEvent).title;
-      let outcome = judge(page, target!.quote, {
-        walled: !!onList(target!.url, CATALOG.walled_hosts),
+      // Verified on a newsletter's listing: the organizer's page and the
+      // listing both, a wall or a gone listing never a miss (judgeListing).
+      const listing = (r.data as StoredEvent).verified_via === "listing";
+      const organizerUrl = (r.data as StoredEvent).url;
+      // Both pages at once, so a listing check takes one fetch's time at
+      // most, as the cron budget (lib/cron-budget.ts) assumes.
+      // An issue in our inbox is stable: while it's stored its text is
+      // the page (the quote is seen); once pruned, nothing answers
+      // (unknown, never a miss).
+      const inIssue = issueId(target!.url);
+      const pageKind = listing
+        ? eventPageKind(organizerUrl, CATALOG.event_page_domains)
+        : null;
+      const orgFacts = {
         title,
-      });
+        dates: [{ day: target!.next.day }],
+        recurring: true,
+        listingQuotes: [target!.quote],
+      };
+      const [page, organizer] = await Promise.all([
+        inIssue != null
+          ? loadIssue(inIssue)
+              .catch(() => null)
+              .then((i) =>
+                i
+                  ? {
+                      status: 200,
+                      finalUrl: target!.url,
+                      text: i.text,
+                      issued: i.day,
+                    }
+                  : null,
+              )
+          : get(
+              target!.url,
+              listing ? [...domains, ...CATALOG.listing_domains] : domains,
+            ),
+        // A small organizer's Instagram or Facebook page is never read:
+        // it counts as a wall (never a miss), and the issue's quote
+        // decides.
+        listing && target!.url !== organizerUrl
+          ? pageKind === "social"
+            ? Promise.resolve(UNREAD(organizerUrl))
+            : get(organizerUrl, [...domains, siteOf(organizerUrl, domains)])
+          : Promise.resolve(undefined),
+      ]);
+      // A booking page that loads without the event (a script-drawn
+      // calendar) is a wall too; a dead one is still a miss.
+      const org =
+        pageKind === "tickets" &&
+        organizer &&
+        ![0, 310, 404, 410].includes(organizer.status) &&
+        organizerVerdict(organizer, orgFacts).cut
+          ? UNREAD(organizerUrl)
+          : organizer;
+      // Seen on the issue alone: the page itself wasn't.
+      const issueOnly =
+        (pageKind === "social" || pageKind === "tickets") &&
+        inIssue != null &&
+        !!organizerVerdict(org ?? null, orgFacts).trusted;
+      let outcome = listing
+        ? judgeListing(
+            org === undefined ? page : org,
+            page,
+            target!.quote,
+            title,
+            target!.next.day,
+          )
+        : judge(page, target!.quote, {
+            walled: !!onList(target!.url, CATALOG.walled_hosts),
+            title,
+            ...(onMultiProgramPage(target!.url, CATALOG.shared_calendar_pages)
+              ? { multiProgram: { venue: (r.data as StoredEvent).venue.name } }
+              : {}),
+          });
       // A non-scheduled event whose page is gone stays as it is.
       if (target!.status !== "scheduled" && outcome === "miss")
         outcome = "unknown";
+      const issued =
+        page && "issued" in page
+          ? page.issued
+          : page?.status === 200
+            ? issueDay(page.text)
+            : null;
+      // An issue over 8 weeks old no longer holds an issue-only event up,
+      // seen or not.
+      const stale =
+        issueOnly &&
+        outcome === "seen" &&
+        listingUnseenDays(0, issued, pacificToday(now)) > 0;
+      if (stale) outcome = "unknown";
+      const unseen = stale
+        ? Number.POSITIVE_INFINITY
+        : (now.getTime() - (r.lastSeenAt ?? r.createdAt).getTime()) /
+          86_400_000;
       const next = afterCheck(
         {
           confirm: r.confirm as "ok" | "unconfirmed",
@@ -442,7 +854,9 @@ export async function recheckEvents(
           seenStreak: r.seenStreak,
         },
         outcome,
-        (now.getTime() - (r.lastSeenAt ?? r.createdAt).getTime()) / 86_400_000,
+        // A listing event whose pages are walled or gone stays listed for
+        // 14 days unknown, while its issue is under 8 weeks old.
+        listing ? listingUnseenDays(unseen, issued, pacificToday(now)) : unseen,
       );
       const flipped = next.confirm !== r.confirm;
       // The page says it's canceled: that date's status changes (the
@@ -476,7 +890,8 @@ export async function recheckEvents(
           misses: next.misses,
           seenStreak: next.seenStreak,
           lastCheckAt: sql`now()`,
-          ...(next.seen ? { lastSeenAt: sql`now()` } : {}),
+          // Seen on the issue alone isn't seen on the page.
+          ...(next.seen && !issueOnly ? { lastSeenAt: sql`now()` } : {}),
           ...(flipped
             ? { stateChangedAt: sql`now()`, factsChangedAt: sql`now()` }
             : {}),
@@ -643,27 +1058,45 @@ async function lockedRow(
 }
 
 /**
+ * What a trim would do to one event, without writing: the occurrences it
+ * takes off and the data left, or why it can't (pure; trimEventDates and
+ * scripts/trim-event-dates.mts share it).
+ */
+export function planTrim(
+  e: StoredEvent,
+  occurrences: readonly string[],
+):
+  | { ok: true; hit: EventDate[]; next: StoredEvent }
+  | { ok: false; error: string } {
+  const remove = new Set(occurrences);
+  const hit = e.dates.filter((d) => remove.has(occurrenceId(d)));
+  if (!hit.length) return { ok: false, error: "Pick a date to take off." };
+  const next = withoutDates(e, remove);
+  if (!next.dates.length)
+    return {
+      ok: false,
+      error: "That's every date. Use Remove for the whole event.",
+    };
+  return { ok: true, hit, next };
+}
+
+/**
  * Trim dates: take chosen occurrences off one event (a date that was
- * never this event's). Taking every date off is a remove. Logged.
+ * never this event's). Taking every date off is a remove. Logged, with
+ * the reason when one is given (a script's repair).
  */
 export async function trimEventDates(
   id: number,
   occurrences: readonly string[],
   by: number | null,
+  reason?: string,
 ): Promise<EditResult> {
-  const remove = new Set(occurrences);
   const res = await db.transaction(async (tx): Promise<EditResult> => {
     const row = await lockedRow(tx, id);
     if (!row) return { ok: false, error: "That event is gone." };
-    const e = row.data as StoredEvent;
-    const hit = e.dates.filter((d) => remove.has(occurrenceId(d)));
-    if (!hit.length) return { ok: false, error: "Pick a date to take off." };
-    const next = withoutDates(e, remove);
-    if (!next.dates.length)
-      return {
-        ok: false,
-        error: "That's every date. Use Remove for the whole event.",
-      };
+    const plan = planTrim(row.data as StoredEvent, occurrences);
+    if (!plan.ok) return plan;
+    const { hit, next } = plan;
     await tx
       .update(kidEvents)
       .set({
@@ -681,6 +1114,7 @@ export async function trimEventDates(
         occurrences: hit.map(occurrenceId),
         removed: hit,
         left: next.dates.length,
+        ...(reason ? { reason } : {}),
       },
       byExplorerId: by,
     });

@@ -216,6 +216,68 @@ export async function publishContainer(
   return r.id;
 }
 
+// --- Business Discovery (host tags) -----------------------------------------
+
+/** A business or creator account, as Business Discovery describes it. */
+export type DiscoveredAccount = {
+  id: string;
+  username: string;
+  name: string | null;
+  website: string | null;
+  biography: string | null;
+  followers: number | null;
+  mediaCount: number | null;
+};
+
+/**
+ * Look up another account by its username (Business Discovery). Meta
+ * answers only for business and creator accounts; a personal account or a
+ * handle that doesn't exist is an error. The handle goes in the field
+ * expansion, so it must be a plain Instagram username.
+ */
+export async function businessDiscovery(
+  handle: string,
+  o: GraphOpts,
+): Promise<DiscoveredAccount> {
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(handle))
+    throw new GraphError("Not an Instagram username", 400, null, false);
+  const r = await call<{
+    business_discovery?: {
+      id?: string;
+      username?: string;
+      name?: string;
+      website?: string;
+      biography?: string;
+      followers_count?: number;
+      media_count?: number;
+    };
+  }>(
+    "GET",
+    o.igUserId,
+    {
+      fields: `business_discovery.username(${handle}){id,username,name,website,biography,followers_count,media_count}`,
+    },
+    o,
+  );
+  const b = r.business_discovery;
+  if (!b?.id || !b.username)
+    throw new GraphError(
+      "Business Discovery gave no account",
+      200,
+      null,
+      false,
+    );
+  return {
+    id: String(b.id),
+    username: b.username,
+    name: b.name ?? null,
+    website: b.website ?? null,
+    biography: b.biography ?? null,
+    followers: b.followers_count ?? null,
+    mediaCount: b.media_count ?? null,
+  };
+}
+
 // --- The token -------------------------------------------------------------
 
 /**
@@ -274,25 +336,40 @@ export async function mediaComments(
   return out;
 }
 
+/** What Meta says back for a sent DM: ids only (spec: recipient_id, message_id). */
+export type SentDm = { recipientId: string | null; messageId: string | null };
+
 /**
  * A private reply to a comment: one DM to the commenter, keyed by the
- * comment (Meta allows one, within 7 days). `page` is FB_PAGE_ID.
+ * comment (Meta allows one, within 7 days of the comment). Meta's current
+ * Instagram Platform doc (Instagram API with Facebook Login, a Page token
+ * on graph.facebook.com) sends it to the Instagram professional account's
+ * own id, POST /{ig-user-id}/messages, with recipient.comment_id and
+ * message.text; no messaging_type. Meta answers { recipient_id,
+ * message_id }; both are returned so the send can be traced later.
+ * https://developers.facebook.com/docs/instagram-platform/private-replies/
  */
 export async function privateReply(
-  page: string,
   commentId: string,
   text: string,
   o: GraphOpts,
-): Promise<void> {
-  await call(
+): Promise<SentDm> {
+  const r = await call<{ recipient_id?: string; message_id?: string }>(
     "POST",
-    `${page}/messages`,
+    `${o.igUserId}/messages`,
     {
       recipient: JSON.stringify({ comment_id: commentId }),
       message: JSON.stringify({ text }),
     },
     o,
   );
+  return sentDm(r);
+}
+
+function sentDm(r: { recipient_id?: unknown; message_id?: unknown }): SentDm {
+  const s = (v: unknown) =>
+    typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null;
+  return { recipientId: s(r.recipient_id), messageId: s(r.message_id) };
 }
 
 export type IgMessage = {
@@ -324,14 +401,97 @@ export async function recentMessages(
   return (r.data ?? []).flatMap((c) => c.messages?.data ?? []);
 }
 
+/** One DM from an allow-listed sender (no words kept). */
+export type DmShare = {
+  messageId: string;
+  /** The sender's page-scoped id (the allow-list's key). */
+  senderId: string;
+  /** The sender's username from the allow-list (display only). */
+  sender: string;
+  sentAt: string;
+  /** The shared links, as Meta returns them (shares{link}); may be empty. */
+  links: string[];
+};
+
+/**
+ * Messages allow-listed people sent us by DM, with any posts they shared
+ * (Parents' corner suggestions, lib/news/suggestions.ts). Read only. A
+ * message counts only when its own from.id is an allow-listed id (a
+ * page-scoped id is fixed for an account; a username can change hands),
+ * so nobody else in a thread, and no renamed account, ever counts.
+ * Messages already handled (`seen`) and those before `since` aren't
+ * fetched again, and nothing starts after `deadline` (ms since epoch).
+ * Meta's message node returns a share's link only (no author or caption).
+ */
+export async function suggestionShares(
+  page: string,
+  senders: ReadonlyMap<string, string>,
+  since: Date,
+  seen: ReadonlySet<string>,
+  o: GraphOpts & { deadline?: number },
+): Promise<DmShare[]> {
+  const late = () => o.deadline != null && Date.now() > o.deadline;
+  const convs = await call<{
+    data?: {
+      id: string;
+      participants?: { data?: { id?: string; username?: string }[] };
+    }[];
+  }>(
+    "GET",
+    `${page}/conversations`,
+    { platform: "instagram", fields: "id,participants", limit: 50 },
+    o,
+  );
+  const out: DmShare[] = [];
+  for (const c of convs.data ?? []) {
+    if (late()) break;
+    if (!(c.participants?.data ?? []).some((p) => senders.has(p.id ?? "")))
+      continue;
+    const r = await call<{
+      messages?: {
+        data?: {
+          id: string;
+          created_time?: string;
+          from?: { id?: string; username?: string };
+        }[];
+      };
+    }>("GET", c.id, { fields: "messages.limit(50){id,created_time,from}" }, o);
+    for (const m of r.messages?.data ?? []) {
+      if (late()) break;
+      const senderId = m.from?.id ?? "";
+      const sender = senders.get(senderId);
+      const at = Date.parse(m.created_time ?? "");
+      if (!sender || seen.has(m.id)) continue;
+      if (!Number.isFinite(at) || at < since.getTime()) continue;
+      // Asking for shares alone: Meta refuses bigger field sets here.
+      const d = await call<{ shares?: { data?: { link?: string }[] } }>(
+        "GET",
+        m.id,
+        { fields: "shares" },
+        o,
+      );
+      out.push({
+        messageId: m.id,
+        senderId,
+        sender,
+        sentAt: new Date(at).toISOString(),
+        links: (d.shares?.data ?? [])
+          .map((x) => x.link)
+          .filter((l): l is string => !!l),
+      });
+    }
+  }
+  return out;
+}
+
 /** A reply inside the 24-hour window that a person's own message opened. */
 export async function sendMessage(
   page: string,
   recipientId: string,
   text: string,
   o: GraphOpts,
-): Promise<void> {
-  await call(
+): Promise<SentDm> {
+  const r = await call<{ recipient_id?: string; message_id?: string }>(
     "POST",
     `${page}/messages`,
     {
@@ -339,6 +499,82 @@ export async function sendMessage(
       message: JSON.stringify({ text }),
       messaging_type: "RESPONSE",
     },
+    o,
+  );
+  return sentDm(r);
+}
+
+// --- The DM diagnostic (/api/social/dm-debug, read only) --------------------
+
+/** One comment as Meta has it, with who wrote it (never stored). */
+export type CommentDetail = {
+  id: string;
+  text?: string;
+  timestamp?: string;
+  username?: string;
+  from?: { id?: string; username?: string };
+  media?: { id?: string };
+  hidden?: boolean;
+};
+
+export async function commentDetail(
+  commentId: string,
+  o: GraphOpts,
+): Promise<CommentDetail> {
+  return call<CommentDetail>(
+    "GET",
+    commentId,
+    { fields: "id,text,timestamp,username,from,media{id},hidden" },
+    o,
+  );
+}
+
+export type ConversationDetail = {
+  id: string;
+  updated_time?: string;
+  messages?: {
+    data?: {
+      id: string;
+      created_time?: string;
+      message?: string;
+      from?: { id?: string; username?: string };
+      to?: { data?: { id?: string; username?: string }[] };
+    }[];
+  };
+};
+
+/**
+ * Our Instagram conversation with one person (their Instagram-scoped id),
+ * with its latest messages, from the Page's inbox. Empty when there is none.
+ */
+export async function conversationWith(
+  page: string,
+  igsid: string,
+  o: GraphOpts,
+): Promise<ConversationDetail[]> {
+  const r = await call<{ data?: ConversationDetail[] }>(
+    "GET",
+    `${page}/conversations`,
+    {
+      platform: "instagram",
+      user_id: igsid,
+      fields:
+        "id,updated_time,messages.limit(10){id,created_time,message,from,to}",
+    },
+    o,
+  );
+  return r.data ?? [];
+}
+
+/** One message by its id (the message_id a send returned). */
+export async function messageDetail(
+  messageId: string,
+  o: GraphOpts,
+): Promise<Record<string, unknown>> {
+  return call<Record<string, unknown>>(
+    "GET",
+    messageId,
+    { fields: "id,created_time,message,from,to" },
     o,
   );
 }
@@ -374,4 +610,130 @@ export async function facebookPost(
   const r = await call<{ id?: string }>("POST", `${page}/feed`, params, o);
   if (!r.id) throw new GraphError("No Facebook post id", 200, null, true);
   return r.id;
+}
+
+// --- Insights (the Monday growth digest, read-only) ---------------------------
+
+/** Followers right now (Meta keeps no history under 100 followers). */
+export async function accountFollowers(o: GraphOpts): Promise<number | null> {
+  const r = await call<{ followers_count?: number }>(
+    "GET",
+    o.igUserId,
+    { fields: "followers_count" },
+    o,
+  );
+  return typeof r.followers_count === "number" ? r.followers_count : null;
+}
+
+/** The account-level totals the digest reads for a window (Meta's names). */
+export const ACCOUNT_METRICS = [
+  "reach",
+  "views",
+  "profile_views",
+  "website_clicks",
+  "profile_links_taps",
+  "accounts_engaged",
+  "total_interactions",
+  "saves",
+  "shares",
+] as const;
+export type AccountMetric = (typeof ACCOUNT_METRICS)[number];
+
+/**
+ * Account totals over [since, until) (instagram_manage_insights). One call
+ * per metric, so a metric Meta refuses (a new account, a renamed metric)
+ * comes back null instead of failing the rest.
+ */
+export async function accountInsights(
+  o: GraphOpts,
+  since: Date,
+  until: Date,
+): Promise<Record<AccountMetric, number | null>> {
+  const s = String(Math.floor(since.getTime() / 1000));
+  const u = String(Math.floor(until.getTime() / 1000));
+  const out = {} as Record<AccountMetric, number | null>;
+  await Promise.all(
+    ACCOUNT_METRICS.map(async (m) => {
+      try {
+        const r = await call<{
+          data?: { total_value?: { value?: number } }[];
+        }>(
+          "GET",
+          `${o.igUserId}/insights`,
+          {
+            metric: m,
+            period: "day",
+            metric_type: "total_value",
+            since: s,
+            until: u,
+          },
+          o,
+        );
+        const v = r.data?.[0]?.total_value?.value;
+        out[m] = typeof v === "number" ? v : null;
+      } catch {
+        out[m] = null;
+      }
+    }),
+  );
+  return out;
+}
+
+export type PostInsights = {
+  reach: number | null;
+  views: number | null;
+  saved: number | null;
+  shares: number | null;
+  likes: number | null;
+  comments: number | null;
+  total_interactions: number | null;
+};
+
+/**
+ * One post's lifetime numbers. Null when Meta won't say (a Story with too
+ * few viewers answers code 10: "Not enough viewers").
+ */
+export async function postInsights(
+  o: GraphOpts,
+  mediaId: string,
+): Promise<PostInsights | null> {
+  try {
+    const r = await call<{
+      data?: { name?: string; values?: { value?: number }[] }[];
+    }>(
+      "GET",
+      `${mediaId}/insights`,
+      { metric: "reach,views,saved,shares,likes,comments,total_interactions" },
+      o,
+    );
+    const get = (n: string) => {
+      const v = r.data?.find((d) => d.name === n)?.values?.[0]?.value;
+      return typeof v === "number" ? v : null;
+    };
+    return {
+      reach: get("reach"),
+      views: get("views"),
+      saved: get("saved"),
+      shares: get("shares"),
+      likes: get("likes"),
+      comments: get("comments"),
+      total_interactions: get("total_interactions"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The Facebook Page's followers (a plain field: no extra permission). */
+export async function pageFollowers(
+  page: string,
+  o: Pick<GraphOpts, "token" | "appSecret" | "fetchImpl">,
+): Promise<number | null> {
+  const r = await call<{ followers_count?: number }>(
+    "GET",
+    page,
+    { fields: "followers_count" },
+    o,
+  );
+  return typeof r.followers_count === "number" ? r.followers_count : null;
 }

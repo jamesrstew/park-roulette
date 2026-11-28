@@ -18,6 +18,12 @@ import {
   townEventsChangedAt,
 } from "@/lib/events/store";
 import { townSlug } from "@/lib/towns";
+import { guidePath } from "@/lib/guides";
+import { allGuides } from "@/lib/guides-data";
+import { pairingGuidePath } from "@/lib/pairing-guides";
+import { allPairingGuides } from "@/lib/pairing-guides-data";
+import { pairingPagePath, PAIRINGS_HUB } from "@/lib/pairing-pages";
+import { allPairingPages } from "@/lib/pairing-pages-data";
 
 /**
  * Every public page. lastmod is when its data really changed (a park added,
@@ -25,15 +31,20 @@ import { townSlug } from "@/lib/towns";
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection(); // fresh data, not a build-time snapshot
-  const [parks, issues, events] = await Promise.all([
+  const now = new Date();
+  const [parks, issues, events, guides, pairings, born] = await Promise.all([
     publicParks(),
     sentIssues(),
     allEvents(),
+    allGuides(now),
+    allPairingGuides(now),
+    allPairingPages(now).catch(() => []),
   ]);
-  const now = new Date();
   // Upcoming event pages only: lastmod is when their facts last changed
   // (a status change counts), never the nightly check.
   const liveEvents = events.filter((e) => listed(e, now));
+  // Pairing pages to index: not those a newer page mostly repeats.
+  const outings = born.filter((v) => !v.superseded);
   const eventsChanged = listingChangedAt(events, now);
   /** A town page: the later of its parks' and its events' changes. */
   const townChanged = (slug: string, parkDay: string) => {
@@ -63,6 +74,38 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: `${SITE_URL}/playgrounds/${f.slug}`,
         lastModified: at(newest(ps)),
       })),
+    // Seasonal guides: lastmod is the newest change in what each one lists.
+    {
+      url: `${SITE_URL}/guides`,
+      lastModified: at(
+        guides.reduce((a, g) => (g.updated > a ? g.updated : a), ""),
+      ),
+    },
+    // Park pairings guides that exist now: lastmod is their refresh.
+    ...pairings.map((g) => ({
+      url: `${SITE_URL}${pairingGuidePath(g.def.slug)}`,
+      lastModified: new Date(g.changed),
+    })),
+    // Pairing pages born from our posts, and their hub (only with pages):
+    // lastmod is when what each one shows last changed.
+    ...(outings.length
+      ? [
+          {
+            url: `${SITE_URL}${PAIRINGS_HUB}`,
+            lastModified: new Date(
+              Math.max(...outings.map((v) => new Date(v.changed).getTime())),
+            ),
+          },
+        ]
+      : []),
+    ...outings.map((v) => ({
+      url: `${SITE_URL}${pairingPagePath(v.slug)}`,
+      lastModified: new Date(v.changed),
+    })),
+    ...guides.map((g) => ({
+      url: `${SITE_URL}${guidePath(g.def.slug)}`,
+      lastModified: at(g.updated),
+    })),
     ...parks.map((p) => ({
       url: `${SITE_URL}/parks/${p.slug}`,
       lastModified: at(p.updated),

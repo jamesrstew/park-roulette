@@ -22,17 +22,17 @@ With no date, the plan is for `next_issue_date`, which it also returns: the next
 
 The plan is code's half of the issue. Treat it as the truth:
 
-- `wheel_pick`: the featured park, already spun. Write about it; never swap it.
+- `wheel_pick`: the featured park, already spun. Write about it; never swap it. `wheel_pick.profile` (when present) holds its **signature traits** (`one_liner`, then `traits`: our own words, each with its `keys`, kind and source) and plain `facts`. Lead `why_now` with the most distinctive trait (the pirate ship, the log forest, the sledding hill, the creek), not a feature list. A park with no traits (`traits: []`) gets the season and weather instead; never invent one. Use the trait text as given; add nothing from reviews. Never edit data/park-profiles.json yourself; if a trait looks wrong, say so in your report. (Whoever edits traits by hand runs `node scripts/park-profiles/google-places.mjs --check` afterward: it fails on any 4-word run shared with Google's text.) Out-of-season traits aren't listed.
 - `weather_mode` and `indoor`: the week in one word. Code tiers each counted day (Saturday, Sunday, and Friday when a district has no school) as fine, plan-around or disruptive, from the NWS forecast, NWS alerts and AirNow (`weather.tiers`, per town, with what decided it). `indoor.open` is true when a counted Bend day is disruptive (4 inches of snow or more, ice, all-day rain, gusts of 40 mph, AQI 101 or more, 95°F, 19°F or a wind chill of 0). Then the issue **must** have an Indoor pick for `indoor.for_day`, from `indoor.venues` (best first: free, then low cost, then paid). `indoor.closer_to_home` and `indoor.short` are code's; the checker copies them in.
 - `dress`: on a plan-around weekend (a high of 35 or less, snow under 4 inches at 30% or more, showers with a dry window, gusts of 25 to 39, AQI 51 to 100, 88 to 94°F, thunder), the dress or good-to-know tips you may use. Null otherwise.
 - `weather.best_slot`: on a disruptive weekend, when to go ("Sunday, 11 am to 2 pm", or "the first clear morning"). Use it for the Featured park's timing.
 - `season`: this month's theme, its normal state (never news) and tip.
 - `plan_b.tips`: clear-week tips for "Best time to go" when the gate is shut.
 - `deltas`: park changes on our map since the last issue that change a visit (closed, reopened, a feature added or removed, a seasonal status). `deltas.changes` is the only source for Heads up. A park that joined the map is never news: the plan doesn't list them and the checker refuses them.
-- `forecast`, `weather.labels` and `calendar` (holidays, school breaks, daylight saving time).
+- `forecast`, `weather.labels` and `calendar` (holidays, school breaks, daylight saving time). `calendar.greeting`, when set, is this week's occasion and a warm opener for it (`{ "occasion": "Thanksgiving", "opener": "Happy Thanksgiving!" }`): open `hello.text` with it (see Voice).
 - `cooldowns`, `challenges` (the passport challenges you may use), `event_series` and `seasonal_defaults` (never report these as news).
 - `events`: kids' events on /events with a date from the issue date through 14 days out, soonest first. Each has its `slug`, `title`, `dates`, `weekend` (true when a date falls this Friday to Sunday), `setting`, `ages`, `ages_text`, `cost`, `free`, `venue`, `town`, `park`, `url` and the stored `evidence` for its first date. The daily events harvest keeps this list full.
-- `parents_corner.candidates` (X) and `parents_corner.instagram`, with `rules`. `parents_corner.instagram_status` says why the Instagram list is what it is: `ok`, `no_token` (Meta keys missing), `api_error` (Meta failed: say so in your retro as a `source` problem) or `none_passed` (Meta answered, nothing cleared the bar).
+- `parents_corner.candidates` (X) and `parents_corner.instagram`, with `rules`. Instagram posts with `suggested_by` were shared by James by DM; they lead the list and passed every check a found post passes. `parents_corner.suggestions.posts` lists every open suggestion, with why any was skipped; `suggestions.status` is `ok`, `no_token`, `api_error` (Meta refused or failed: a `source` problem in your retro) or `timeout` (only some were checked this time). `parents_corner.instagram_status` says why the Instagram list is what it is: `ok`, `no_token` (Meta keys missing), `api_error` (Meta failed: say so in your retro as a `source` problem) or `none_passed` (Meta answered, nothing cleared the bar).
 - `lessons`: read first (above).
 - `rules`: the limits the checker enforces, the weekend's dates, `link_domains` (the issue's link allowlist), `lead_domains` (leads only, never a link or evidence) and `event_domains` (the events allowlist).
 
@@ -70,10 +70,10 @@ Write one JSON object. Unknown keys are refused, so use exactly these:
 - `issue_date`: DATE (the plan's `next_issue_date`).
 - `subject`: 8 to 45 characters. It names something in the issue, has no emoji and no all-caps words, and never repeats a recent subject.
 - `preview`: 20 to 110 characters.
-- `hello.text`: 40 to 500 characters. A warm, short opener from James, with the weather first. No first-person experience claims ("we went", "I saw", "my kids love").
+- `hello.text`: 40 to 500 characters. A warm, short opener in James's voice, a Bend dad writing to other parents. On a holiday week (`calendar.greeting`), the first words greet it ("Happy Thanksgiving!"), then one short, genuine line, then the weather. On an ordinary week, start with the weather. No first-person experience claims ("we went", "I saw", "my kids love", "our family"): warmth comes from wishes and plain kindness, not invented outings.
 - `weekend_ahead`: `{ "note": "Best park window: Sunday morning" }` at most (80 characters). Code fills in the days from the plan.
 - `bullets`: up to 3 short lines (90 characters each) on what's inside.
-- `wheel_pick`: `{ "park": <plan.wheel_pick.slug>, "why_now" (300 characters at most), "who_for" (200), "bring" (200) }`, plus `photo` only from `plan.wheel_pick.photo`.
+- `wheel_pick`: `{ "park": <plan.wheel_pick.slug>, "why_now" (300 characters at most; open with a signature trait from `plan.wheel_pick.profile` when it has one), "who_for" (200), "bring" (200) }`, plus `photo` only from `plan.wheel_pick.photo`.
 - `plan_b`, the **Indoor pick**, only when `plan.indoor.open` (and then required, unless `indoor.venues` is empty): `{ "kind": "venue", "venue_id": <from plan.indoor.venues>, "for_day": <plan.indoor.for_day>, "why_kids" (220: what kids actually do there), "hours" (80: that day's hours, as printed), "cost" (100: a printed price, "$12 for ages 3 to 12", never "$12/3-12"; or "Free" for a free venue), "tip" (160: "Make it work", one line on parking, when to arrive or what to pack; on ice days it may say the pick can wait for Sunday, never "stay home"), "evidence" (up to 3) }`. One evidence quote, from the venue's own page (`hours_url`), must print the hours; every price needs a quote. Code prints the name (linked), address, drive time, Ages and How long from the catalog, so don't repeat them. Never a venue on the last pick's kind (code already left those out).
 - On a clear week (gate shut), `plan_b` may instead be a Best time to go tip: `{ "kind": "window", "tip_id", "title" (80), "text" (360), "evidence" }`.
 - `dress`: `{ "tip_id": <from plan.dress.tips> }`, only on a plan-around weekend. Code prints the tip's words under its label ("Dress for it" or "Good to know").
@@ -89,8 +89,9 @@ Write one JSON object. Unknown keys are refused, so use exactly these:
 - `meme` (Parents' corner): optional. Pick at most one post, under the safety bar: kind, no identifiable child in a humiliating spot, nothing political, sexual, medical-scare, brand-run or cruel. Look at the media too.
   - From X: `{ "platform": "x", "url", "postId" }`, using a post from `parents_corner.candidates`.
   - From Instagram: `{ "platform": "instagram", "url": <permalink>, "postId": <id>, "account": <username> }`, using a post from `parents_corner.instagram`.
-  - Prefer Instagram when an Instagram and an X post are about as good. With no Instagram candidates, use X. If nothing clears the bar, leave the section out.
-- `signoff.text`: the reply ask ("Spotted a closure? Hit reply."), 240 characters at most.
+  - **James's suggestions come first.** Posts in `parents_corner.instagram` with `suggested_by` were shared by James by DM. Look at each one's media; use the first that clears the safety bar above, over any found post. A suggestion never lowers the bar: if one doesn't clear it, pass on it and say why in your report.
+  - Otherwise, prefer Instagram when an Instagram and an X post are about as good. With no Instagram candidates, use X. If nothing clears the bar, leave the section out.
+- `signoff.text`: the reply ask ("Spotted a closure? Hit reply."), 240 characters at most. No name: the email signs itself "See you at the park, James" with his photo, so don't end with "James".
 - Every evidence quote in the issue is copied verbatim from its page, 20 to 300 characters. An outing's quote may be as short as 8 when it prints a price or "free" together with a date or time ("Free · Dec 6"); a bare "Free" next to the outing's date proves a free cost.
 
 ### Voice
@@ -98,6 +99,11 @@ Write one JSON object. Unknown keys are refused, so use exactly these:
 The brand voice is `docs/voice.md` (read its "Thursday email" row and word lists); the rules below are the email's own and win where they differ.
 
 - One named human, James: a warm greeting, a real reason this week matters (weather first, because in Central Oregon the weather _is_ the plan), and short practical sentences of 12 to 20 words.
+- **Holiday weeks open warmly.** When `calendar.greeting` is set, lead with it, in a few words and in your own way, then the weather. Short and genuine, never saccharine: one greeting, one kind line at most, no gushing. The greeting spends the issue's one exclamation point, so use none elsewhere. Examples:
+  - Thanksgiving: "Happy Thanksgiving! I hope today is slow, full and warm. The forecast calls for rain Friday (an 88% chance), so Saturday is the park day."
+  - Winter break: "Happy winter break! Two weeks of kids at home starts now, so here's a plan for the first weekend. The forecast calls for..."
+  - New Year: "Happy New Year! Here's to more park days in 2027. The forecast calls for..."
+  - An ordinary week has no greeting line: "Saturday is the dry day in the forecast, partly sunny with a high of 49."
 - One kind parenthetical aside per item at most, and no snark.
 - Our ground, not the competitors': playground conditions, weather-matched outings, towns beyond Bend (Redmond, Sisters, Madras, Prineville, La Pine, Sunriver), indoor backups, and the spin and passport rituals.
 - **The reader test:** every item must change what a parent might do this week. Heads up holds changes only, never the expected seasonal state.
@@ -201,7 +207,7 @@ End with a short report (your final message, after the retro):
 - the Wheel Pick;
 - the weather mode, and the Indoor pick (venue and day) or the Best time to go tip;
 - which outings came from `plan.events`, and any event you had to hand in yourself (stored or cut, with one-line reasons);
-- which outings and Parents' corner post you used;
+- which outings and Parents' corner post you used, and for each of James's suggestions (`suggested_by`) whether you used it or why you passed;
 - the word count;
 - any warnings left;
 - anything that needs James (a broken source, a site behind a bot check, a missing plan field, a 409), or "no issue due this week" when `next_issue_date` is more than 7 days out.

@@ -36,6 +36,12 @@ const catalog: Catalog = {
   lead_domains: ["visitbend.com"],
   site_aliases: {},
   alias_pins: {},
+  alias_paths: {},
+  listing_domains: [],
+  not_organizer_domains: [],
+  event_page_domains: {},
+  evidence_domains: [],
+  shared_calendar_pages: [],
   venue_aliases: [],
   walled_hosts: [],
   skip_dates: [{ date: "2026-12-24", reason: "Christmas Eve" }],
@@ -176,6 +182,13 @@ const catalog: Catalog = {
     normal: [],
     tip: "Tip",
   })),
+  season_themes: {
+    months: Array.from({ length: 12 }, (_, i) => ({
+      month: i + 1,
+      themes: [{ id: "theme", label: "Theme", hint: "Hint" }],
+    })),
+    holidays: [],
+  },
 };
 
 const park = (name: string, status = "active"): ParkInfo => ({

@@ -2,11 +2,20 @@ import { addDays, pacific } from "@/lib/news/time";
 import { lineNamesEvent } from "./binding";
 import { onPage } from "./structured";
 import {
+  lineNamesEventAt,
+  onMultiProgramPage,
+  organizerVerdict,
+  pageNamesEvent,
+  quotePrintsTime,
+} from "./validate";
+import {
   type EventDate,
   type EventRow,
   type EventStatus,
   lastEnd,
+  occurrenceId,
   pacificAt,
+  type StoredEvent,
   statusOn,
   upcomingDates,
 } from "./model";
@@ -17,10 +26,15 @@ import {
  */
 
 /** On the listing: confirmed, a kids' event, with a date in the next 60 days. */
-export function listed(e: EventRow, now: Date): boolean {
+export function listed(
+  e: EventRow,
+  now: Date,
+  /** Its dates not over yet, when the caller already has them. */
+  upcoming: readonly EventDate[] = upcomingDates(e.data, now),
+): boolean {
   if (e.confirm !== "ok" || e.data.ages?.kids === false) return false;
   const today = pacific(now).date;
-  const next = upcomingDates(e.data, now)[0];
+  const next = upcoming[0];
   return !!next && next.day <= addDays(today, 60);
 }
 
@@ -53,12 +67,27 @@ export function looksLikeChallenge(text: string): boolean {
 export function judge(
   r: { status: number; text: string; data?: string; blocked?: string } | null,
   quote: string,
-  opts: { walled?: boolean; title?: string } = {},
+  opts: {
+    walled?: boolean;
+    title?: string;
+    /**
+     * The quote is from a page of many programs: it proves nothing
+     * unless it names the event at its venue, so it's never "seen"
+     * (unknown: after 7 days unseen the page leaves the listing).
+     */
+    multiProgram?: { venue: string };
+  } = {},
 ): CheckOutcome {
   if (!r || r.blocked) return "unknown";
   if (r.status === 404 || r.status === 410) return "miss";
   if (r.status !== 200) return "unknown";
   if (!r.text && !r.data) return "unknown"; // empty, or over the size cap
+  if (
+    opts.multiProgram &&
+    opts.title &&
+    !lineNamesEventAt(quote, opts.title, opts.multiProgram.venue)
+  )
+    return "unknown";
   // A data line counts only when it names the event (lib/events/binding.ts).
   if (onPage(r, quote, opts.title)) return "seen";
   if (opts.title && cancellationOf(r, opts.title)) return "canceled";
@@ -66,6 +95,71 @@ export function judge(
   if (opts.walled && r.text.length < 3000) return "unknown";
   return "miss";
 }
+
+/**
+ * One night's look at an event verified on a newsletter's listing (the
+ * organizer's site keeps the checker out). The organizer's page decides
+ * when it answers (organizerVerdict): canceled when it says so, a miss
+ * when it's gone, lacks the event or prints another date, seen when it
+ * names the event on its date. A wall there (403, 429, 5xx, a bot check,
+ * a reset, a timeout) is unknown, never a miss. Then the listing is
+ * judged like any page, except that a listing that's gone (an archived
+ * issue taken down) is unknown too, not a miss.
+ */
+export function judgeListing(
+  organizer: Parameters<typeof organizerVerdict>[0],
+  listing: Parameters<typeof judge>[0],
+  quote: string,
+  title: string,
+  day: string,
+): CheckOutcome {
+  if (organizer?.status === 200 && !organizer.blocked) {
+    const r = { text: organizer.text ?? "", data: organizer.data };
+    if (pageNamesEvent(r, title) && cancellationOf(r, title)) return "canceled";
+  }
+  const org = organizerVerdict(organizer, {
+    title,
+    dates: [{ day }],
+    recurring: true,
+    listingQuotes: [quote],
+  });
+  if (org.cut) return "miss";
+  if (!org.trusted) return "seen";
+  const l = judge(listing, quote, { title });
+  if (
+    l === "miss" &&
+    listing &&
+    (listing.status === 404 || listing.status === 410)
+  )
+    return "unknown";
+  return l;
+}
+
+/** Days unknown before a listing event leaves the listing. */
+export const LISTING_UNKNOWN_DAYS = 14;
+/** An issue older than this (days) no longer holds a listing event up. */
+export const LISTING_ISSUE_MAX_AGE = 56;
+
+/**
+ * The "days unseen" a listing event's unknown night counts as: none
+ * until it has been unknown for 14 days or its issue is older than 8
+ * weeks, then past any limit (it leaves the listing until it's seen).
+ */
+export function listingUnseenDays(
+  unseenDays: number,
+  issued: string | null,
+  today: string,
+): number {
+  const age = issued
+    ? (Date.parse(`${today}T12:00:00Z`) - Date.parse(`${issued}T12:00:00Z`)) /
+      86_400_000
+    : 0;
+  return unseenDays >= LISTING_UNKNOWN_DAYS || age > LISTING_ISSUE_MAX_AGE
+    ? Number.POSITIVE_INFINITY
+    : 0;
+}
+
+export { issueDay } from "./validate";
 
 const CANCELED = /\bcancell?ed\b/i;
 const NOT_CANCELED =
@@ -175,8 +269,12 @@ export function checkTarget(
 }
 
 /** The status shown now: the next date's (sticky per date). */
-export function nextStatus(row: EventRow, now: Date): EventStatus {
-  const next = upcomingDates(row.data, now)[0];
+export function nextStatus(
+  row: EventRow,
+  now: Date,
+  upcoming: readonly EventDate[] = upcomingDates(row.data, now),
+): EventStatus {
+  const next = upcoming[0];
   return next ? statusOn(row.data, next.day, row.status) : row.status;
 }
 
@@ -265,4 +363,45 @@ export function townEventsChangedAt(
         t.push(e.stateChangedAt.getTime());
       return t;
     });
+}
+
+/**
+ * Dates a stored event can no longer prove under today's rules: its
+ * day's check target is a line on a page of many programs that doesn't
+ * name the event at its venue (other_program: the nightly check leaves
+ * the page unknown), or is its line for another start that day
+ * (other_time: a day keeps one check line, so a second showing is
+ * expected here; check it's real). Run it
+ * (scripts/scan-unprovable-targets.mts) after any change to how evidence
+ * is judged, before the change ships: the nightly check would leave such
+ * a page unknown, and after 7 days it leaves the listing. Fix each by a
+ * re-hand with the right line (or the date's own page), or a trim when
+ * the date was never the event's. Pure.
+ */
+export function unprovableTargets(
+  e: Pick<StoredEvent, "title" | "venue" | "dates" | "targets">,
+  multiProgramPages: readonly string[],
+  today: string,
+): {
+  occurrence: string;
+  url: string;
+  quote: string;
+  /** other_program: never this event's line; other_time: its line, another start. */
+  why: "other_program" | "other_time";
+}[] {
+  const out: ReturnType<typeof unprovableTargets> = [];
+  for (const d of e.dates) {
+    if ((d.end_day ?? d.day) < today) continue;
+    const t = e.targets?.[d.day];
+    if (!t || !onMultiProgramPage(t.url, multiProgramPages)) continue;
+    const named = lineNamesEventAt(t.quote, e.title, e.venue.name);
+    if (named && (!d.start || quotePrintsTime(t.quote, d.start))) continue;
+    out.push({
+      occurrence: occurrenceId(d),
+      url: t.url,
+      quote: t.quote,
+      why: named ? "other_time" : "other_program",
+    });
+  }
+  return out;
 }

@@ -1,6 +1,8 @@
 import {
+  aliasPathProblem,
   allowedLink,
   type Catalog,
+  isClosedPark,
   leadMessage,
   onList,
   seasonalDefault,
@@ -215,7 +217,7 @@ export function blockedLink(url: string): boolean {
 /** Naming another newsletter (even "via Bend Family Loop") is out too. */
 // Any spacing or case ("BendBuzz", "Bend-Family-Loop"), as the events
 // checker's COMPETITOR_NAMES.
-const MENTIONS = /bend[\s_.-]*(family[\s_.-]*loop|buzz)/i;
+export const MENTIONS = /bend[\s_.-]*(family[\s_.-]*loop|buzz)/i;
 
 /**
  * The site a link belongs to, for "the link and its evidence come from
@@ -356,6 +358,24 @@ function shouting(s: string): boolean {
   return (s.match(/\b[A-Z]{4,}\b/g) ?? []).some((w) => !ok.has(w));
 }
 
+/** Does the opener greet the week's occasion (its name or the opener)? */
+export function greetingIn(
+  hello: string,
+  g: { occasion: string; opener: string },
+): boolean {
+  const h = hello.toLowerCase().replace(/’/g, "'");
+  const words = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/^happy\s+|^merry\s+/, "")
+      .replace(/[!.]/g, "")
+      .trim();
+  return [g.occasion, g.opener].some((t) => {
+    const w = words(t);
+    return w.length > 0 && h.includes(w);
+  });
+}
+
 export function styleProblems(text: string): string[] {
   const out: string[] = [];
   if (MENTIONS.test(text))
@@ -466,14 +486,30 @@ function codePoint(n: number): string {
   return String.fromCodePoint(n);
 }
 
-/** An HTML page as plain text (scripts and styles removed). */
+/** Where one element closes and the next opens, with no text between. */
+const SEAM = "\u0001";
+
+/**
+ * An HTML page as plain text (scripts and styles removed). Block ends and
+ * <br> are spaces. Where one inline element closes and the next opens
+ * with nothing between them, a digit meeting a letter or a digit gets a
+ * space ("<span>Dec</span><span>4</span><span>2026</span>" is "Dec 4
+ * 2026", lesson 5); letters stay joined, so a word split by its styling
+ * ("<b>Win</b><i>ter</i>") stays one word. The events routine quotes
+ * page text the same way (events-harvest.md §3).
+ */
 export function pageText(html: string): string {
   return normalizeText(
     html
+      .replaceAll(SEAM, "")
       .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ")
       .replace(/<!--[\s\S]*?-->/g, " ")
       .replace(/<br\s*\/?>|<\/(p|div|li|h\d|td|tr)>/gi, " ")
-      .replace(/<[^>]+>/g, ""),
+      .replace(/(?:<[^>]+>)+/g, (run) =>
+        /<\/[^>]*>[\s\S]*<[a-z]/i.test(run) ? SEAM : "",
+      )
+      .replace(/([a-z0-9])\u0001(?=\d)|(\d)\u0001(?=[a-z])/gi, "$1$2 ")
+      .replaceAll(SEAM, ""),
   );
 }
 
@@ -570,6 +606,10 @@ export function outingEventEvidence(
     return `The event "${w.event}" isn't a kids' event. Leave this outing out.`;
   if (row.confirm !== "ok")
     return `The event "${w.event}" couldn't be confirmed on its page lately. Quote the official page instead.`;
+  // Its evidence is a newsletter's listing (a page, or an issue in our
+  // inbox): never an issue's evidence.
+  if (e.verified_via === "listing")
+    return `The event "${w.event}" stands on a newsletter's listing. Quote the official page instead.`;
   const target = e.targets?.[date.day];
   const all = [
     ...(target ? [target] : []),
@@ -930,7 +970,7 @@ export async function validateIssue(
     );
   const park = ctx.parks.get(wp);
   if (!park) flag("wheel_pick", "catalog", `No park "${wp}" on the map.`);
-  else if (park.status !== "active" || !park.approved)
+  else if (park.status !== "active" || !park.approved || isClosedPark(wp))
     flag(
       "wheel_pick",
       "catalog",
@@ -1109,6 +1149,16 @@ export async function validateIssue(
       );
   }
 
+  // A holiday week opens warmly (James, November 2026): a nudge, never a
+  // cut. The greeting may be the writer's own words.
+  const greet = plan?.calendar?.greeting;
+  if (greet && !greetingIn(issue.hello.text, greet))
+    warnings.push({
+      rule: "style",
+      path: "hello",
+      message: `This week has ${greet.occasion}: open with a short, warm greeting ("${greet.opener}") before the weather.`,
+    });
+
   // December to February: no cold words in the subject unless a day is
   // disruptive.
   if (
@@ -1235,7 +1285,7 @@ export async function validateIssue(
     if (w.park) {
       const p = ctx.parks.get(w.park);
       if (!p) flag(key, "catalog", `No park "${w.park}" on the map.`);
-      else if (p.status !== "active")
+      else if (p.status !== "active" || isClosedPark(w.park))
         flag(key, "catalog", `${p.name} isn't open on the map.`);
       if (w.park === wp)
         flag(key, "cooldown", "Already the Wheel Pick this week.");
@@ -1319,7 +1369,10 @@ export async function validateIssue(
   (issue.weekend ?? []).forEach((w, i) => {
     // dpl.libnet.info is the library, hdm.mux.earth the museum.
     const org = (u: string) => {
-      const s = siteOf(u, catalog.link_domains);
+      const s = siteOf(u, [
+        ...catalog.link_domains,
+        ...(catalog.evidence_domains ?? []),
+      ]);
       return catalog.site_aliases?.[s] ?? s;
     };
     const site = org(w.url);
@@ -1594,6 +1647,23 @@ export async function validateIssue(
           "evidence",
           "Our own site can't be evidence. Quote the organizer's page.",
         );
+    // A data host (the organizer's page loads its facts from it) is
+    // evidence only, on the organizer's own paths.
+    const evidenceOnly = catalog.evidence_domains ?? [];
+    for (const url of new Set(u.urls)) {
+      const d = onList(url, evidenceOnly);
+      if (d)
+        flag(
+          u.key,
+          "links",
+          `${d} is a data host: evidence only. Link the organizer's page.`,
+        );
+    }
+    for (const e of u.evidence) {
+      const a = aliasPathProblem(e.url, catalog.alias_paths);
+      if (a.problem) flag(u.key, "evidence", a.problem);
+    }
+    const evDomains = [...domains, ...evidenceOnly];
     for (const url of new Set(urls)) {
       if (codeLink(url)) continue;
       const lead = onList(url, catalog.lead_domains ?? []);
@@ -1601,7 +1671,10 @@ export async function validateIssue(
         flag(u.key, "links", leadMessage(lead));
         continue;
       }
-      if (!ours(url) && !allowedLink(url, domains)) {
+      if (
+        !ours(url) &&
+        !allowedLink(url, u.urls.includes(url) ? domains : evDomains)
+      ) {
         flag(
           u.key,
           "links",
@@ -1613,7 +1686,7 @@ export async function validateIssue(
       checks.push(
         fetchOnce(
           url,
-          ours(url) ? [siteHost, "parkroulette.quest"] : domains,
+          ours(url) ? [siteHost, "parkroulette.quest"] : evDomains,
         ).then((r) => {
           if (!r) flag(u.key, "links", `${url} didn't answer.`);
           else if (r.status !== 200)
@@ -1626,16 +1699,16 @@ export async function validateIssue(
                   ? `${host(url)} didn't answer (${r.unreachable}).`
                   : `${url} answered ${r.status}, not 200.`,
             );
-          else if (!ours(r.finalUrl) && !allowedLink(r.finalUrl, domains))
+          else if (!ours(r.finalUrl) && !allowedLink(r.finalUrl, evDomains))
             flag(u.key, "links", `${url} redirects off the allowlist.`);
         }),
       );
     }
     if (!ctx.fetcher) continue;
     for (const e of u.evidence) {
-      if (ours(e.url) || !allowedLink(e.url, domains)) continue;
+      if (ours(e.url) || !allowedLink(e.url, evDomains)) continue;
       checks.push(
-        fetchOnce(e.url, domains).then((r) => {
+        fetchOnce(e.url, evDomains).then((r) => {
           if (r?.status !== 200) return; // already flagged as a link
           const q = normalizeText(e.quote);
           // Page text, or the organizer's structured data (JSON-LD, JSON, .ics).

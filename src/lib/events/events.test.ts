@@ -162,6 +162,68 @@ describe("the events validator (shared rules)", () => {
     expect(r.events[3].problems.join(" ")).toMatch(/word for word/);
     expect(r.events[4].problems.join(" ")).toMatch(/Not a kids' event/);
   });
+  it("takes a library program's printed ages from its event page, never its audience label (events-ages)", async () => {
+    // What dpl.libnet.info/event/{id} prints (November 2026): the
+    // program's own age words, then the library's AGE GROUP label.
+    const EV = "https://dpl.libnet.info/event/17804701";
+    const CAL = "https://www.deschuteslibrary.org/calendar/";
+    const page =
+      "Baby Story Time A gentle story time for infant and caregiver. 0-18 mo. Central Library - Youth Programing (2nd Floor) Saturday, November 21 10:30am - 11:05am Add to Calendar This workshop is intended for children ages 0-5, and all children must be accompanied by a caregiver. AGE GROUP: | Baby | EVENT TYPE: | Story Time |";
+    const lib = (ages_text: string, quote: string): EventInput =>
+      base({
+        title: "Baby Story Time",
+        dates: [{ day: "2026-11-21", start: "10:30", end: "11:05" }],
+        venue: { name: "Central Library", town: "Bend" },
+        cost: undefined,
+        ages_text,
+        url: CAL,
+        what: "Babies and their grown-ups share simple stories, songs and rhymes around a parachute.",
+        evidence: [
+          { url: EV, quote: "Saturday, November 21 10:30am - 11:05am" },
+          { url: EV, quote },
+        ],
+      });
+    const r = await validateEvents(
+      {
+        events: [
+          lib(
+            "0-18 mo.",
+            "A gentle story time for infant and caregiver. 0-18 mo.",
+          ),
+          // The audience label has no numbers: never an age.
+          lib("Baby", "AGE GROUP: | Baby | EVENT TYPE: | Story Time |"),
+          // The age words with the condition: copy only the age words.
+          lib(
+            "children ages 0-5, and all children must be accompanied by a caregiver",
+            "This workshop is intended for children ages 0-5, and all children must be accompanied by a caregiver.",
+          ),
+          lib(
+            "children ages 0-5",
+            "This workshop is intended for children ages 0-5, and all children must be accompanied by a caregiver.",
+          ),
+        ],
+      },
+      ctx({
+        catalog: {
+          link_domains: ["deschuteslibrary.org", "dpl.libnet.info"],
+          event_series: [],
+          site_aliases: { "dpl.libnet.info": "deschuteslibrary.org" },
+        },
+        fetcher: async (url): Promise<FetchResult> =>
+          url === EV
+            ? { status: 200, finalUrl: url, text: page }
+            : url === CAL
+              ? { status: 200, finalUrl: url, text: "Library calendar" }
+              : { status: 404, finalUrl: url, text: "" },
+      }),
+    );
+    const problems = r.events.map((e) => e.problems.join(" "));
+    expect(problems[0]).toBe("");
+    expect(r.events[0].event?.ages?.tags).toEqual(["Ages 0-3"]);
+    expect(problems[1]).toMatch(/doesn't say an age/);
+    expect(problems[2]).toMatch(/doesn't say an age/);
+    expect(problems[3]).toBe("");
+  });
   it("cuts a what-kids-do line too close to the roundup it was found in", async () => {
     const r = await validateEvents(
       {
@@ -253,6 +315,98 @@ describe("series, slugs and dates", () => {
       ]),
     ).toBe("Saturdays, 10:30 am");
     expect(costChip(storedFrom(base(), null, ""))).toBe("$13 kids");
+  });
+  it("never understates: kids' prices, fees, adults, from, family, commas", () => {
+    const priced = (
+      text: string,
+      prices: { label: string; amount: number }[],
+      free = false,
+    ) => costChip(storedFrom(base({ cost: { text, prices, free } }), null, ""));
+    // "$10 adults, kids free" isn't $10.
+    expect(
+      priced("$10 adults, kids free", [
+        { label: "adults", amount: 10 },
+        { label: "kids", amount: 0 },
+      ]),
+    ).toBe("Kids free");
+    expect(
+      priced("$10 adults, kids free", [{ label: "adults", amount: 10 }]),
+    ).toBe("Kids free");
+    expect(priced("$10 adults", [{ label: "adults", amount: 10 }])).toBe(
+      "$10 adults",
+    );
+    // A fee isn't part of the price.
+    expect(
+      priced("$15 + $2.50 fee", [
+        { label: "ticket", amount: 15 },
+        { label: "fee", amount: 2.5 },
+      ]),
+    ).toBe("$15");
+    expect(
+      priced("$20, $5 parking, $10 deposit", [
+        { label: "class", amount: 20 },
+        { label: "parking", amount: 5 },
+        { label: "deposit", amount: 10 },
+      ]),
+    ).toBe("$20");
+    // "Adult with child" is a grown-up's price, not a kid's.
+    expect(
+      priced("$12 adult with child, $6 child", [
+        { label: "adult with child", amount: 12 },
+        { label: "child", amount: 6 },
+      ]),
+    ).toBe("$6 kids");
+    // A lone starting price.
+    expect(priced("From $5", [{ label: "from", amount: 5 }])).toBe("From $5");
+    expect(
+      priced("Classes starting at $25", [{ label: "class", amount: 25 }]),
+    ).toBe("From $25");
+    // A family price.
+    expect(
+      priced("$10 per family", [{ label: "per family", amount: 10 }]),
+    ).toBe("$10 family");
+    // The thousands comma.
+    expect(
+      priced("$1,250 per camp week", [{ label: "camp week", amount: 1250 }]),
+    ).toBe("$1,250");
+    expect(
+      priced("$1,250 to $1,500", [
+        { label: "camp", amount: 1250 },
+        { label: "camp", amount: 1500 },
+      ]),
+    ).toBe("$1,250 to $1,500");
+  });
+  it("shows the printed price range, never just the low end", () => {
+    const priced = (
+      text: string,
+      prices: { label: string; amount: number }[],
+    ) =>
+      costChip(
+        storedFrom(base({ cost: { text, prices, free: false } }), null, ""),
+      );
+    // TEAL prints "Price From $5.00 to $20.00".
+    expect(
+      priced("Price From $5.00 to $20.00", [
+        { label: "from", amount: 5 },
+        { label: "to", amount: 20 },
+      ]),
+    ).toBe("$5 to $20");
+    expect(
+      priced("$8 to $12 kids, $20 grown-ups", [
+        { label: "kids", amount: 8 },
+        { label: "kids", amount: 12 },
+        { label: "grown-ups", amount: 20 },
+      ]),
+    ).toBe("$8 to $12 kids");
+    expect(priced("$4.50", [{ label: "admission", amount: 4.5 }])).toBe(
+      "$4.50",
+    );
+    expect(
+      priced("$5 per child", [
+        { label: "per child", amount: 5 },
+        { label: "per child", amount: 5 },
+      ]),
+    ).toBe("$5 kids");
   });
   it("trims the title, never the date or town", () => {
     const long = storedFrom(
@@ -943,5 +1097,40 @@ describe("guardrails end to end: validateEvents (review M6)", () => {
     ).toContain(
       "The evidence (www.deschuteslibrary.org) must come from the same site as the link (www.highdesertmuseum.org).",
     );
+  });
+});
+
+describe("a hand-in's short line", () => {
+  it("stores a good short, and drops a bad one with a warning, keeping the event", async () => {
+    const good = await validateEvents(
+      { events: [base({ short: "Kids meet the porcupines up close" })] },
+      ctx(),
+    );
+    expect(good.events[0].ok).toBe(true);
+    expect(good.events[0].event?.short).toBe(
+      "Kids meet the porcupines up close",
+    );
+    const bad = await validateEvents(
+      { events: [base({ short: "Kids meet the porcupines, then make" })] },
+      ctx(),
+    );
+    expect(bad.events[0].ok).toBe(true);
+    expect(bad.events[0].event?.short).toBeUndefined();
+    expect(bad.events[0].warnings.join(" ")).toMatch(/Left out short/);
+  });
+  it("a short over 120 characters, or not text at all, never refuses the event", async () => {
+    for (const short of [
+      "Kids meet the porcupines up close ".repeat(5),
+      null,
+      42,
+    ]) {
+      const r = await validateEvents(
+        { events: [base({ short } as Partial<EventInput>)] },
+        ctx(),
+      );
+      expect(r.events[0].ok, String(short)).toBe(true);
+      expect(r.events[0].event?.short).toBeUndefined();
+      expect(r.events[0].warnings.join(" ")).toMatch(/Left out short/);
+    }
   });
 });

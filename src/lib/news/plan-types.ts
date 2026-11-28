@@ -5,8 +5,10 @@ import type { CooldownKind } from "./cooldowns";
 import type { CalendarFlags } from "./time";
 import type { UniverseReport } from "./universe-store";
 import type { IgCandidate } from "./igapi";
+import type { SuggestionReport, SuggestionStatus } from "./suggestions";
 import type { Candidate } from "./xapi";
 import type { ForecastDay, Issue } from "./issue";
+import type { planProfile } from "@/lib/park-profiles";
 
 type PhotoInput = NonNullable<Issue["wheel_pick"]["photo"]>;
 
@@ -144,6 +146,11 @@ export type Plan = {
     city: string;
     url: string;
     features: string[];
+    /**
+     * Signature traits (data/park-profiles.json): lead the Wheel Pick with
+     * one. Optional: plans stored before profiles existed have none.
+     */
+    profile?: ReturnType<typeof planProfile>;
     reasons: string[];
     eligible_count: number;
     /** A vetted photo to use as wheel_pick.photo, or null (crayon card). */
@@ -202,6 +209,18 @@ export type Plan = {
      * api_error (Meta failed) or none_passed (no post cleared the bar).
      */
     instagram_status?: "ok" | "no_token" | "api_error" | "none_passed";
+    /**
+     * Posts allow-listed senders (James) shared with us by Instagram DM.
+     * Those that passed every check lead instagram[] (suggested_by set);
+     * the rest are listed here with why they were skipped.
+     */
+    suggestions?: {
+      status: SuggestionStatus;
+      senders: string[];
+      posts: SuggestionReport[];
+      /** Shared links in allow-listed DMs that weren't an Instagram post. */
+      unparsed?: number;
+    };
     universe?: UniverseReport;
     rules: string;
   };

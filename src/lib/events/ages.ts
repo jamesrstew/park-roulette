@@ -31,6 +31,8 @@ export type Ages = {
 /** The oldest age we count as a kid. */
 const KID_MAX = 12;
 const OPEN_TOP = 99;
+/** "Ages 7 thru teens": the last teen year a youth program counts. */
+const TEEN_TOP = 18;
 
 /**
  * Printed age words ("Ages 5 and under", "Grades K-5", "18+") to tags.
@@ -44,6 +46,14 @@ export function ageTags(printed: string | null | undefined): Ages | null {
     .replace(/(\d)\s*½/g, "$1.5")
     .replace(/&/g, " and ")
     .replace(/\bthrough\b|\bthru\b/g, "to")
+    // Spanish, as the library prints it ("niños de 0-5 años", "para todas
+    // las edades"): read as the English words.
+    .replace(/\btodas las edades\b/g, "all ages")
+    .replace(/\bedad(es)?\b/g, "ages")
+    .replace(/\bni[ñn][oa]s\b/g, "children")
+    .replace(/\ba[ñn]os?\b/g, "years")
+    .replace(/\bmes(es)?\b/g, "months")
+    .replace(/(\d)\s+a\s+(\d)/g, "$1 to $2")
     .replace(/\s+/g, " ")
     .trim();
   // Times and clocks are never ages: strip them ("10:30-11 am", "3:30").
@@ -53,7 +63,12 @@ export function ageTags(printed: string | null | undefined): Ages | null {
       " ",
     )
     .replace(/\b\d{1,2}:\d{2}\b/g, " ")
-    .replace(/\b\d{1,2}\s*(a\.?m\b\.?|p\.?m\b\.?)|\bnoon\b/g, " ");
+    .replace(/\b\d{1,2}\s*(a\.?m\b\.?|p\.?m\b\.?)|\bnoon\b/g, " ")
+    // Durations aren't ages either ("for 2-3 hours", "90 minutes").
+    .replace(
+      /\b\d{1,3}(\.\d+)?(\s*(-|to)\s*\d{1,3}(\.\d+)?)?\s*(hours?|hrs?\.?|minutes?|mins?\.?|days?|weeks?|sessions?|classes)\b/g,
+      " ",
+    );
   // Words about who may come or who's free, not who it's for: no tag.
   // ("Not recommended for children under 5", "Children under 3 free",
   // "under 18 must be accompanied").
@@ -74,7 +89,7 @@ export function ageTags(printed: string | null | undefined): Ages | null {
     return { tags: [ALL_AGES], kids: true, range: null };
   // Ages must be named, not guessed from a stray number.
   if (
-    !/\b(ages?|aged|grades?|graders?|kindergarten(ers)?|years?|yrs?|months?|mos?|year-olds?|kids|children|toddlers|babies|infants|preschoolers?)\b|\bunder \d|\d\s*\+/.test(
+    !/\b(ages?|aged|grades?|graders?|kindergarten(ers)?|years?|yrs?|months?|mos?|year-olds?|kids|children|toddlers|babies|infants|preschoolers?|youth|tweens?|teens?)\b|\bunder \d|\d\s*\+/.test(
       t,
     )
   )
@@ -143,9 +158,29 @@ export function ageTags(printed: string | null | undefined): Ages | null {
     const unit1 = x[2] ?? unit2;
     return [years(x[1], unit1), years(x[3], unit2)];
   };
+  // "Ages 3-5 & 6-10": back-to-back ranges after one age word are one
+  // range (3 to 10).
+  {
+    const R = `${N}\\s*(?:-|to)\\s*${N}`;
+    const list = new RegExp(
+      `\\bages? (${R}(?:\\s*(?:,|and|or)\\s*${R})+)\\b`,
+      "g",
+    );
+    rest = rest.replace(list, (_all: string, body: string) => {
+      const pairs = [...body.matchAll(new RegExp(R, "g"))].map(
+        (x) => [Number(x[1]), Number(x[2])] as [number, number],
+      );
+      // With a gap, each range stays its own (and the check below finds
+      // them unclear).
+      if (pairs.some((x, i) => i > 0 && x[0] > pairs[i - 1][1] + 1))
+        spans.push(...pairs);
+      else spans.push([pairs[0][0], Math.max(...pairs.map((x) => x[1]))]);
+      return " ";
+    });
+  }
   take(
     new RegExp(
-      `\\b(?:ages?|aged|kids|children|toddlers|babies|for)\\s+(?:from\\s+)?${N}\\s*${UNIT}?\\s*(?:-|to)\\s*${N}\\s*${UNIT}?`,
+      `\\b(?:ages?|aged|kids|children|toddlers|babies|for|youth|tweens?|teens?)\\s+\\(?(?:from\\s+)?${N}\\s*${UNIT}?\\s*(?:-|to)\\s*${N}\\s*${UNIT}?`,
     ),
     range,
   );
@@ -159,6 +194,16 @@ export function ageTags(printed: string | null | undefined): Ages | null {
     years(x[1]),
     years(x[3]),
   ]);
+  // "7 thru teens": teens end with high school, at 18.
+  take(new RegExp(`\\b${N}\\s*(?:-|to)\\s*(?:the )?teens\\b`), (x) => [
+    years(x[1]),
+    TEEN_TOP,
+  ]);
+  // "3-5-year-olds", "8 to 12 year olds".
+  take(
+    new RegExp(`\\b${N}\\s*(?:-|to)\\s*${N}[- ](?:year|yr)s?[- ]olds?\\b`),
+    (x) => [years(x[1]), years(x[2])],
+  );
   // "3-year-olds", "3 year olds".
   take(new RegExp(`\\b${N}[- ](?:year|yr)[- ]olds?\\b`), (x) => [
     years(x[1]),
@@ -170,14 +215,30 @@ export function ageTags(printed: string | null | undefined): Ages | null {
     return [n, n];
   });
   if (!spans.length) return null;
+  // Teen words ("teens", "jóvenes", "adolescentes") other than the top of a
+  // kids' range ("7 thru teens").
+  const teenWords = /\bteens?\b|\bj[oó]venes\b|\badolesc/.test(
+    t.replace(/\b\d{1,2}\s*(-|to)\s*(the )?teens\b/g, " "),
+  );
+  // A kids' range printed beside the teen words wins: "Ages 5-12, teens
+  // welcome", "teen volunteers help kids ages 4-8", "Kids 6 to 12, teens
+  // 13 to 17" (the kids' range alone). A kids' range starts at 10 or under
+  // and ends by 12, so "Teens 10-18" is still a teen program.
+  const kidSpans = spans.filter(([a, b]) => a <= 10 && b <= KID_MAX);
+  const use = teenWords && kidSpans.length ? kidSpans : spans;
   // Separate ranges that don't overlap ("ages 7-12, siblings 5-6"): unclear.
-  const sorted = [...spans].sort((a, b) => a[0] - b[0]);
+  const sorted = [...use].sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < sorted.length; i++)
     if (sorted[i][0] > sorted[i - 1][1]) return null;
-  const lo = Math.min(...spans.map((s) => s[0]));
-  const hi = Math.max(...spans.map((s) => s[1]));
+  const lo = Math.min(...use.map((s) => s[0]));
+  const hi = Math.max(...use.map((s) => s[1]));
   if (lo > hi) return null;
   if (lo > KID_MAX) return { tags: [], kids: false, range: [lo, hi] };
+  // Teen programs aren't kids' events: a range that starts at 11 and runs
+  // past 12 ("Ages 11-18", "Grades 6-12"), or teen words with no kids'
+  // range printed beside them.
+  if ((lo >= 11 && hi > KID_MAX) || (teenWords && !kidSpans.length))
+    return { tags: [], kids: false, range: [lo, hi] };
   const tags = AGE_BRACKETS.filter(
     (b) => b.lo <= Math.min(hi, KID_MAX) && b.hi >= lo,
   ).map((b) => b.tag);

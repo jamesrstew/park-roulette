@@ -80,6 +80,12 @@ export type IgCandidate = {
   caption: string;
   score: number;
   baseline: number | null;
+  /**
+   * Set when James (an allow-listed sender) suggested the post by DM: it
+   * leads the list. It passed every check a found post passes.
+   */
+  suggested_by?: string;
+  suggested_at?: string;
 };
 
 const FIELDS = `username,profile_picture_url,followers_count,media.limit(${IG_MEDIA_LIMIT}){id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{id,media_type}}`;
@@ -197,16 +203,23 @@ export function mentionsOthers(caption: string, owner: string): boolean {
     .some((h) => h !== owner.toLowerCase());
 }
 
-/** Why a post can't be offered, or null if it can. */
+/**
+ * Why a post can't be offered, or null if it can. `maxAgeDays` is the
+ * only thing a caller may change: a post James suggested by DM may be up
+ * to SUGGESTION_MAX_AGE_DAYS old (lib/news/suggest.ts); every other rule
+ * is the same for every post.
+ */
 export function igIneligible(
   m: IgMedia,
   owner: string,
   now: Date,
+  maxAgeDays: number = IG_MAX_AGE_DAYS,
 ): string | null {
   if (m.like_count == null) return "likes hidden";
   if (m.like_count < IG_LIKES_FLOOR) return "under the likes floor";
   const age = now.getTime() - Date.parse(m.timestamp);
-  if (!(age >= 0 && age < IG_MAX_AGE_DAYS * 86_400_000)) return "not this week";
+  if (!(age >= 0 && age < maxAgeDays * 86_400_000))
+    return maxAgeDays === IG_MAX_AGE_DAYS ? "not this week" : "too old";
   if (m.media_product_type === "REELS" && !m.media_url)
     return "reel without media";
   if (
@@ -352,6 +365,81 @@ export async function igLookup(
     if (Date.parse(oldest) < Date.parse(opts.timestamp)) return null;
   }
   return null;
+}
+
+/** Meta refused or failed (a rate limit, an error, a timeout): not "not found". */
+export class IgApiError extends Error {}
+
+/**
+ * A post by its shortcode (the code in its link): its page's media, paged
+ * back at most 4 times, until a post older than `since`. With the page's
+ * own median likes (the score's baseline). Null when Meta answered and it
+ * isn't there; throws IgApiError when Meta refused or failed (a rate
+ * limit isn't "not found"), or when `deadline` (ms) passes.
+ */
+export async function igFindByShortcode(
+  username: string,
+  shortcode: string,
+  opts: IgOpts & { since: Date; deadline?: number },
+): Promise<{
+  media: IgMedia;
+  avatar: string | null;
+  baseline: number | null;
+} | null> {
+  if (!/^[A-Za-z0-9_-]{5,40}$/.test(shortcode)) return null;
+  let failed: string | null = null;
+  const watched: typeof fetch = async (...a) => {
+    try {
+      const res = await (opts.fetchImpl ?? fetch)(...a);
+      if (!res.ok) failed = `Meta said ${res.status}`;
+      return res;
+    } catch (e) {
+      failed = `Meta didn't answer (${(e as Error)?.name ?? "error"})`;
+      throw e;
+    }
+  };
+  let after: string | undefined;
+  const likes: number[] = [];
+  for (let page = 0; page < 4; page++) {
+    if (opts.deadline != null && Date.now() > opts.deadline)
+      throw new IgApiError("out of time");
+    const p = await discoverPage(username, {
+      ...opts,
+      after,
+      fetchImpl: watched,
+    });
+    // A 400 for a personal or unknown account is Meta's answer ("not a
+    // business account"), not a failure; anything else is.
+    if (!p && failed && !/ 400$/.test(failed)) throw new IgApiError(failed);
+    const data = p?.media?.data ?? [];
+    for (const m of data) if (m.like_count != null) likes.push(m.like_count);
+    const media = data.find((m) => igShortcode(m.permalink) === shortcode);
+    if (media)
+      return {
+        media,
+        avatar: p?.profile_picture_url ?? null,
+        baseline: median(likes),
+      };
+    const oldest = data[data.length - 1]?.timestamp;
+    after = p?.media?.paging?.cursors?.after;
+    if (!after || !oldest || Date.parse(oldest) < opts.since.getTime())
+      return null;
+  }
+  return null;
+}
+
+/** The shortcode in an Instagram post link (/p/, /reel/, /tv/), or null. */
+export function igShortcode(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!/^(www\.)?instagram\.com$/.test(u.hostname)) return null;
+    const m = u.pathname.match(
+      /^\/(?:[a-z0-9._]{1,30}\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]{5,40})\/?$/,
+    );
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
 }
 
 /** "https://www.instagram.com/p/<code>/" (the permalink is the canonical link). */

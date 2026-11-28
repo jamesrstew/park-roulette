@@ -1,6 +1,7 @@
 import { eventsContext } from "@/lib/events/context";
 import { dedupe, screenEdits } from "@/lib/events/dedupe";
 import {
+  adoptStoredPages,
   createdToday,
   DAILY_NEW_CAP,
   editBlocks,
@@ -9,6 +10,7 @@ import {
   upsertEvents,
 } from "@/lib/events/store";
 import { validateEvents } from "@/lib/events/validate";
+import { guideUrlsForEvents } from "@/lib/guides-data";
 import { pingIndexNow } from "@/lib/indexnow";
 import { ingestOk, json, nope } from "@/lib/news/http";
 import { SITE_URL } from "@/lib/site";
@@ -46,6 +48,8 @@ export async function POST(req: Request) {
   // Admin repairs stick: dates an admin took off, and pages removed in
   // the last 60 days, stay gone.
   screenEdits(report.events, await editBlocks());
+  // A re-hand of a stored page keeps its key and the facts it leaves out.
+  await adoptStoredPages(report.events);
   dedupe(report.events, await knownEvents(new Date(), 120));
   const devStore =
     !network &&
@@ -71,11 +75,22 @@ export async function POST(req: Request) {
       console.error("[events] hand-in log failed", (e as Error)?.message),
     );
   const changed = stored.filter((s) => s.changed);
-  if (changed.length)
+  if (changed.length) {
+    // The seasonal guides that list these (holiday, indoor) changed too.
+    const slugs = new Set(changed.map((s) => s.slug));
+    // The hand-in's own data says which guides list them (no extra read).
+    const guides = await guideUrlsForEvents(
+      [],
+      report.events
+        .filter((v) => v.event && v.slug && slugs.has(v.slug))
+        .map((v) => v.event!),
+    );
     await pingIndexNow([
       `${SITE_URL}/events`,
       ...changed.map((s) => `${SITE_URL}/events/${s.slug}`),
+      ...guides,
     ]);
+  }
   return json({
     stored,
     ...(network ? {} : { quick: true, storedLocally: devStore }),

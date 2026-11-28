@@ -705,6 +705,60 @@ export const newsPlans = pgTable("news_plans", {
 });
 
 /**
+ * Parents' corner posts James suggests by Instagram DM (lib/news/
+ * suggestions.ts): one row per shared post, from an allow-listed sender
+ * only (data/ig-suggesters.json). A suggestion raises a post's priority;
+ * every check still decides whether it can run. Used once, and expired
+ * after 60 days. No words of the DM are kept, only the shared link.
+ */
+export const newsIgSuggestions = pgTable(
+  "news_ig_suggestions",
+  {
+    id: serial("id").primaryKey(),
+    /** The Instagram message id that shared it (one row per message). */
+    messageId: text("message_id").notNull(),
+    /** Who sent it: the allow-listed sender's username (display only). */
+    sender: text("sender").notNull(),
+    /** The sender's page-scoped Instagram id (what the allow-list pins). */
+    senderId: text("sender_id").notNull(),
+    /** The shared post's link and its shortcode. */
+    permalink: text("permalink").notNull(),
+    shortcode: text("shortcode").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    /** The post's account and media id, once code has found them. */
+    account: text("account"),
+    mediaId: text("media_id"),
+    /** open | used | expired | retired (2 failed lookups or checks) */
+    status: text("status").notNull().default("open"),
+    /** Plans that couldn't use it (lookup or check failed); 2 retires it. */
+    failures: integer("failures").notNull().default(0),
+    /** The last time code couldn't use it, and why (for the plan's report). */
+    note: text("note"),
+    usedIssueDate: date("used_issue_date"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("news_ig_suggestions_message").on(t.messageId, t.shortcode),
+    index("news_ig_suggestions_status").on(t.status, t.sentAt),
+    check(
+      "news_ig_suggestions_status_check",
+      sql`${t.status} in ('open', 'used', 'expired', 'retired')`,
+    ),
+  ],
+);
+
+/**
+ * Every DM message id the suggestions reader has handled, with or without
+ * a shared post, so no message is fetched twice. Ids only: no words.
+ */
+export const newsIgDmSeen = pgTable("news_ig_dm_seen", {
+  messageId: text("message_id").primaryKey(),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Clicks on /n/<issue>/<slug>: the same link for everyone, counted in
  * total. No person, cookie or IP is recorded.
  */
@@ -816,6 +870,48 @@ export const kidEvents = pgTable(
     ),
     check("kid_events_confirm", sql`${t.confirm} in ('ok', 'unconfirmed')`),
   ],
+);
+
+/**
+ * A family's saved kid events (/events/saved). One row per page and
+ * occurrence: `occ` is the occurrence id (lib/events/model.ts
+ * occurrenceId: "2026-12-06" or "2026-12-06-1400"), or "" for a regular
+ * saved as a program (its next date, always). Signed out, saves live on
+ * the phone (lib/events/prefs.ts) and join the family at sign-in. No
+ * foreign key to kid_events: a page that came off shows as such.
+ */
+export const eventSaves = pgTable(
+  "event_saves",
+  {
+    crewId: integer("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    occ: text("occ").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.crewId, t.slug, t.occ] })],
+);
+
+/**
+ * Kid events a family hid from /events: one row per page (hiding a
+ * program that runs at 5 libraries writes 5). Applied on the phone, so
+ * the shared, cached listing never varies by family.
+ */
+export const eventHides = pgTable(
+  "event_hides",
+  {
+    crewId: integer("crew_id")
+      .notNull()
+      .references(() => crews.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.crewId, t.slug] })],
 );
 
 /**
@@ -998,7 +1094,7 @@ export const socialPosts = pgTable(
   "social_posts",
   {
     id: serial("id").primaryKey(),
-    /** park_post | unpack | teaser | story */
+    /** park_post | unpack | teaser | story | events_week | at_home | mashup */
     kind: text("kind").notNull(),
     /** The Pacific day it goes out. */
     slotDate: date("slot_date").notNull(),
@@ -1022,6 +1118,28 @@ export const socialPosts = pgTable(
     /** Why it was skipped or failed (shown on /admin, mailed to James). */
     reason: text("reason"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /**
+     * The Story echo (lib/social/echo.ts): the feed post again as Stories,
+     * one per slide, once it's out (or in dry run). Null: not tried yet.
+     * Then creating -> publishing -> published, or skipped / failed /
+     * dry_run; publishing is one frame's publish, claimed.
+     */
+    echoStatus: text("echo_status"),
+    /**
+     * Echoes before Story frames (one "New post" card): its 1080 x 1920
+     * JPEG ({ sha, ext, width, height, photoFree }). Kept for those rows.
+     */
+    echoMedia: jsonb("echo_media"),
+    /**
+     * The Story frames in slide order (EchoFrame[]): each one's JPEG, the
+     * photo it shows, its container and media ids and its state. Null on
+     * echoes from before frames (they use echo_media).
+     */
+    echoFrames: jsonb("echo_frames"),
+    echoContainerId: text("echo_container_id"),
+    echoMediaId: text("echo_media_id"),
+    echoReason: text("echo_reason"),
+    echoPublishedAt: timestamp("echo_published_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1037,11 +1155,15 @@ export const socialPosts = pgTable(
     index("social_posts_due").on(t.status, t.publishAt),
     check(
       "social_posts_kind",
-      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story')`,
+      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story', 'events_week', 'at_home', 'mashup')`,
     ),
     check(
       "social_posts_status",
       sql`${t.status} in ('queued', 'creating', 'publishing', 'published', 'skipped', 'failed', 'dry_run', 'replaced')`,
+    ),
+    check(
+      "social_posts_echo_status",
+      sql`${t.echoStatus} in ('creating', 'publishing', 'published', 'skipped', 'failed', 'dry_run')`,
     ),
   ],
 );
@@ -1094,6 +1216,12 @@ export const socialDmReplies = pgTable(
     /** sending | sent | failed | dry_run */
     status: text("status").notNull(),
     reason: text("reason"),
+    /**
+     * What Meta answered for a sent DM: its message id and the recipient's
+     * Instagram-scoped id (ids only, for tracing a DM that never arrived).
+     */
+    messageId: text("message_id"),
+    recipientId: text("recipient_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1110,3 +1238,227 @@ export const socialDmReplies = pgTable(
 export type Crew = typeof crews.$inferSelect;
 export type Explorer = typeof explorers.$inferSelect;
 export type Park = typeof parks.$inferSelect;
+
+/**
+ * The monthly re-check of park signature-trait evidence
+ * (lib/park-profiles-check.ts), one row per evidence page. A trait whose
+ * quote is in `missingQuotes` of a `missing` page with `missStreak` 2 or
+ * more is dropped everywhere (posts, plans, park pages) until the quote
+ * is seen again or the data is fixed. `unknownStreak` counts checks in a
+ * row that couldn't tell (bot wall, timeout).
+ */
+export const parkEvidenceChecks = pgTable(
+  "park_evidence_checks",
+  {
+    url: text("url").primaryKey(),
+    /** ok | missing | unknown */
+    status: text("status").notNull(),
+    /** The quotes this page no longer prints (all of them on a 404 or 410). */
+    missingQuotes: jsonb("missing_quotes")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    unknownStreak: integer("unknown_streak").notNull().default(0),
+    /**
+     * Checks in a row with a missing quote (overlapping misses). A trait
+     * drops only at 2; a check that sees the quote again clears it.
+     */
+    missStreak: integer("miss_streak").notNull().default(0),
+    /** When James was last told about this page; null: not yet. */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    checkedAt: timestamp("checked_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check(
+      "park_evidence_checks_status",
+      sql`${t.status} in ('ok', 'missing', 'unknown')`,
+    ),
+  ],
+);
+
+/**
+ * The two local family newsletters, as they arrive by email (lib/inbox):
+ * the owner's Gmail forwards only their two senders to our private
+ * inbound address, Resend receives it, and /api/inbound/email stores each
+ * issue here. The daily events harvest reads them (GET
+ * /api/events/issues, the ingest token), and an event verified on one
+ * cites it as `issue:<id>`. Never shown or linked anywhere public. Kept
+ * 120 days (pruned by the daily cleanup). `source` is an INBOX_SENDERS id,
+ * or "gmail-forwarding" for Gmail's forwarding-confirmation email (its
+ * code, for setup). One row per source and Message-ID.
+ */
+export const newsletterIssues = pgTable(
+  "newsletter_issues",
+  {
+    id: serial("id").primaryKey(),
+    source: text("source").notNull(),
+    /** The email's Message-ID header (a resend:<id> stand-in without one). */
+    messageId: text("message_id").notNull(),
+    subject: text("subject").notNull(),
+    /** The email's own Date header (when the newsletter sent it). */
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    /** Cleaned: tracking pixels out, unsubscribe links cut, links unwrapped. */
+    html: text("html").notNull(),
+    /** The html as page text (lib/news/validate.ts pageText): quotes match it. */
+    text: text("text").notNull(),
+    /** Each link: its anchor text, then its target. */
+    links: jsonb("links")
+      .$type<{ text: string; url: string }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("newsletter_issues_message").on(t.source, t.messageId),
+    index("newsletter_issues_sent").on(t.sentAt),
+    index("newsletter_issues_received").on(t.receivedAt),
+  ],
+);
+
+/**
+ * Google Places requests per Pacific day (the park pairings' searches),
+ * so a run of retries never spends the key's small daily quota: each
+ * request takes one first (lib/social/store.ts placesBudget). Counts only,
+ * never anything of Google's.
+ */
+export const placesUsage = pgTable("places_usage", {
+  day: date("day").primaryKey(),
+  requests: integer("requests").notNull().default(0),
+  /**
+   * Place Details requests that refresh the pairing pages' names
+   * (lib/pairing-pages-data.ts): Google counts Place Details apart from
+   * Text Search, so they have their own small daily cap.
+   */
+  details: integer("details").notNull().default(0),
+});
+
+/**
+ * Park pairings guides (/guides/<slug>, lib/pairing-guides.ts): the last
+ * good set of pairs per page, refreshed in rotation by a daily cron within
+ * the Places budget. `pairs` holds names and our own words, and is kept at
+ * most 30 days after `refreshedAt` (Google's terms for anything from
+ * Places); after that only `placeIds` stay, and the page hides the pairs.
+ */
+export const pairingGuides = pgTable("pairing_guides", {
+  slug: text("slug").primaryKey(),
+  /** The last good refresh (its pairs are shown for 30 days at most). */
+  refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+  /** The last refresh tried (good or not), for the rotation. */
+  triedAt: timestamp("tried_at", { withTimezone: true }),
+  /** When what the page shows last changed (its sitemap lastmod). */
+  changedAt: timestamp("changed_at", { withTimezone: true }),
+  /** GuidePair[] (lib/pairing-guides.ts), or [] once purged. */
+  pairs: jsonb("pairs").notNull().default([]),
+  /** Google's place ids of the pairs: ids may be kept. */
+  placeIds: text("place_ids")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+});
+
+/**
+ * Pairing pages (/guides/pairings/<slug>, lib/pairing-pages.ts): one
+ * evergreen page per published park pairings post, born when the post
+ * goes out. `pairs` is fixed at birth and holds Google's place ids and our
+ * own data only (the anchor, our distance, our line); the businesses'
+ * names live in pairing_places, refreshed or purged within 30 days.
+ */
+export const pairingPages = pgTable(
+  "pairing_pages",
+  {
+    slug: text("slug").primaryKey(),
+    /** The social post it was born from (one page per post). */
+    postId: integer("post_id").notNull(),
+    theme: text("theme").notNull(),
+    /** PagePairDef[] (lib/pairing-pages.ts): ids and our words, no names. */
+    pairs: jsonb("pairs").notNull().default([]),
+    bornAt: timestamp("born_at", { withTimezone: true }).notNull(),
+    /** When what the page shows last changed (its sitemap lastmod). */
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+    /**
+     * A hash of what it showed at the last check ("" when hidden), to see
+     * changes. A hash, so no business name outlives its 30 days here.
+     */
+    shownKey: text("shown_key").notNull().default(""),
+    /** The post's own headline (our words): the page's one-line angle. */
+    angle: text("angle").notNull().default(""),
+  },
+  (t) => [uniqueIndex("pairing_pages_post").on(t.postId)],
+);
+
+/**
+ * The businesses on the pairing pages, by Google's place id (ids may be
+ * kept). `name` is the one piece of Places content we print: refreshed by
+ * Place Details within 30 days, else purged to null (the pair hides).
+ */
+export const pairingPlaces = pgTable("pairing_places", {
+  placeId: text("place_id").primaryKey(),
+  /** The printed name (cleaned), or null: purged, closed or gone. */
+  name: text("name"),
+  /** ok | closed (for now) | unfit (its name fails our rules) | gone */
+  status: text("status").notNull().default("ok"),
+  /** When `name` was read from Google (shown 30 days at most). */
+  refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+  /** The last refresh tried, good or not. */
+  triedAt: timestamp("tried_at", { withTimezone: true }),
+});
+
+/**
+ * The Monday growth digest (lib/growth): one row per week (Monday to
+ * Sunday, Pacific), keyed by the Monday. `metrics` holds the week's
+ * numbers ({ key: number | null }; null means not measured), `details`
+ * the lists behind them (top sources, posts, links). Counts and labels
+ * only: never a person, an address, a number or an IP. Live-only numbers
+ * (Instagram followers, events listed) are kept here because they can't
+ * be worked out again later. A backfilled week was rebuilt from what the
+ * database and Vercel still hold. The email columns make the send
+ * idempotent: claimed before it goes, sent once.
+ */
+export const growthSnapshots = pgTable(
+  "growth_snapshots",
+  {
+    weekStart: date("week_start").primaryKey(),
+    metrics: jsonb("metrics")
+      .$type<Record<string, number | null>>()
+      .notNull()
+      .default({}),
+    details: jsonb("details").notNull().default({}),
+    backfilled: boolean("backfilled").notNull().default(false),
+    computedAt: timestamp("computed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** The send's claim (a run that dies frees it after 15 minutes). */
+    emailClaimedAt: timestamp("email_claimed_at", { withTimezone: true }),
+    emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
+    /** Resend's id for the digest email. */
+    resendId: text("resend_id"),
+    /**
+     * The email exactly as rendered, once, after the send was claimed:
+     * every retry sends these bytes, and the snapshot above is frozen from
+     * then on, so what's stored is what was emailed.
+     */
+    renderedAt: timestamp("rendered_at", { withTimezone: true }),
+    emailSubject: text("email_subject"),
+    emailHtml: text("email_html"),
+    emailText: text("email_text"),
+    /**
+     * Which Idempotency-Key the send is on (growth-digest-<week>-a<n>):
+     * kept after a "later" (Resend may have taken it), bumped after a
+     * server, invalid or fatal answer (it clearly didn't).
+     */
+    emailAttempt: integer("email_attempt").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check(
+      "growth_snapshots_monday",
+      sql`extract(isodow from ${t.weekStart}) = 1`,
+    ),
+  ],
+);

@@ -2,7 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { EventCard } from "@/components/events/EventBits";
+import {
+  NoSpecials,
+  RegularRow,
+  SpecialCard,
+  SpecialRow,
+  slugsOf,
+} from "@/components/events/ProgramBits";
+import {
+  AllHidden,
+  HiddenLine,
+  LiveCount,
+  MoreLabel,
+  PrefsMarks,
+  SavedLink,
+} from "@/components/events/SaveHide";
+import { ScrollToHash } from "@/components/events/ScrollToHash";
 import { Icon } from "@/components/icons";
 import { CrayonLoading } from "@/components/Loading";
 import { PageTitle } from "@/components/PageTitle";
@@ -11,18 +26,28 @@ import { AGE_BRACKETS, type AgeKey, matchesAge } from "@/lib/events/ages";
 import { townForecast, weatherFor } from "@/lib/events/forecast";
 import {
   type EventRow,
-  GROUP_NAMES,
-  type GroupKey,
   groupBounds,
-  groupOf,
   isFree,
   monthDay,
   pacificToday,
-  upcomingDates,
+  shortDate,
 } from "@/lib/events/model";
-import { allEvents, listed, nextStatus } from "@/lib/events/store";
+import {
+  bigFirst,
+  buildPrograms,
+  groupSpan,
+  narrowPrograms,
+  onDay,
+  SPECIAL_GROUP_NAMES,
+  type SpecialGroup,
+  specialGroupOf,
+  inSpan,
+  weekView,
+} from "@/lib/events/programs";
+import { allEvents } from "@/lib/events/store";
 import { CATALOG } from "@/lib/news/catalog";
 import { publicParks } from "@/lib/seo-data";
+import { guidePath } from "@/lib/guides";
 import { SITE_URL } from "@/lib/site";
 import { milesBetween } from "@/lib/geo";
 import { townSlug } from "@/lib/towns";
@@ -36,6 +61,8 @@ type Filters = {
   setting: "indoor" | "outdoor" | null;
   free: boolean;
   age: AgeKey | null;
+  /** ?week=<day>: seven days from that day (the Tuesday roundup's link). */
+  week: string | null;
 };
 
 function readFilters(sp: Search): Filters {
@@ -50,6 +77,7 @@ function readFilters(sp: Search): Filters {
     age: (AGE_BRACKETS.map((b) => b.key) as string[]).includes(age)
       ? (age as AgeKey)
       : null,
+    week: /^\d{4}-\d{2}-\d{2}$/.test(one("week")) ? one("week") : null,
   };
 }
 
@@ -60,6 +88,7 @@ function href(f: Filters): string {
   if (f.setting) q.set("setting", f.setting);
   if (f.free) q.set("free", "1");
   if (f.age) q.set("age", f.age);
+  if (f.week) q.set("week", f.week);
   const s = q.toString();
   return s ? `/events?${s}` : "/events";
 }
@@ -113,7 +142,7 @@ export async function generateMetadata({
   return {
     title: { absolute: title },
     description:
-      "Upcoming kid-friendly events in Bend, Redmond, Sisters and beyond, each linked to its official page, with indoor picks and playgrounds nearby.",
+      "Upcoming kid-friendly events in Bend, Redmond, Sisters and beyond, each linked to its own page, with indoor picks and playgrounds nearby.",
     // Every filter canonicalizes to the listing (never also noindex).
     alternates: { canonical: "/events" },
   };
@@ -122,12 +151,15 @@ export async function generateMetadata({
 export default function EventsPage(props: Props) {
   return (
     <div className="flex flex-col gap-5">
-      <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
-        <Link href="/" className="underline">
-          Park Roulette
-        </Link>{" "}
-        › Kids&apos; events
-      </nav>
+      <div className="-mb-3 flex items-center justify-between gap-2">
+        <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
+          <Link href="/" className="underline">
+            Park Roulette
+          </Link>{" "}
+          › Kids&apos; events
+        </nav>
+        <SavedLink />
+      </div>
       <PageTitle
         lead="Kids'"
         accent="events"
@@ -136,7 +168,7 @@ export default function EventsPage(props: Props) {
         underlineWidth="w-40"
         subtitle={
           <p className="text-lg">
-            Coming up in Central Oregon, with a link to each official page.
+            Big days out first. Story times and clubs below.
           </p>
         }
       />
@@ -151,38 +183,54 @@ async function Listing({ searchParams }: Props) {
   await connection();
   const now = new Date();
   const today = pacificToday(now);
-  const f = readFilters(await searchParams);
+  const asked = readFilters(await searchParams);
+  // ?week= (the Tuesday roundup's link): that week's days, from today on.
+  // A week that's over shows what's on now, says so, and leaves the
+  // filter links (as does one that isn't a real week).
+  const wk = asked.week ? weekView(asked.week, today) : null;
+  const f: Filters = wk && !wk.over ? asked : { ...asked, week: null };
   const [rows, parks] = await Promise.all([allEvents(), publicParks()]);
-  const live = rows
-    .filter((r) => listed(r, now))
-    // The status shown is the next date's (sticky per date).
-    .map((r) => ({
-      r: { ...r, status: nextStatus(r, now) },
-      next: upcomingDates(r.data, now)[0],
-    }))
-    .sort((a, b) =>
-      a.next.day === b.next.day
-        ? (a.next.start ?? "").localeCompare(b.next.start ?? "")
-        : a.next.day.localeCompare(b.next.day),
-    );
-  const pass = (x: (typeof live)[number], g: Filters) =>
-    (!g.town || townSlug(x.r.data.venue.town) === g.town) &&
-    (!g.setting || x.r.data.setting === g.setting) &&
-    (!g.free || isFree(x.r.data)) &&
-    (!g.age || matchesAge(x.r.data.ages?.tags ?? [], g.age));
-  const shown = live.filter((x) => pass(x, f));
-  const bounds = groupBounds(today);
-  const groups = (["week", "weekend", "next", "later"] as GroupKey[])
+  const pass = (r: EventRow, g: Filters) =>
+    (!g.town || townSlug(r.data.venue.town) === g.town) &&
+    (!g.setting || r.data.setting === g.setting) &&
+    (!g.free || isFree(r.data)) &&
+    (!g.age || matchesAge(r.data.ages?.tags ?? [], g.age));
+  const everything = buildPrograms(rows, now);
+  // Built once; a filter narrows each program's rows (its kind stays).
+  const narrowed = filtered(f)
+    ? narrowPrograms(everything, (r) => pass(r, f), today)
+    : everything;
+  const programs = wk && !wk.over ? inSpan(narrowed, wk.from, wk.to) : narrowed;
+  const specials = programs.filter((p) => p.kind === "special");
+  const regulars = programs.filter((p) => p.kind === "regular");
+  const groups = (["today", "weekend", "later"] as SpecialGroup[])
     .map((k) => ({
       k,
-      items: shown.filter((x) => groupOf(x.next.day, today) === k),
+      span: groupSpan(k, today),
+      items: specials
+        .filter((p) => specialGroupOf(p.day, today) === k)
+        .sort(k === "later" ? () => 0 : bigFirst),
     }))
-    .filter((g) => g.items.length);
-  const towns = [...new Set(live.map((x) => x.r.data.venue.town))].sort();
-  const weekend = groups.find((g) => g.k === "weekend")?.items ?? [];
+    .filter((g) => g.span);
+  // A hide covers a program's every page, even when a filter shows fewer.
+  const pagesOf = new Map(everything.map((p) => [p.key, slugsOf(p)]));
+  const sl = (p: (typeof programs)[number]) => pagesOf.get(p.key) ?? slugsOf(p);
+  const liveRows = everything.flatMap((p) => p.branches.flatMap((b) => b.rows));
+  const towns = [...new Set(liveRows.map((r) => r.data.venue.town))].sort();
 
   // The weather strip: Saturday in Bend, and how many indoor picks.
-  const indoor = weekend.filter((x) => x.r.data.setting === "indoor").length;
+  const bounds = groupBounds(today);
+  // Programs with an indoor date this weekend (what the indoor link shows).
+  const weekendFrom = bounds.weekend.from > today ? bounds.weekend.from : today;
+  const indoor = narrowPrograms(
+    programs,
+    (r) => r.data.setting === "indoor",
+    today,
+  ).filter((p) => {
+    for (let d = weekendFrom; d <= bounds.weekend.to; d = addDaysStr(d, 1))
+      if (onDay(p, d)) return true;
+    return false;
+  }).length;
   const sat = bounds.weekend.from <= bounds.weekend.to ? satOf(bounds) : null;
   const w =
     sat && indoor && !f.setting
@@ -196,7 +244,16 @@ async function Listing({ searchParams }: Props) {
         )
       : null;
 
-  const nothingSoon = !live.some((x) => x.next.day <= addDaysStr(today, 14));
+  /** Regulars on a day range, by name (for the honest empty lines). */
+  const regularsOn = (from: string, to: string) =>
+    regulars
+      .filter((p) => {
+        for (let d = from; d <= to; d = addDaysStr(d, 1))
+          if (onDay(p, d)) return true;
+        return false;
+      })
+      .map((p) => p.title);
+  const LATER_SHOWN = 12;
   return (
     <>
       {w ? (
@@ -210,67 +267,261 @@ async function Listing({ searchParams }: Props) {
               href={href({ ...f, setting: "indoor" })}
               className="underline"
             >
-              {indoor} indoor {indoor === 1 ? "pick" : "picks"} this weekend
+              {indoor} indoor {indoor === 1 ? "thing" : "things"} to do this
+              weekend
             </Link>
           </span>
         </p>
       ) : null}
 
       <FilterBar f={f} towns={towns} />
+      {wk ? (
+        <p className="-mt-2 leading-snug" role="status">
+          {wk.over
+            ? `The week of ${monthDay(wk.start)} is over. Here's what's on now.`
+            : `From our roundup: ${monthDay(wk.start)} to ${monthDay(wk.to)}.`}{" "}
+          {wk.over ? null : (
+            <Link href={href({ ...f, week: null })} className="underline">
+              See every week
+            </Link>
+          )}
+        </p>
+      ) : null}
       {filtered(f) ? (
         <p className="-mt-2 leading-snug">
-          {describe(f, rows)}: {shown.length}{" "}
-          {shown.length === 1 ? "event" : "events"}.{" "}
+          {describe(f, rows)}: {specials.length} special{" "}
+          {specials.length === 1 ? "event" : "events"}, {regulars.length}{" "}
+          {regulars.length === 1 ? "regular" : "regulars"}.{" "}
           <Link href="/events" className="underline">
             Show all
           </Link>
         </p>
       ) : null}
 
-      {groups.map((g) => (
-        <section
-          key={g.k}
-          aria-labelledby={`g-${g.k}`}
-          className="flex flex-col gap-3"
+      {programs.length ? (
+        <nav
+          aria-label="On this page"
+          className="-mt-2 flex flex-wrap items-center gap-x-3 text-ink-soft"
         >
-          <h2 id={`g-${g.k}`} className="font-hand text-3xl">
-            {GROUP_NAMES[g.k]}{" "}
-            <span className="text-lg text-ink-soft">
-              {g.k === "later"
-                ? `through ${monthDay(bounds.later.to)}`
-                : `${monthDay(bounds[g.k].from)} to ${monthDay(bounds[g.k].to)}`}
-            </span>
-          </h2>
-          {g.items.map(({ r, next }) => (
-            <EventCard
-              key={r.id}
-              row={r}
-              next={next}
-              parks={parks}
-              through={
-                next.end_day && next.day < today
-                  ? `Through ${monthDay(next.end_day)}.`
-                  : null
-              }
-            />
-          ))}
-        </section>
-      ))}
+          Jump to:
+          <a
+            href="#specials"
+            className="flex min-h-11 items-center text-ink underline underline-offset-2"
+          >
+            Specials (<LiveCount programs={specials.map(sl)} />)
+          </a>
+          ·
+          <a
+            href="#regulars"
+            className="flex min-h-11 items-center text-ink underline underline-offset-2"
+          >
+            Regulars (<LiveCount programs={regulars.map(sl)} />)
+          </a>
+        </nav>
+      ) : null}
 
-      {!shown.length && filtered(f) ? (
+      {programs.length ? (
+        <section
+          id="specials"
+          aria-labelledby="specials-h"
+          className="flex scroll-mt-4 flex-col gap-4"
+        >
+          <h2 id="specials-h" className="sr-only">
+            Special events
+          </h2>
+          {!specials.length ? (
+            <div className="doodle-box flex flex-col items-center gap-3 px-4 py-6 text-center">
+              <Icon name="calendar" size={48} />
+              <p className="font-hand text-2xl">
+                {wk && !wk.over
+                  ? "No special events that week yet."
+                  : filtered(f)
+                    ? "No special events for these filters yet."
+                    : "No special events in the next two months yet."}
+              </p>
+              <Link
+                href="#regulars"
+                className="crayon-btn wax min-h-12 bg-crayon-yellow px-5 text-xl"
+              >
+                See the regulars
+              </Link>
+            </div>
+          ) : null}
+          {(specials.length ? groups : []).map((g) => {
+            const big = g.k !== "later";
+            const head = g.items.slice(0, big ? 6 : LATER_SHOWN);
+            const tail = g.items.slice(head.length);
+            const span = g.span!;
+            const on =
+              g.k === "later" || g.items.length
+                ? []
+                : regularsOn(span.from, span.to);
+            return (
+              <section
+                key={g.k}
+                aria-labelledby={`g-${g.k}`}
+                className="flex flex-col gap-3"
+                data-ev-group={g.items.length ? "" : undefined}
+              >
+                <h3 id={`g-${g.k}`} className="font-hand text-3xl">
+                  {SPECIAL_GROUP_NAMES[g.k]}{" "}
+                  <span className="text-lg text-ink-soft">
+                    {span.from === span.to
+                      ? shortDate(span.from)
+                      : g.k === "later"
+                        ? `through ${monthDay(span.to)}`
+                        : `${monthDay(span.from)} to ${monthDay(span.to)}`}
+                  </span>
+                </h3>
+                {!g.items.length && g.k !== "later" ? (
+                  <NoSpecials
+                    line={
+                      g.k === "today"
+                        ? "Nothing special today."
+                        : "No special events this weekend yet."
+                    }
+                    regulars={on}
+                    fallback={
+                      g.k === "today" &&
+                      groups.some((x) => x.k === "weekend" && x.items.length)
+                        ? {
+                            href: "#g-weekend",
+                            label: "See this weekend's special events",
+                          }
+                        : groups.some((x) => x.k === "later" && x.items.length)
+                          ? { href: "#g-later", label: "See what's coming up" }
+                          : { href: "/", label: "Spin for a playground" }
+                    }
+                    regularsLabel={
+                      g.k === "today"
+                        ? `${on.length} ${on.length === 1 ? "regular is" : "regulars are"} on today`
+                        : `${on.length} ${on.length === 1 ? "regular" : "regulars"} this weekend`
+                    }
+                  />
+                ) : null}
+                {g.items.length ? <AllHidden /> : null}
+                {!g.items.length && g.k === "later" ? (
+                  <p className="leading-snug text-ink-soft">
+                    Nothing else special on the calendar yet.
+                  </p>
+                ) : null}
+                {big ? (
+                  <>
+                    {head.map((p) => (
+                      <SpecialCard
+                        key={p.key}
+                        p={p}
+                        today={today}
+                        parks={parks}
+                        slugs={sl(p)}
+                      />
+                    ))}
+                    {tail.length ? (
+                      <ul
+                        data-ev-box
+                        className="doodle-box flex flex-col divide-y divide-dashed divide-ink/25 px-3"
+                      >
+                        {tail.map((p) => (
+                          <SpecialRow
+                            key={p.key}
+                            p={p}
+                            today={today}
+                            slugs={sl(p)}
+                          />
+                        ))}
+                      </ul>
+                    ) : null}
+                  </>
+                ) : g.items.length ? (
+                  <div className="doodle-box px-3" data-ev-box>
+                    <ul className="flex flex-col divide-y divide-dashed divide-ink/25">
+                      {head.map((p) => (
+                        <SpecialRow
+                          key={p.key}
+                          p={p}
+                          today={today}
+                          slugs={sl(p)}
+                        />
+                      ))}
+                    </ul>
+                    {tail.length ? (
+                      <details
+                        data-ev-box
+                        className="group border-t border-dashed border-ink/25"
+                      >
+                        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-center gap-2 font-hand text-xl underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+                          <span className="group-open:hidden">
+                            <MoreLabel programs={tail.map(sl)} /> ▾
+                          </span>
+                          <span className="hidden group-open:inline">
+                            Show fewer ▴
+                          </span>
+                        </summary>
+                        <ul className="flex flex-col divide-y divide-dashed divide-ink/25">
+                          {tail.map((p) => (
+                            <SpecialRow
+                              key={p.key}
+                              p={p}
+                              today={today}
+                              slugs={sl(p)}
+                            />
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                  </div>
+                ) : null}
+              </section>
+            );
+          })}
+          <HiddenLine programs={specials.map(sl)} where="Specials" />
+        </section>
+      ) : null}
+
+      {programs.length ? (
+        <section
+          id="regulars"
+          data-ev-group={regulars.length ? "" : undefined}
+          aria-labelledby="regulars-h"
+          className="flex scroll-mt-4 flex-col gap-1 rounded-[var(--radius-wobbly)] border-2 border-dashed border-ink/40 bg-[color-mix(in_srgb,var(--color-crayon-teal)_10%,#fffdf7)] px-4 py-4"
+        >
+          <h2 id="regulars-h" className="font-hand text-3xl">
+            Regulars
+          </h2>
+          <p className="leading-snug text-ink-soft">
+            Story times, clubs and classes that come around again.
+          </p>
+          {regulars.length ? (
+            <ul
+              data-ev-box
+              className="mt-1 flex flex-col divide-y divide-dashed divide-ink/25"
+            >
+              {regulars.map((p) => (
+                <RegularRow key={p.key} p={p} today={today} slugs={sl(p)} />
+              ))}
+            </ul>
+          ) : (
+            <p className="py-2 leading-snug">
+              No regulars for these filters.{" "}
+              <Link href="/events" className="underline">
+                Show everything
+              </Link>
+            </p>
+          )}
+          {regulars.length ? <AllHidden /> : null}
+          <HiddenLine programs={regulars.map(sl)} where="Regulars" />
+        </section>
+      ) : null}
+
+      {!programs.length && filtered(f) ? (
         <FilterEmpty
           f={f}
-          live={live.map((x) => x.r)}
-          pass={(r) =>
-            pass(
-              { r, next: upcomingDates(r.data, now)[0] },
-              { ...f, town: null },
-            )
-          }
+          live={liveRows}
+          pass={(r) => pass(r, { ...f, town: null })}
           rows={rows}
         />
       ) : null}
-      {nothingSoon && !filtered(f) ? <QuietWeek /> : null}
+      {!programs.length && !filtered(f) ? <QuietWeek /> : null}
 
       <p className="text-center text-[0.95rem] leading-snug text-ink-soft">
         Plans change. Check the source before you go. Know an event we missed?{" "}
@@ -280,6 +531,29 @@ async function Listing({ searchParams }: Props) {
         .
       </p>
 
+      <p className="text-center text-[0.95rem] leading-snug">
+        Guides:{" "}
+        <Link
+          href={guidePath("holiday-events-central-oregon")}
+          className="underline"
+        >
+          Holiday events this year
+        </Link>
+        {" · "}
+        <Link href={guidePath("indoor-play-bend")} className="underline">
+          Indoor play when it snows
+        </Link>
+        {" · "}
+        <Link href="/guides" className="underline">
+          All guides
+        </Link>
+      </p>
+
+      {/* Keyed by the filters: a filter change re-renders the same boxes in
+          place, so the marks must be worked out again (a box emptied by
+          hides in one town isn't empty in the next). */}
+      <PrefsMarks key={JSON.stringify(asked)} />
+      <ScrollToHash />
       <JsonLd
         data={{
           "@context": "https://schema.org",
@@ -292,11 +566,20 @@ async function Listing({ searchParams }: Props) {
             },
             {
               "@type": "ItemList",
-              itemListElement: live.slice(0, 30).map((x, n) => ({
-                "@type": "ListItem",
-                position: n + 1,
-                url: `${SITE_URL}/events/${x.r.slug}`,
-              })),
+              // Specials first (each branch its own page), then regulars.
+              itemListElement: [
+                ...everything.filter((p) => p.kind === "special"),
+                ...everything.filter((p) => p.kind === "regular"),
+              ]
+                .flatMap((p) =>
+                  p.branches.flatMap((b) => b.rows.map((r) => r.slug)),
+                )
+                .slice(0, 30)
+                .map((slug, n) => ({
+                  "@type": "ListItem",
+                  position: n + 1,
+                  url: `${SITE_URL}/events/${slug}`,
+                })),
             },
             {
               "@type": "BreadcrumbList",

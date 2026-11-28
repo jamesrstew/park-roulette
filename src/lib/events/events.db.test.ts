@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { testDbOn } from "@/lib/local-db";
-import type { EventInput } from "./model";
+import type { EventInput, StoredEvent } from "./model";
 import type { EventVerdict } from "./validate";
 
 /**
@@ -73,6 +73,257 @@ describe.skipIf(!local)("kid_events, against Postgres", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe("series");
     expect((rows[0].data as { dates: unknown[] }).dates).toHaveLength(2);
+  });
+
+  it("enriches a stored page with printed ages and cost, keeping its dates (events-ages)", async () => {
+    // The harvest re-hands a known page with one upcoming date plus the
+    // ages and cost its page prints: the same page, every date kept.
+    await store.upsertEvents([verdict("Baby Story Time", "2026-11-21")], {
+      network: true,
+    });
+    // The library prints ages but no cost; a price here stands for a
+    // source that prints one (TEAL, Tower).
+    const agesQuote = "A gentle story time for infant and caregiver. 0-18 mo.";
+    const costQuote = "Saturday, 2026-11-28, 10:30 am. Price $5.00";
+    const [r] = await store.upsertEvents(
+      [
+        verdict(
+          "Baby Story Time",
+          "2026-11-28",
+          {},
+          {
+            ages_text: "0-18 mo.",
+            cost: {
+              text: "$5",
+              prices: [{ label: "class", amount: 5 }],
+              free: false,
+            },
+            evidence: [
+              { url: PAGE, quote: costQuote },
+              { url: PAGE, quote: agesQuote },
+            ],
+          },
+        ),
+      ],
+      { network: true },
+    );
+    expect(r).toMatchObject({ created: false, changed: true });
+    const rows = await q("select data from kid_events");
+    expect(rows).toHaveLength(1);
+    const data = rows[0].data as {
+      dates: { day: string }[];
+      ages: { tags: string[]; range: number[] };
+      ages_text: string;
+      cost: { free: boolean; text: string };
+      targets: Record<string, unknown>;
+    };
+    expect(data.dates.map((d) => d.day)).toEqual(["2026-11-21", "2026-11-28"]);
+    expect(Object.keys(data.targets).sort()).toEqual([
+      "2026-11-21",
+      "2026-11-28",
+    ]);
+    expect(data.ages_text).toBe("0-18 mo.");
+    expect(data.ages).toMatchObject({ tags: ["Ages 0-3"], range: [0, 1] });
+    expect(data.cost).toMatchObject({ text: "$5", free: false });
+    // /api/events/known shows the stored facts, so the harvest can see a
+    // page that lacks them and hand them in again with new dates.
+    const [k] = await store.knownEvents(new Date("2026-11-19T20:00:00Z"));
+    expect(k.facts).toMatchObject({
+      venue: { name: "Downtown Bend Library", town: "Bend" },
+      ages_text: "0-18 mo.",
+      cost: { text: "$5", free: false },
+    });
+    // A hand-in replaces the page's facts: one without ages drops them
+    // (the harvest prompt hands them in again every time).
+    await store.upsertEvents([verdict("Baby Story Time", "2026-12-05")], {
+      network: true,
+    });
+    const [after] = await store.knownEvents(new Date("2026-11-19T20:00:00Z"));
+    expect(after.facts.ages_text).toBeUndefined();
+    expect(after.dates).toHaveLength(3);
+  });
+
+  describe("a re-hand keeps what it leaves out (events-ages review)", () => {
+    const pages = async () =>
+      (await q(
+        "select slug, kind, series_key, data from kid_events order by id",
+      )) as {
+        slug: string;
+        kind: string;
+        series_key: string;
+        data: Record<string, unknown> & { dates: { day: string }[] };
+      }[];
+
+    it("A: series_id and organizer survive a re-hand without them", async () => {
+      await store.upsertEvents(
+        [
+          verdict(
+            "Family Skate",
+            "2026-11-21",
+            {},
+            {
+              series_id: "bprd-family-skate",
+              organizer: { name: "Bend Park and Recreation", url: PAGE },
+            },
+          ),
+        ],
+        { network: true },
+      );
+      await store.upsertEvents(
+        [verdict("Family Skate", "2026-11-28", {}, { ages_text: "All ages" })],
+        { network: true },
+      );
+      const rows = await pages();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].data).toMatchObject({
+        series_id: "bprd-family-skate",
+        organizer: { name: "Bend Park and Recreation" },
+        ages_text: "All ages",
+      });
+      expect(rows[0].data.dates).toHaveLength(2);
+      const [k] = await store.knownEvents(new Date("2026-11-19T20:00:00Z"));
+      expect(k.facts).toMatchObject({
+        series_id: "bprd-family-skate",
+        organizer: { name: "Bend Park and Recreation" },
+        what: expect.any(String),
+      });
+    });
+
+    it("B: an annual page re-handed without annual stays one page", async () => {
+      await store.upsertEvents(
+        [verdict("Tree Lighting", "2026-12-05", {}, { annual: true })],
+        { network: true },
+      );
+      await store.upsertEvents(
+        [verdict("Tree Lighting", "2026-12-05", {}, { ages_text: "All ages" })],
+        { network: true },
+      );
+      const rows = await pages();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].kind).toBe("annual");
+      expect(rows[0].series_key).toMatch(/^annual:/);
+      expect(rows[0].data).toMatchObject({
+        annual: true,
+        ages_text: "All ages",
+      });
+    });
+
+    it("C: a one-off with two dates keeps both when one is re-handed", async () => {
+      const two = verdict(
+        "Santa Visit",
+        "2026-12-05",
+        {},
+        {
+          series: false,
+          dates: [
+            { day: "2026-12-05", start: "10:30" },
+            { day: "2026-12-06", start: "10:30" },
+          ],
+        },
+      );
+      await store.upsertEvents([two], { network: true });
+      await store.upsertEvents(
+        [
+          verdict(
+            "Santa Visit",
+            "2026-12-05",
+            {},
+            { series: false, ages_text: "All ages" },
+          ),
+        ],
+        { network: true },
+      );
+      const rows = await pages();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].kind).toBe("one_off");
+      expect(rows[0].data.dates.map((d) => d.day)).toEqual([
+        "2026-12-05",
+        "2026-12-06",
+      ]);
+    });
+
+    it("C2: re-handing a one-off's second date (or no series flag) makes no duplicate page", async () => {
+      const two = verdict(
+        "Santa Visit",
+        "2026-12-05",
+        {},
+        {
+          series: false,
+          dates: [
+            { day: "2026-12-05", start: "10:30" },
+            { day: "2026-12-06", start: "10:30" },
+          ],
+        },
+      );
+      await store.upsertEvents([two], { network: true });
+      await store.upsertEvents(
+        [verdict("Santa Visit", "2026-12-06", {}, { series: false })],
+        { network: true },
+      );
+      await store.upsertEvents([verdict("Santa Visit", "2026-12-06")], {
+        network: true,
+      });
+      const rows = await pages();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].series_key).toMatch(/^one:.*2026-12-05$/);
+      expect(rows[0].data.dates.map((d) => d.day)).toEqual([
+        "2026-12-05",
+        "2026-12-06",
+      ]);
+    });
+
+    it("keeps the venue pin; the url only for the same page's other occurrence", async () => {
+      await store.upsertEvents(
+        [
+          verdict(
+            "Lego Club",
+            "2026-11-21",
+            {},
+            {
+              venue: {
+                name: "Downtown Bend Library",
+                town: "Bend",
+                lat: 44.06,
+                lng: -121.31,
+              },
+            },
+          ),
+        ],
+        { network: true },
+      );
+      const again = verdict(
+        "Lego Club",
+        "2026-11-28",
+        {},
+        {
+          url: "https://www.deschuteslibrary.org/other",
+        },
+      );
+      await store.upsertEvents([again], { network: true });
+      let [row] = await pages();
+      // A new path on the same site is a new link: it's taken.
+      expect(row.data).toMatchObject({
+        url: "https://www.deschuteslibrary.org/other",
+        venue: { lat: 44.06, lng: -121.31 },
+      });
+      // Another occurrence of the same page (same path, another query) keeps
+      // the stored link.
+      await store.upsertEvents(
+        [
+          verdict(
+            "Lego Club",
+            "2026-12-05",
+            {},
+            { url: "https://www.deschuteslibrary.org/other?occurrence=42" },
+          ),
+        ],
+        { network: true },
+      );
+      [row] = await pages();
+      expect(row.data).toMatchObject({
+        url: "https://www.deschuteslibrary.org/other",
+      });
+    });
   });
 
   it("keeps two showtimes on one day as two dates", async () => {
@@ -159,6 +410,62 @@ describe.skipIf(!local)("kid_events, against Postgres", () => {
     expect((await q("select seen_streak from kid_events"))[0].seen_streak).toBe(
       0,
     );
+  });
+
+  it("a listing event: a wall or a gone listing is unknown, a dead organizer link a miss (events-coverage)", async () => {
+    const ISSUE = "https://bendfamilyloop.beehiiv.com/p/weekend-of-nov-20-22";
+    const ORG = "https://www.sunriversharc.com/events/holiday-swim";
+    const quote = "Saturday 11/21 Holiday Swim 10:30am";
+    const v = verdict(
+      "Holiday Swim",
+      "2026-11-21",
+      {},
+      {
+        url: ORG,
+        verified_via: "listing",
+        evidence: [{ url: ISSUE, quote }],
+      },
+    );
+    v.event!.targets = { "2026-11-21": { url: ISSUE, quote } };
+    await store.upsertEvents([v], { network: true });
+    const now = new Date("2026-11-10T12:00:00Z");
+    const seenUrls: string[][] = [];
+    const night =
+      (
+        org: { status: number; text?: string; blocked?: string },
+        listing: number,
+      ) =>
+      async (u: string, domains: readonly string[]) => {
+        seenUrls.push([...domains]);
+        return u === ORG
+          ? { finalUrl: u, text: "", ...org }
+          : {
+              status: listing,
+              finalUrl: u,
+              text: listing === 200 ? quote : "",
+            };
+      };
+    // The organizer's wall and a listing that's gone: unknown, for weeks.
+    const later = new Date("2026-11-19T12:00:00Z");
+    await store.recheckEvents(
+      later,
+      night({ status: 403, blocked: "a firewall" }, 404),
+    );
+    expect(
+      (await q("select confirm, misses from kid_events"))[0],
+    ).toMatchObject({ confirm: "ok", misses: 0 });
+    // The listing is fetched on the newsletter's host.
+    expect(seenUrls.some((d) => d.includes("bendfamilyloop.beehiiv.com"))).toBe(
+      true,
+    );
+    // The wall and the listing still there: seen.
+    await store.recheckEvents(now, night({ status: 403 }, 200));
+    expect(
+      (await q("select misses, seen_streak from kid_events"))[0],
+    ).toMatchObject({ misses: 0, seen_streak: 1 });
+    // A dead organizer link: a miss.
+    await store.recheckEvents(now, night({ status: 404 }, 200));
+    expect((await q("select misses from kid_events"))[0].misses).toBe(1);
   });
 
   it("stops starting checks when the time budget runs out (M8)", async () => {
@@ -271,6 +578,46 @@ describe.skipIf(!local)("kid_events, against Postgres", () => {
         7,
       ),
     ).toMatchObject({ ok: false });
+  });
+
+  it("a script's trim matches its plan and logs its reason (scripts/trim-event-dates.mts)", async () => {
+    const v = verdict("Family Story Time", "2026-11-21");
+    v.event!.dates = [
+      { day: "2026-11-30", start: "09:30" },
+      { day: "2026-11-30", start: "10:30" },
+      { day: "2026-12-01", start: "09:30" },
+    ];
+    await store.upsertEvents([v], { network: true });
+    const [{ id, data }] = await q("select id, data from kid_events");
+    const occ = ["2026-11-30-1030", "2026-12-01-0930"];
+    const plan = store.planTrim(data as StoredEvent, occ);
+    expect(plan.ok).toBe(true);
+    const r = await store.trimEventDates(
+      id as number,
+      occ,
+      null,
+      "Another program's line on the kids' programs list.",
+    );
+    expect(r).toMatchObject({ ok: true, removed: occ });
+    const [row] = await q("select data from kid_events");
+    expect(row.data).toEqual(plan.ok ? plan.next : null);
+    const [log] = await q(
+      "select action, by_explorer_id, detail from kid_event_edits",
+    );
+    expect(log).toMatchObject({
+      action: "trim",
+      by_explorer_id: null,
+      detail: {
+        occurrences: occ,
+        reason: "Another program's line on the kids' programs list.",
+      },
+    });
+    // The last date left is a remove, never a trim.
+    expect(
+      store.planTrim(row.data as StoredEvent, ["2026-11-30-0930"]),
+    ).toMatchObject({
+      ok: false,
+    });
   });
 
   it("splits other branches' dates onto their own page, then removes a wrong row", async () => {
@@ -420,16 +767,173 @@ describe.skipIf(!local)("kid_events, against Postgres", () => {
     await store.upsertEvents([verdict("Story Time", "2026-11-21")], {
       network: true,
     });
-    await q("update kid_events set last_seen_at = now() - interval '8 days'");
+    // A fixed clock: with the real one, the Nov 21 date has passed.
+    await q(
+      "update kid_events set last_seen_at = '2026-11-20T12:00:00Z'::timestamptz - interval '8 days'",
+    );
     const walled = async () => ({
       status: 403,
       finalUrl: PAGE,
       text: "",
       blocked: "a Cloudflare bot check",
     });
-    await store.recheckEvents(new Date(), walled);
+    await store.recheckEvents(new Date("2026-11-20T12:00:00Z"), walled);
     expect((await q("select confirm from kid_events"))[0].confirm).toBe(
       "unconfirmed",
     );
+  });
+
+  // --- The short line: PATCH /api/events/<slug>/short and adoption ---------
+
+  describe("the short line", () => {
+    const TOKEN = "test-ingest-token-0123456789abcdef";
+    const patch = async (
+      slug: string,
+      body: unknown,
+      token: string | null = TOKEN,
+    ) => {
+      process.env.NEWS_INGEST_TOKEN = TOKEN;
+      const { PATCH } = await import("@/app/api/events/[slug]/short/route");
+      return PATCH(
+        new Request(`http://x/api/events/${slug}/short`, {
+          method: "PATCH",
+          headers: {
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ slug }) },
+      );
+    };
+    const stored = async () =>
+      (await q("select slug, data from kid_events"))[0] as {
+        slug: string;
+        data: Record<string, unknown>;
+      };
+
+    it("needs the ingest token, checks the line, and changes only `short`", async () => {
+      await store.upsertEvents([verdict("Baby Songs", "2026-11-21")], {
+        network: true,
+      });
+      const before = await stored();
+      expect(
+        (await patch(before.slug, { short: "Songs for babies" }, null)).status,
+      ).toBe(401);
+      expect(
+        (
+          await patch(
+            before.slug,
+            { short: "Songs for babies" },
+            "wrong-token-0123456789abcdef",
+          )
+        ).status,
+      ).toBe(401);
+      expect((await patch(before.slug, { nope: 1 })).status).toBe(400);
+      expect(
+        (
+          await patch("no-such-event", {
+            short: "Songs for the littlest listeners",
+          })
+        ).status,
+      ).toBe(404);
+      const bad = await patch(before.slug, {
+        short: "Songs and a picture book for",
+      });
+      expect(bad.status).toBe(422);
+      expect(
+        ((await bad.json()) as { problems: string[] }).problems.join(" "),
+      ).toMatch(/mid-phrase/);
+      expect((await stored()).data.short).toBeUndefined();
+      const ok = await patch(before.slug, {
+        short: "Songs and a picture book for the littlest listeners",
+      });
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toMatchObject({
+        ok: true,
+        short: "Songs and a picture book for the littlest listeners",
+        previous: null,
+      });
+      const after = await stored();
+      expect(after.data.short).toBe(
+        "Songs and a picture book for the littlest listeners",
+      );
+      // Nothing else moved.
+      const { short: _s, ...rest } = after.data;
+      void _s;
+      expect(rest).toEqual(before.data);
+    });
+
+    it("a short set while a hand-in was being prepared survives the hand-in (the race)", async () => {
+      await store.upsertEvents([verdict("Baby Songs", "2026-11-21")], {
+        network: true,
+      });
+      // The harvest prepared its hand-in (no short) before the PATCH landed.
+      const rehand = verdict("Baby Songs", "2026-11-28");
+      const { slug } = await stored();
+      expect(
+        (
+          await store.setShort(
+            slug,
+            "Songs and a picture book for the littlest listeners",
+          )
+        ).ok,
+      ).toBe(true);
+      // upsertOne alone (no adoption step): the locked row's short is kept.
+      await store.upsertOne(rehand, { network: true });
+      expect((await stored()).data.short).toBe(
+        "Songs and a picture book for the littlest listeners",
+      );
+      // A hand-in with a new summary the short no longer fits: it goes.
+      await store.upsertOne(
+        verdict(
+          "Baby Songs",
+          "2026-12-05",
+          {},
+          {
+            what: "Bouncy rhymes and lap games for babies and their grown-ups.",
+          },
+        ),
+        { network: true },
+      );
+      expect((await stored()).data.short).toBeUndefined();
+    });
+
+    it("a re-hand without a short keeps the stored one while it's still grounded", async () => {
+      await store.upsertEvents(
+        [
+          verdict(
+            "Baby Songs",
+            "2026-11-21",
+            {},
+            {
+              short: "Songs and a picture book for the littlest listeners",
+            },
+          ),
+        ],
+        { network: true },
+      );
+      await store.upsertEvents([verdict("Baby Songs", "2026-11-28")], {
+        network: true,
+      });
+      expect((await stored()).data.short).toBe(
+        "Songs and a picture book for the littlest listeners",
+      );
+      // The summary changes: the old short no longer fits it, and goes.
+      await store.upsertEvents(
+        [
+          verdict(
+            "Baby Songs",
+            "2026-12-05",
+            {},
+            {
+              what: "Bouncy rhymes and lap games for babies and their grown-ups.",
+            },
+          ),
+        ],
+        { network: true },
+      );
+      expect((await stored()).data.short).toBeUndefined();
+    });
   });
 });

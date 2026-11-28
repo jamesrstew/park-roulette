@@ -4,6 +4,12 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { EventCard, EventChips } from "@/components/events/EventBits";
+import { slugsOf } from "@/components/events/ProgramBits";
+import {
+  HeartButton,
+  HiddenNote,
+  HideButton,
+} from "@/components/events/SaveHide";
 import { Icon } from "@/components/icons";
 import { CrayonLoading } from "@/components/Loading";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -13,11 +19,13 @@ import {
   domainOf,
   eventDescription,
   eventJsonLd,
+  eventLinkLabel,
   eventTitle,
   groupBounds,
   groupOf,
   longDate,
   monthDay,
+  occurrenceId,
   pacificToday,
   shortDate,
   upcomingDates,
@@ -29,7 +37,15 @@ import {
   nearbyPlaygrounds,
   playgroundOnSite,
 } from "@/lib/events/nearby";
-import { allEvents, eventBySlug, listed, nextStatus } from "@/lib/events/store";
+import {
+  allEvents,
+  eventBySlug,
+  listed,
+  listedInIssueOn,
+  nextStatus,
+} from "@/lib/events/store";
+import { buildPrograms, venueLine } from "@/lib/events/programs";
+import { keepTimes } from "@/lib/events/shortlist";
 import { featuredEvent } from "@/lib/news/data";
 import { directionsUrl } from "@/lib/geo";
 import { addDays, pacific } from "@/lib/news/time";
@@ -136,6 +152,14 @@ async function Event({ params }: Props) {
   const onSite = playgroundOnSite(e, parks);
   const near = nearbyPlaygrounds(e.point, parks, { n: 3, skip: onSite?.slug });
   const pattern = weeklyPattern(upcoming);
+  // Its program on the listing: a hide covers every page of it, and a
+  // regular's heart saves the program (its next date, always).
+  const program = buildPrograms(rows, now).find((p) =>
+    p.branches.some((b) => b.rows.some((r) => r.id === row.id)),
+  );
+  const pages = program ? slugsOf(program) : [row.slug];
+  const regular = program?.kind === "regular";
+  const where = venueLine(row);
   const seriesDates = upcoming
     .filter((d) => d.day <= addDays(today, 60))
     .slice(0, 8);
@@ -172,9 +196,16 @@ async function Event({ params }: Props) {
     .slice(0, 3);
   const bounds = groupBounds(today);
 
+  // A small organizer's Instagram, Facebook, booking or chamber page:
+  // never called official. An Instagram, Facebook or booking page stands
+  // on a newsletter issue: say when it was listed, never "seen".
+  const link = eventLinkLabel(e.url);
+  const official = link.noun === "official page";
+  const byIssue = link.byIssue;
+  const listedOn = byIssue ? await listedInIssueOn(e) : null;
   const signup =
     e.signup?.kind === "required"
-      ? "Required: sign up on the official page"
+      ? `Required: sign up on the ${link.noun}`
       : e.signup?.kind === "sellout"
         ? "Tickets sell out, so book ahead"
         : e.signup?.kind === "none"
@@ -183,9 +214,11 @@ async function Event({ params }: Props) {
 
   return (
     <>
+      <HiddenNote slugs={pages} title={e.title} />
       {row.status === "canceled" && !passed ? (
         <Note tone="yellow">
-          <b>Canceled</b>, says the official page
+          <b>Canceled</b>
+          {official ? ", says the official page" : ""}
           {row.stateChangedAt
             ? ` (${monthDay(pacific(row.stateChangedAt).date)})`
             : ""}
@@ -205,8 +238,9 @@ async function Event({ params }: Props) {
       ) : null}
       {unconfirmed && !passed ? (
         <Note>
-          We couldn&apos;t confirm this one on its official page anymore. Check
-          the source before you go.
+          We couldn&apos;t confirm this one
+          {official ? " on its official page" : ""} anymore. Check the source
+          before you go.
         </Note>
       ) : null}
       {passed && !series ? (
@@ -300,9 +334,13 @@ async function Event({ params }: Props) {
             <dd>{e.parking}</dd>
           </>
         ) : null}
-        {row.lastSeenAt ? (
+        {listedOn ? (
           <dd className="col-span-2 text-sm text-ink-soft">
-            Last seen on the official page{" "}
+            Listed in a local newsletter on {monthDay(listedOn)}.
+          </dd>
+        ) : !byIssue && row.lastSeenAt ? (
+          <dd className="col-span-2 text-sm text-ink-soft">
+            Last seen on the {link.noun}{" "}
             {monthDay(pacific(row.lastSeenAt).date)}.
           </dd>
         ) : null}
@@ -310,6 +348,35 @@ async function Event({ params }: Props) {
 
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
+          {regular ? (
+            <HeartButton
+              slug={row.slug}
+              occ=""
+              label={`${e.title} at ${e.venue.name}`}
+              title={e.title}
+              where={where}
+              from="page"
+              look="button"
+            />
+          ) : next ? (
+            <HeartButton
+              slug={row.slug}
+              occ={occurrenceId(next)}
+              label={`${e.title}, ${shortDate(next.day)}`}
+              title={e.title}
+              where={`${whenLine(next)} · ${where}`}
+              from="page"
+              look="button"
+              words={
+                series
+                  ? [
+                      `Save ${shortDate(next.day)}`,
+                      `Saved ${shortDate(next.day)}`,
+                    ]
+                  : undefined
+              }
+            />
+          ) : null}
           {e.point ? (
             <a
               href={directionsUrl({ ...e.point, name: e.venue.name })}
@@ -321,7 +388,10 @@ async function Event({ params }: Props) {
               Directions
             </a>
           ) : null}
-          {!series && next ? (
+          {!series &&
+          next &&
+          row.status !== "canceled" &&
+          row.status !== "postponed" ? (
             <a
               href={`/events/${row.slug}/calendar.ics?d=${next.day}${next.start ? `&t=${next.start}` : ""}`}
               className="crayon-btn wax flex min-h-12 items-center gap-2 bg-crayon-yellow px-4 text-xl"
@@ -334,12 +404,29 @@ async function Event({ params }: Props) {
           ) : null}
         </div>
         <a href={e.url} className="flex min-h-11 items-center underline">
-          Official page: {e.organizer?.name ?? e.venue.name} ↗
-          <span className="sr-only"> (opens the official site)</span>
+          {link.label}: {e.organizer?.name ?? e.venue.name} ↗
+          <span className="sr-only">
+            {" "}
+            (opens the{" "}
+            {link.noun === "official page" ? "official site" : link.noun})
+          </span>
         </a>
+        {regular ? (
+          <p className="text-sm text-ink-soft">
+            A saved regular always shows its next date on your list.
+          </p>
+        ) : null}
         <p className="text-sm text-ink-soft">
           Plans change. Check it before you go.
         </p>
+        {next && program ? (
+          <HideButton
+            slugs={pages}
+            title={program.title}
+            scope={program.kind === "regular" || series ? "series" : "event"}
+            from="page"
+          />
+        ) : null}
       </div>
 
       {series && seriesDates.length ? (
@@ -354,15 +441,27 @@ async function Event({ params }: Props) {
                 className="flex min-h-12 items-center justify-between gap-3 py-1"
               >
                 <time dateTime={d.start ? `${d.day}T${d.start}` : d.day}>
-                  {whenLine(d)}
+                  {keepTimes(whenLine(d))}
                 </time>
-                <a
-                  href={`/events/${row.slug}/calendar.ics?d=${d.day}${d.start ? `&t=${d.start}` : ""}`}
-                  className="chip min-h-11 shrink-0"
-                  aria-label={`Add ${shortDate(d.day)} to calendar`}
-                >
-                  Add to calendar
-                </a>
+                <span className="flex shrink-0 items-center gap-1">
+                  {regular || seriesDates.length < 2 ? null : (
+                    <HeartButton
+                      slug={row.slug}
+                      occ={occurrenceId(d)}
+                      label={`${e.title}, ${whenLine(d)}`}
+                      title={e.title}
+                      where={`${whenLine(d)} · ${where}`}
+                      from="date"
+                    />
+                  )}
+                  <a
+                    href={`/events/${row.slug}/calendar.ics?d=${d.day}${d.start ? `&t=${d.start}` : ""}`}
+                    className="chip min-h-11 shrink-0"
+                    aria-label={`Add ${shortDate(d.day)} to calendar`}
+                  >
+                    Add to calendar
+                  </a>
+                </span>
               </li>
             ))}
           </ul>

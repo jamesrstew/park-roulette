@@ -49,6 +49,36 @@ export const EVENTS = {
    * code, once a day: {state: rather | too} (kept out of Ask shown).
    */
   footerTextShown: "Footer text shown",
+  /**
+   * A tap on The scoop (/news): {to: event | all_events | review | pick |
+   * issue | indoor}. Labels only, never which park or event.
+   */
+  scoopTap: "Scoop tap",
+  /**
+   * A tap on the link-in-bio grid or a post page (/social): {source:
+   * social_grid | social_post, to: park | issue | events | post | event |
+   * venue | newsletter | press}. Where it leads by type only, never which post.
+   */
+  socialTap: "Social tap",
+  /**
+   * Saved and hidden kid events (/events). Labels only, never which event.
+   * Saved: {from: card | row | page | date | again, kind: date | program}.
+   * Unsaved: {from: card | row | page | date | shortlist}.
+   * Hidden: {scope: event | series, from: card | row | page}.
+   * Unhidden: {from: undo | list | page}.
+   * Shortlist viewed: {n: 0 | 1-3 | 4+, signed: in | out}, once per visit.
+   */
+  eventSaved: "Event saved",
+  eventUnsaved: "Event unsaved",
+  eventHidden: "Event hidden",
+  eventUnhidden: "Event unhidden",
+  shortlistViewed: "Shortlist viewed",
+  /**
+   * A landing from one of our own links, once per browser session, so the
+   * Monday growth digest can count arrivals by source (query strings never
+   * reach Vercel). {from: ig | ig_dm | fb | email | text}. Labels only.
+   */
+  arrived: "Arrived",
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];

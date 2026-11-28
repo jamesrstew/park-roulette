@@ -80,6 +80,8 @@ const Venue = z.object({
   url: Url,
   source: Url.nullable().default(null),
   verified: z.boolean(),
+  /** When we last checked it against its own site. */
+  verified_on: Day.optional(),
 });
 
 const Series = z.object({
@@ -155,6 +157,36 @@ const SeasonalDefault = z.object({
   months: z.array(Month),
 });
 
+/** One "at home" theme (the Saturday Instagram post): id, label, a hint for the writer. */
+const Theme = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  label: z.string(),
+  hint: z.string(),
+});
+
+/**
+ * A holiday the "at home" post may theme to, for `before` days ahead of it
+ * and `after` days after. `on` is "MM-DD" or "holiday:<a holidays() name>";
+ * `dates` lists the years of a moving one (Lunar New Year).
+ */
+const ThemeHoliday = Theme.extend({
+  on: z
+    .string()
+    .regex(/^(\d{2}-\d{2}|holiday:.+)$/)
+    .optional(),
+  dates: z.array(Day).default([]),
+  before: z.number().int().min(0).max(21),
+  after: z.number().int().min(0).max(7),
+}).refine((h) => h.on || h.dates.length, "A holiday needs on or dates.");
+
+/** The season calendar for the "at home" post: month to themes, plus holidays. */
+const SeasonThemes = z.object({
+  months: z
+    .array(z.object({ month: Month, themes: z.array(Theme).min(1) }))
+    .length(12),
+  holidays: z.array(ThemeHoliday),
+});
+
 const Break = z.object({
   id: z.string(),
   label: z.string(),
@@ -171,6 +203,11 @@ const ParkHint = z.object({
   snow_ok: z.boolean().default(false),
   /** Never the Wheel Pick (say, a park that's mostly a ball field). */
   no_pick: z.boolean().default(false),
+  /**
+   * Closed for now (construction, a renovation): never a post or a pick,
+   * and the park page shows the note.
+   */
+  closed: z.boolean().default(false),
   note: z.string().optional(),
   /**
    * A photo the plan can offer for this park (bendparksandrec.org's own
@@ -193,6 +230,54 @@ export const CatalogSchema = z.object({
     .array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/))
     .default([]),
   /**
+   * Data hosts that are evidence only (never a link): an organizer's page
+   * loads its facts from them (Sunriver Resort's experience catalog). Each
+   * is a site_aliases entry, and usually an alias_paths one.
+   */
+  evidence_domains: z
+    .array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/))
+    .default([]),
+  /**
+   * Calendar pages that link many programs (the library's): two events
+   * sharing one of these as their link are not the same page.
+   */
+  shared_calendar_pages: z.array(z.string().url()).default([]),
+  /**
+   * The two local family newsletters' own pages (issues and web calendar):
+   * a discovery source, and, for an event whose organizer's site keeps the
+   * checker out, its evidence (verified_via "listing"). Never an event's
+   * link, never shown, never named.
+   */
+  listing_domains: z
+    .array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/))
+    .default([]),
+  /**
+   * Never an event's link, even when a newsletter links one: link
+   * shorteners and click trackers (resolve them first), aggregators and
+   * news sites, Google Docs and Forms, and ticket sellers not on
+   * event_page_domains. Use the organizer's own page.
+   */
+  not_organizer_domains: z
+    .array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/))
+    .default([]),
+  /**
+   * For a small organizer, its page here is its official page: an
+   * Instagram or Facebook page or post ("social"), a booking or ticket
+   * platform ("tickets"), a chamber of commerce's event listing
+   * ("chamber"). Social and ticket pages are an event's link only when
+   * the event stands on an issue in our inbox that links it for the
+   * event (lib/events/validate.ts); social pages are never fetched, and
+   * a ticket page that won't show the event leaves the issue carrying
+   * it. A chamber's listing is checked like any organizer's page. Shown
+   * as "Event page", or "Tickets", never "Official page".
+   */
+  event_page_domains: z
+    .record(
+      z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/),
+      z.enum(["social", "tickets", "chamber"]),
+    )
+    .default({}),
+  /**
    * A host that is the same organization as an allowlisted site (the
    * library's calendar on dpl.libnet.info is deschuteslibrary.org): a link
    * and its evidence on either count as one site.
@@ -209,6 +294,15 @@ export const CatalogSchema = z.object({
    */
   alias_pins: z
     .record(z.string(), z.record(z.string(), z.string()))
+    .default({}),
+  /**
+   * The organizer's own paths on an alias host that serves many
+   * organizations by path (Sunriver Resort's experience catalogs on
+   * api.live.onaws.letsway.com: /v1/catalogs/<one of the resort's ids>/).
+   * Evidence must be exactly <prefix>items (aliasPathProblem).
+   */
+  alias_paths: z
+    .record(z.string(), z.array(z.string().regex(/^\//)).min(1))
     .default({}),
   /**
    * Other names for one venue (a library branch printed three ways), so a
@@ -242,6 +336,7 @@ export const CatalogSchema = z.object({
   seasonal_defaults: z.array(SeasonalDefault),
   dress_tips: z.array(DressTip),
   season_calendar: z.array(SeasonMonth).length(12),
+  season_themes: SeasonThemes,
 });
 
 export type Catalog = z.infer<typeof CatalogSchema>;
@@ -252,8 +347,13 @@ export type Series = z.infer<typeof Series>;
 export type SeasonalDefault = z.infer<typeof SeasonalDefault>;
 export type DressTip = z.infer<typeof DressTip>;
 export type SeasonMonth = z.infer<typeof SeasonMonth>;
+export type SeasonThemes = z.infer<typeof SeasonThemes>;
 
 export const CATALOG: Catalog = CatalogSchema.parse(raw);
+
+/** Parks closed for now (construction, a renovation): never in a post or a pick. */
+export const isClosedPark = (slug: string, catalog: Catalog = CATALOG) =>
+  catalog.parks.some((p) => p.slug === slug && p.closed);
 
 /** Is this https link on a domain we allow (the domain or a subdomain)? */
 export function allowedLink(url: string, domains: readonly string[]): boolean {
@@ -308,4 +408,28 @@ export function seasonalDefault(
           d.with.some((w) => t.includes(w.toLowerCase()))),
     ) ?? null
   );
+}
+
+/**
+ * Evidence on an alias host that serves many organizations by path: only
+ * exactly <allowed prefix>items (a query is fine), and never an encoded
+ * slash, backslash or dot, or "..", in the raw URL. Null when fine, or
+ * when the host has no path rule. Returns the allowed catalog id too.
+ */
+export function aliasPathProblem(
+  url: string,
+  aliasPaths: Readonly<Record<string, readonly string[]>> = {},
+): { problem: string | null; prefix?: string } {
+  const a = onList(url, Object.keys(aliasPaths));
+  if (!a) return { problem: null };
+  const fail = {
+    problem: `Evidence on ${a} must be the organizer's own data: ${aliasPaths[a].map((x) => `${x}items`).join(" or ")}.`,
+  };
+  const raw = url.split(/[?#]/)[0];
+  if (/%2f|%5c|%2e|\.\.|\\/i.test(raw)) return fail;
+  const path = new URL(url).pathname;
+  const prefix = aliasPaths[a].find(
+    (x) => path === `${x}items` || path === `${x}items/`,
+  );
+  return prefix ? { problem: null, prefix } : fail;
 }
