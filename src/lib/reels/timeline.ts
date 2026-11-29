@@ -60,7 +60,9 @@ export type FrameState =
     }
   | { screen: "card"; n: number; t: number }
   /** Weekend's hook and end cards: t seconds into the beat. */
-  | { screen: "hook" | "end"; t: number };
+  | { screen: "hook" | "end"; t: number }
+  /** The weekend cover: its own design for the profile grid. */
+  | { screen: "cover" };
 
 export type Frame = FrameState & { seed: number };
 
@@ -115,10 +117,13 @@ function state(
   };
 }
 
-/** The cover: the hook, settled, with the ranking hidden. */
+/**
+ * The cover: the countdown's hook, settled, with the ranking hidden; the
+ * weekend's own grid-sized design (two giant words, the dates, a doodle).
+ */
 export function cover(spec: Pick<ReelSpec, "kind">): Frame {
   return spec.kind === "weekend"
-    ? { screen: "hook", t: 2, seed: 1 }
+    ? { screen: "cover", seed: 1 }
     : { screen: "list", rows: {}, call: "hook", callTop: 1120, seed: 1 };
 }
 

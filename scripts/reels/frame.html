@@ -287,38 +287,143 @@
       .wk .pname {
         font-size: 120px;
       }
-      /* weekend: the hook card's doodles, the end card's list */
-      .doodles {
-        position: absolute;
-        top: 380px;
-        left: 0;
-        right: 0;
-        display: flex;
-        gap: 40px;
-        align-items: center;
+      /* ---- the weekend reel (docs/reels.md, "The weekend reel") ---- */
+      .wkicker {
+        font-family: Gochi;
+        font-size: 74px;
+        line-height: 1;
+        white-space: nowrap;
+        transform: rotate(-1.5deg);
       }
-      .doodles svg {
-        width: 190px;
-        height: 190px;
+      .wkicker.small {
+        font-size: 58px;
+      }
+      .wsub {
+        margin: 16px 0 0 4px;
+        font-size: 44px;
+        font-weight: 800;
+        color: var(--ink);
+      }
+      .whook {
+        margin-top: 60px;
+        font-weight: 800;
+        font-size: 104px;
+        line-height: 1.06;
+        color: #e5432f;
+        white-space: nowrap;
+        transform: rotate(-2deg);
+      }
+      /* right: 80px keeps the strip clear of Instagram's buttons */
+      .wstrip {
+        position: absolute;
+        left: 0;
+        right: 80px;
+        top: 800px;
+        display: flex;
+        gap: 22px;
+      }
+      .wday {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        border-top: 7px solid #2b2a3340;
+        border-radius: 4px;
+        padding-top: 16px;
+      }
+      .wdayname {
+        font-weight: 800;
+        font-size: 58px;
+        line-height: 1;
+      }
+      .wdaydoodles {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px;
+      }
+      .wdaydoodles svg {
+        width: 140px;
+        height: 140px;
+      }
+      .wk .say {
+        font-size: 66px;
       }
       .wrows {
         position: absolute;
-        top: 340px;
+        top: 170px;
         left: 0;
         right: 0;
       }
       .wrow {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        height: 150px;
+        display: grid;
+        grid-template-columns: 360px 566px;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 46px;
       }
       .wrow .name {
-        font-size: 84px;
+        font-size: 82px;
       }
-      .wrow .chip {
-        font-size: 38px;
-        padding: 4px 24px 8px;
+      .wrow .wwhen {
+        justify-self: start;
+        font-size: 40px;
+        padding: 4px 22px 8px;
+      }
+      .wsend {
+        position: absolute;
+        top: 780px;
+        left: 0;
+        font-weight: 800;
+        font-size: 78px;
+        line-height: 1.1;
+        color: #2f78d4;
+        white-space: nowrap;
+        transform: rotate(-2deg);
+        transform-origin: left top;
+      }
+      .wtail {
+        position: absolute;
+        top: 1010px;
+        left: 6px;
+        font-weight: 700;
+        font-size: 46px;
+        line-height: 1.2;
+        color: var(--ink);
+      }
+      .wcover {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 36px;
+        padding-right: 40px;
+      }
+      .wcwords {
+        font-family: Gochi;
+        font-size: 230px;
+        line-height: 0.9;
+        transform: rotate(-3deg);
+      }
+      .wcdate {
+        font-weight: 800;
+        font-size: 116px;
+        line-height: 1.1;
+        color: var(--wc);
+        background: #fff;
+        border: 10px solid var(--wc);
+        border-radius: 999px 60px 999px 80px;
+        padding: 4px 56px 16px;
+        transform: rotate(-3deg);
+        white-space: nowrap;
+      }
+      .wcdoodle svg {
+        width: 340px;
+        height: 340px;
       }
     </style>
   </head>
@@ -454,37 +559,87 @@
           k.sayKid !== undefined
             ? sayBox(k, k.sayKid, "Kid", pop(at(0.7), 20), true) +
               sayBox(k, k.say, "Me", pop(at(1.6), 20), false)
-            : sayBox(k, k.say, "", pop(at(0.7), 20), true);
+            : sayBox(k, k.say, "", pop(at(weekend ? 0.6 : 0.7), 20), true);
         return `<div class="cardcol${weekend ? " wk" : ""}" style="--c:${C[k.n]}">
     <div class="big">${rank}${crown}${doodle2}<div class="doodle" style="${pop(at(0.3))}">${icon(k.icon)}</div></div>
     <div class="pname" data-fit="0.7" data-w="936">${named(k.name)}</div>${chip}
     ${says}</div>`;
       }
 
-      // Weekend: the hook card (title, the doodles stamped on, the hook).
+      // Weekend: which of FRI, SAT, SUN an event's time chip covers.
+      const DAYS = ["FRI", "SAT", "SUN"];
+      const daysOf = (when) => {
+        const w = String(when || "");
+        const m = /^(FRI|SAT|SUN) to (FRI|SAT|SUN)/.exec(w);
+        if (m) return DAYS.slice(DAYS.indexOf(m[1]), DAYS.indexOf(m[2]) + 1);
+        return DAYS.filter((d) => new RegExp(`\\b${d}\\b`).test(w));
+      };
+      // A crayon per week, so the grid of covers has a rhythm.
+      const WEEK_COLORS = [
+        "#e5432f",
+        "#2f78d4",
+        "#3aa35b",
+        "#8a5cc6",
+        "#f58a2c",
+        "#e0559b",
+      ];
+      const weekColor = () => {
+        const t = Date.parse(`${S.week || "2026-01-05"}T12:00:00Z`);
+        return WEEK_COLORS[Math.floor(t / 604800000) % WEEK_COLORS.length];
+      };
+
+      // Weekend: the hook card. The hook is big from the first frame (it
+      // has to stop the scroll); our title is the kicker above it; the
+      // weekend's days run along the bottom with each event's doodle,
+      // stamped on by 0.4 s.
       function whook(P) {
-        const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
         const order = Object.values(ITEMS).sort((a, b) => a.n - b.n);
-        const doodles = order
-          .map(
-            (k, i) =>
-              `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 16).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.2 + i * 0.25), 20)}">${icon(k.icon)}</span></span>`,
-          )
-          .join("");
-        return `${head()}<div class="doodles">${doodles}</div>${callEl(S.hook, 760, at(0.2 + order.length * 0.25))}`;
+        const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.1));
+        let i = 0;
+        const strip = DAYS.map((d) => {
+          const here = order.filter((k) => daysOf(k.when).includes(d));
+          const doodles = here
+            .map(
+              (k) =>
+                `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 16).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.05 + 0.05 * i++), 20)}">${icon(k.icon)}</span></span>`,
+            )
+            .join("");
+          return `<div class="wday"><div class="wdayname">${d}</div><div class="wdaydoodles">${doodles}</div></div>`;
+        }).join("");
+        return `<div class="wkicker" data-fit="0.8" data-w="936">${titled(S.title)}</div>
+          <div class="wsub">${br(S.sub)}</div>
+          <div class="whook" data-fit="0.8" data-w="936">${br(S.hook)}</div>
+          <div class="wstrip">${strip}</div>`;
       }
 
-      // Weekend: the end card (what's on, when, and the call).
+      // Weekend: the end card. Each event with its time in front, then the
+      // send (its own crayon), then the small "More every Thursday".
       function wend(P) {
         const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
         const rows = Object.values(ITEMS)
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.4).toFixed(2)}deg)"><div class="name" data-fit="0.75" data-w="936">${named(k.name)}</div><div class="chip" data-fit="0.8" data-w="930">${esc(k.when)}</div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="chip wwhen" data-fit="0.8" data-w="356">${esc(k.when)}</div><div class="name" data-fit="0.6" data-w="566">${named(k.name)}</div></div>`,
           )
           .join("");
-        return `${head()}<div class="wrows">${rows}</div>${callEl(S.end, 1000, at(0))}`;
+        return `<div class="wkicker small">${titled(S.title)}</div>
+          <div class="wrows">${rows}</div>
+          <div class="wsend" data-fit="0.8" data-w="900" style="${pop(at(0))}">${br(S.end)}</div>
+          <div class="wtail">More every Thursday.<br/>Link in bio.</div>`;
+      }
+
+      // Weekend: the cover. On the grid it's a 3:4 crop about 125 px wide,
+      // so two giant words, the weekend's dates in a big chip and one
+      // oversized doodle, all near the middle, in this week's crayon.
+      function wcover() {
+        const c = weekColor();
+        const first = Object.values(ITEMS).sort((a, b) => a.n - b.n)[0];
+        return `<div class="wcover" style="--wc:${c}">
+          <div class="wcwords">Our<br/><span class="hl" style="--hl:${c}55">weekend</span></div>
+          <div class="wcdate">${esc(S.sub)}</div>
+          <div class="wcdoodle">${icon(first.icon)}</div>
+        </div>`;
       }
 
       /**
@@ -550,7 +705,9 @@
               ? whook(P)
               : P.screen === "end"
                 ? wend(P)
-                : list(P);
+                : P.screen === "cover"
+                  ? wcover(P)
+                  : list(P);
         document.getElementById("page").innerHTML =
           `<div class="band">${html}</div>`;
         const problems = fit();

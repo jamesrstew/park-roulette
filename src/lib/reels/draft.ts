@@ -6,7 +6,7 @@ import {
 } from "@/lib/park-profiles";
 import type { Tier } from "@/lib/familiarity";
 import type { WeekendEvent } from "./events";
-import type { ReelItem, ReelSpecInput } from "./spec";
+import { captionLine, type ReelItem, type ReelSpecInput } from "./spec";
 
 export type { WeekendEvent };
 
@@ -235,9 +235,6 @@ export function rank(
   return [...fav, ...rest].slice(0, o.count);
 }
 
-/** The weekend reel's end card, always (.claude/commands/reel-week.md). */
-export const WEEKEND_END = "Full list in\nThursday's email.\nLink in bio.";
-
 /**
  * A draft spec: the picks and their facts, every line left to the writer.
  * No familiarity tier goes in it (it comes from Google's review counts,
@@ -283,10 +280,11 @@ export function draftSpec(o: {
     sub: o.sub ?? "",
     hook: "",
     ...(o.kind === "countdown" ? { drum: "And #1 is..." } : {}),
-    // The weekend reel always ends on the email (docs/reels.md).
-    end: o.kind === "weekend" ? WEEKEND_END : "",
+    // A weekend caption starts as its event list, made from the chips: the
+    // writer adds the hook above and the question and hashtags below.
+    end: "",
     items,
-    caption: "",
+    caption: o.kind === "weekend" ? items.map(captionLine).join("\n") : "",
     songMood: "",
     songIdeas: [],
   };

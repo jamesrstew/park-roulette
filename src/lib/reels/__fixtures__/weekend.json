@@ -8,14 +8,32 @@
   "title": "Our *weekend*\nin Bend",
   "sub": "Dec 4 to 6",
   "hook": "4 things we'd\ndo with the kids\nthis weekend.",
-  "end": "Full list in\nThursday's email.\nLink in bio.",
+  "end": "Send this to your\nSaturday crew.",
   "items": [
     {
       "n": 1,
+      "slug": "letters-to-santa-old-mill-district",
+      "name": "Letters to Santa",
+      "icon": "teddy",
+      "say": "Our kids would\nwrite Santa a\nnovel. And wait\nfor the reply.",
+      "facts": [
+        "Kids write out their holiday wish lists and drop them in one of three special mailboxes around the district so Santa can mail back a reply.",
+        "Kids: Kids drop their wish lists in special mailboxes for Santa",
+        "When: Nov 27 to Dec 13",
+        "Where: Old Mill District, Bend",
+        "Setting: outdoor"
+      ],
+      "kind": "event",
+      "when": "FRI to SUN",
+      "where": "Old Mill District",
+      "asListed": "Letters to Santa"
+    },
+    {
+      "n": 2,
       "slug": "sticker-creation-101-central-library-2026",
       "name": "Sticker Creation 101",
       "icon": "crayon",
-      "say": "Their own drawings,\nturned into\nstickers. Yes,\nplease.",
+      "say": "Our kids would\nsticker the\nwhole house.",
       "facts": [
         "Kids turn their own drawings or paper scraps into winter stickers with help and supplies from the library.",
         "Kids: Kids turn their own drawings into winter stickers",
@@ -30,11 +48,11 @@
       "asListed": "Sticker Creation 101"
     },
     {
-      "n": 2,
+      "n": 3,
       "slug": "celebrate-walt-disney-teal-tea-art-lounge-2026",
       "name": "Celebrate Walt Disney",
       "icon": "party",
-      "say": "Cartoon drawing\nfor the big kids.\nOurs would\nnever leave.",
+      "say": "Our big kid\nwould draw\ncartoons all day.",
       "facts": [
         "Kids learn to draw cartoon characters in a classic animation style during a birthday-themed art class.",
         "Kids: Kids learn to draw cartoon characters in a classic animation style",
@@ -50,11 +68,11 @@
       "asListed": "Celebrate Walt Disney"
     },
     {
-      "n": 3,
+      "n": 4,
       "slug": "community-christmas-tree-lighting-brandis-square",
       "name": "Tree Lighting",
       "icon": "tree",
-      "say": "Watching the big\ntree light up.\nBring mittens.",
+      "say": "We'd watch the\nbig tree light up.\nBring mittens.",
       "facts": [
         "Families gather downtown to watch the big tree light up, snap their own photos with Santa and listen to choirs sing.",
         "Kids: Families watch the big tree light up and listen to choirs sing",
@@ -66,27 +84,9 @@
       "when": "SAT 5 PM",
       "where": "Brandis Square",
       "asListed": "Community Christmas Tree Lighting"
-    },
-    {
-      "n": 4,
-      "slug": "menorah-lighting-old-mill-district-center-plaza",
-      "name": "Menorah Lighting",
-      "icon": "sparkles",
-      "say": "A giant menorah,\nlive music\nand snacks.",
-      "facts": [
-        "Families gather on the plaza to watch a giant menorah lit for Chanukah, with live music, snacks and a chance to learn about the Festival of Lights.",
-        "Kids: Families watch a giant menorah lit for Chanukah, with live music",
-        "When: Sun, Dec 6 · 4 pm to 6 pm",
-        "Where: Old Mill District Center Plaza, Bend",
-        "Setting: outdoor"
-      ],
-      "kind": "event",
-      "when": "SUN 4 PM",
-      "where": "Bend",
-      "asListed": "Menorah Lighting"
     }
   ],
-  "caption": "4 things we'd do with the kids in Bend this weekend.\n\nSticker Creation 101: Fri, Dec 4 · 3 pm to 4:30 pm, Central Library\nCelebrate Walt Disney: Sat, Dec 5 · 10 am to 11 am, TEAL Tea + Art Lounge\nTree Lighting: Sat, Dec 5 · 5 pm to 7:30 pm, Brandis Square\nMenorah Lighting: Sun, Dec 6 · 4 pm to 6 pm, Bend\n\nWhat's your family doing this weekend? Tell us and we'll add it to the list.\n\n#bendoregon #bendparents #centraloregon #bendkids #thingstodoinbend",
+  "caption": "4 things we'd do with the kids in Bend this weekend.\n\nLetters to Santa: Fri to Sun, Old Mill District\nSticker Creation 101: Fri 3 pm, Central Library\nCelebrate Walt Disney: Sat 10 am, TEAL Tea + Art Lounge\nTree Lighting: Sat 5 pm, Brandis Square\n\nWhat's your family doing this weekend? Tell us and we'll add it to the list.\n\n#bendoregon #bendparents #centraloregon #bendkids #thingstodoinbend",
   "songMood": "Cozy and bouncy, like a Friday afternoon with cocoa.",
   "songIdeas": [
     "cozy winter acoustic",

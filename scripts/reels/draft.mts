@@ -199,21 +199,8 @@ async function draftWeekend(source: Source) {
         (p.name !== p.asListed ? `\n   listed as: ${p.asListed}` : "") +
         `\n   - ${p.facts.join("\n   - ")}`,
     );
-  // The caption's list, from data: the writer copies it, never retypes it.
   console.log(
-    `\nThe caption's list (copy it as is; cut a name the same way as its card):\n` +
-      picks
-        .map(
-          (p) =>
-            `${p.name}: ${p.facts
-              .filter((f) => f.startsWith("When: "))
-              .map((f) => f.slice(6))
-              .join("; ")}, ${p.where}`,
-        )
-        .join("\n"),
-  );
-  console.log(
-    `\nNext: write title, hook, caption, songMood, songIdeas and every "say" (when, where, the sub and the end come from data: leave them). ` +
+    `\nNext: write title, hook, end (a send), songMood, songIdeas and every "say"; add the hook above the caption's event list and the question and hashtags below it (when, where, the sub and the caption's list lines come from data: leave them). ` +
       `A name over ${LIMITS.nameChars} characters must be cut, keeping only its listed words. Then pnpm reel:render ${out}`,
   );
   process.exit(0);

@@ -145,6 +145,58 @@ export function nameFromTitle(name: string, asListed: string): boolean {
   return nameWords(name).every((w) => have.has(w));
 }
 
+const MONTHS3 = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const md = (day: string) => {
+  const [, m, d] = day.split("-").map(Number);
+  return `${MONTHS3[m - 1]} ${d}`;
+};
+
+/** The weekend's dates for the hook card's sub: "Dec 4 to 6", "Jan 30 to Feb 1". */
+export function weekendLabel(w: { from: string; to: string }): string {
+  const [a, b] = [md(w.from), md(w.to)];
+  return a.slice(0, 3) === b.slice(0, 3)
+    ? `${a} to ${b.slice(4)}`
+    : `${a} to ${b}`;
+}
+
+/** A when chip in caption case: "SAT 10 AM" is "Sat 10 am". */
+export function softWhen(when: string): string {
+  return when
+    .split(" ")
+    .map((t) =>
+      /^(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(t)
+        ? t[0] + t.slice(1).toLowerCase()
+        : t.toLowerCase(),
+    )
+    .join(" ");
+}
+
+/**
+ * One event's line in a weekend reel's caption, made from its chips
+ * ("Tree Lighting: Sat 5 pm, Brandis Square"). The caption must carry
+ * each one exactly, so a time or place is never retyped there either.
+ */
+export const captionLine = (i: Pick<ReelItem, "name" | "when" | "where">) =>
+  `${i.name}: ${softWhen(i.when ?? "")}${i.where ? `, ${i.where}` : ""}`;
+
+/** A time, a price or "free": data that never goes in a weekend line. */
+export const EVENT_DATA_WORDS =
+  /\b\d{1,2}(:\d{2})?\s?(am|pm|a\.m\.|p\.m\.)(?![a-z])|\bnoon\b|\$\s?\d|\bfree\b|\bdollars?\b/i;
+
+/** Our family in a line: "we", "our kids"... */
+const FAMILY_WORDS = /\b(we|we're|we'd|we'll|us|our|ours|kids?|kiddos?)\b/i;
+
+/** "Lights, music, snacks": a list of things, not something we'd say. */
+export function isNounList(s: string): boolean {
+  const parts = s
+    .replace(/\n/g, " ")
+    .replace(/\band\b/gi, ",")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length >= 3 && parts.every((p) => p.split(/\s+/).length <= 3);
+}
+
 export const linesOf = (s: string) => s.split("\n");
 
 /** The title without its *highlight* marks. */
@@ -220,6 +272,24 @@ export function renderProblems(
     );
   if (!spec.songMood.trim()) out.push("songMood is empty");
 
+  if (spec.kind === "weekend") {
+    if (!spec.week) out.push("a weekend reel needs its week");
+    else {
+      const day = (n: number) =>
+        new Date(Date.parse(`${spec.week}T12:00:00Z`) + n * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+      const want = weekendLabel({ from: day(4), to: day(6) });
+      if (spec.sub !== want)
+        out.push(`sub must be "${want}" (the weekend's dates, from data)`);
+    }
+    for (const k of ["title", "hook", "end"] as const)
+      if (EVENT_DATA_WORDS.test(spec[k]))
+        out.push(
+          `${k} has a time, a price or "free": those come from data, on the cards`,
+        );
+  }
+
   const ns = spec.items.map((i) => i.n).sort((a, b) => a - b);
   const want = spec.kind === "countdown" ? 5 : null;
   if (want && spec.items.length !== want)
@@ -269,6 +339,27 @@ export function renderProblems(
       else if (it.name.trim() && !nameFromTitle(it.name, it.asListed))
         out.push(
           `${at}: name "${it.name}" uses words that aren't in its title ("${it.asListed}"). Cut the title; never retitle an event`,
+        );
+      for (const [k, v] of [
+        ["say", it.say],
+        ["sayKid", it.sayKid ?? ""],
+      ] as const) {
+        if (EVENT_DATA_WORDS.test(v))
+          out.push(
+            `${at}: ${k} has a time, a price or "free": the chips carry the time, and a price never goes on screen`,
+          );
+      }
+      if (it.say.trim() && !FAMILY_WORDS.test(it.say))
+        out.push(
+          `${at}: say is our family talking: say "we", "our kids" or "us"`,
+        );
+      if (isNounList(it.say))
+        out.push(
+          `${at}: say reads as a list of things; say the one thing our family would go for`,
+        );
+      if (!spec.caption.split("\n").includes(captionLine(it)))
+        out.push(
+          `${at}: the caption needs its line exactly as drafted: "${captionLine(it)}"`,
         );
     }
     for (const k of ["when", "where"] as const) {

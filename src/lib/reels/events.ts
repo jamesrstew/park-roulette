@@ -1,7 +1,7 @@
 import {
   clock,
   costChip,
-  monthDay,
+  statusOn,
   type EventDate,
   type EventRow,
   titleStem,
@@ -10,9 +10,9 @@ import {
 } from "@/lib/events/model";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
-import { LIMITS } from "./spec";
+import { LIMITS, type ReelSpec, weekendLabel } from "./spec";
 
-export { nameFromTitle } from "./spec";
+export { nameFromTitle, weekendLabel } from "./spec";
 
 /**
  * The weekend reel's picks (pnpm reel:draft --source events): 3 or 4 of
@@ -60,14 +60,6 @@ export function comingWeekend(now: Date): { from: string; to: string } {
 
 /** The Monday of a weekend's week (the spec's week). */
 export const weekOfWeekend = (fri: string) => addDays(fri, -4);
-
-/** The weekend's dates for the hook card's sub: "Dec 4 to 6", "Jan 30 to Feb 1". */
-export function weekendLabel(w: { from: string; to: string }): string {
-  const [a, b] = [monthDay(w.from), monthDay(w.to)];
-  return a.slice(0, 3) === b.slice(0, 3)
-    ? `${a} to ${b.slice(4)}`
-    : `${a} to ${b}`;
-}
 
 const DAY3 = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -207,7 +199,8 @@ const isBend = (town: string) => town.trim().toLowerCase() === "bend";
  * This weekend's picks, in the order they happen (Friday first). The
  * pool is the newsletter's (planEvents, from today), with a date this
  * weekend. Bend comes first, then one-offs and annual events before a
- * weekly regular, then a printed start time, then the soonest. No two at
+ * weekly regular, then one with a real place (not just its town), then a
+ * printed start time, then the soonest. No two at
  * one venue and no two of one program (a title stem), and at most two on
  * one day while other days have something.
  */
@@ -240,10 +233,17 @@ export function weekendPicks(
       };
     })
     .filter((e) => e.firstAt);
+  // A place chip that's only the town says nothing: such events come later.
+  const townOnly = (e: Cand) =>
+    whereChip(
+      { name: e.venue, town: e.town },
+      e.park ? (o.parkNames?.get(e.park) ?? null) : null,
+    ) === e.town;
   const order = [...pool].sort(
     (a, b) =>
       Number(!isBend(a.town)) - Number(!isBend(b.town)) ||
       Number(a.kind === "series") - Number(b.kind === "series") ||
+      Number(townOnly(a)) - Number(townOnly(b)) ||
       Number(a.firstAt.length <= 10) - Number(b.firstAt.length <= 10) ||
       a.firstAt.localeCompare(b.firstAt) ||
       a.slug.localeCompare(b.slug),
@@ -280,9 +280,11 @@ export function weekendPicks(
     used.add(icon);
     return icon;
   });
+  const byslug = new Map(rows.map((r) => [r.slug, r]));
   const picks = chosen.map((e, i): WeekendEvent => {
     const data = stored.get(e.slug)!;
     const weekendDates = e.dates.filter((d) => daysIn(d, w).length);
+    const chips = eventChips(byslug.get(e.slug)!, o.weekend, o.parkNames);
     const facts = [
       data.what,
       ...(data.short ? [`Kids: ${data.short}`] : []),
@@ -298,16 +300,83 @@ export function weekendPicks(
     return {
       slug: e.slug,
       name: cardName(e.title),
-      asListed: e.title,
-      when: whenChip(weekendDates, w),
-      where: whereChip(
-        { name: e.venue, town: e.town },
-        e.park ? (o.parkNames?.get(e.park) ?? null) : null,
-      ),
+      ...chips,
       facts,
       icon: icons[i],
       town: e.town,
     };
   });
   return { picks, pool: pool.length };
+}
+
+/**
+ * An event's chips and title, from its stored row alone: the whole
+ * weekend's scheduled dates (never clipped to today, so a reel drafted
+ * Thursday and fixed Friday derives the same chips).
+ */
+export function eventChips(
+  row: EventRow,
+  weekend: { from: string; to: string },
+  parkNames?: ReadonlyMap<string, string>,
+): { when: string; where: string; asListed: string } {
+  const dates = row.data.dates.filter(
+    (d) =>
+      daysIn(d, weekend).length &&
+      statusOn(row.data, d.day, row.status) === "scheduled",
+  );
+  const v = row.data.venue;
+  return {
+    when: whenChip(dates, weekend),
+    where: whereChip(v, v.park ? (parkNames?.get(v.park) ?? null) : null),
+    asListed: row.data.title,
+  };
+}
+
+/** The weekend a weekend reel's week is for (its Friday to Sunday). */
+export const weekendOfWeek = (week: string) => ({
+  from: addDays(week, 4),
+  to: addDays(week, 6),
+});
+
+/**
+ * Why a weekend spec doesn't match the stored events (publish refuses
+ * it): each event must still be stored, on the email's list (listed,
+ * confirmed, scheduled this weekend), and its when, where and title
+ * exactly what the data makes; the sub is the weekend's dates.
+ */
+export function weekendDataProblems(
+  spec: Pick<ReelSpec, "kind" | "week" | "sub" | "items">,
+  rows: readonly EventRow[],
+  o: { now: Date; parkNames?: ReadonlyMap<string, string> },
+): string[] {
+  if (spec.kind !== "weekend") return [];
+  if (!spec.week) return ["a weekend reel needs its week"];
+  const wk = weekendOfWeek(spec.week);
+  const out: string[] = [];
+  if (spec.sub !== weekendLabel(wk))
+    out.push(`sub must be "${weekendLabel(wk)}" (the weekend's dates)`);
+  const today = pacific(o.now).date;
+  const onList = new Set(
+    planEvents(rows, today > wk.from ? today : wk.from, wk, o.now)
+      .filter((e) => e.weekend)
+      .map((e) => e.slug),
+  );
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  for (const it of spec.items) {
+    const at = `#${it.n} ${it.name}`;
+    const row = it.slug ? bySlug.get(it.slug) : undefined;
+    if (!row) {
+      out.push(`${at}: no stored event "${it.slug ?? ""}"`);
+      continue;
+    }
+    if (!onList.has(row.slug))
+      out.push(
+        `${at}: no longer on this weekend's list (canceled, unconfirmed or over)`,
+      );
+    const want = eventChips(row, wk, o.parkNames);
+    for (const k of ["when", "where", "asListed"] as const)
+      if (it[k] !== want[k])
+        out.push(`${at}: ${k} is "${it[k] ?? ""}"; the data says "${want[k]}"`);
+  }
+  return out;
 }

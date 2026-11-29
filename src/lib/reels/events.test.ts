@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { EventRow, StoredEvent } from "@/lib/events/model";
-import { draftSpec, WEEKEND_END } from "./draft";
+import { draftSpec } from "./draft";
 import {
   cardName,
   comingWeekend,
   eventIcons,
   weekendLabel,
+  weekendDataProblems,
   weekendPicks,
   weekOfWeekend,
   whenChip,
@@ -331,7 +332,7 @@ describe("weekendPicks", () => {
     const r = parseSpec(spec);
     if (!r.ok) throw new Error(r.problems.join("; "));
     expect(r.spec.kind).toBe("weekend");
-    expect(r.spec.end).toBe(WEEKEND_END);
+    expect(r.spec.end).toBe("");
     expect(r.spec.sub).toBe("Dec 4 to 6");
     expect(r.spec.items.map((i) => [i.n, i.kind, i.when, i.say])).toEqual([
       [1, "event", "FRI 3 PM", ""],
@@ -339,5 +340,85 @@ describe("weekendPicks", () => {
       [3, "event", "SUN", ""],
     ]);
     expect(r.spec.items.every((i) => i.where && i.asListed)).toBe(true);
+    // The caption starts as the event list, made from the chips.
+    expect(r.spec.caption).toBe(
+      "one: Fri 3 pm, one hall\ntwo: Sat 10 am, two hall\nthree: Sun, three hall",
+    );
+  });
+
+  it("prefers events with a real place over ones that are only a town", () => {
+    const rows = [
+      ev("plaza-thing", {
+        at: "Old Mill District Center Plaza Event Lawn",
+        dates: [{ day: "2026-12-05", start: "09:00" }],
+      }),
+      ev("library-thing", { dates: [{ day: "2026-12-05", start: "15:00" }] }),
+    ];
+    expect(pick(rows, 1).map((p) => p.slug)).toEqual(["library-thing"]);
+  });
+});
+
+describe("publish checks a weekend reel against the stored events", () => {
+  const rows = [
+    ev("one", { dates: [{ day: "2026-12-04", start: "15:00" }] }),
+    ev("two"),
+    ev("three", { dates: [{ day: "2026-12-06" }] }),
+  ];
+  const drafted = () => {
+    const r = parseSpec(
+      draftSpec({
+        id: "2026-11-30-weekend",
+        week: "2026-11-30",
+        topic: "weekend",
+        source: "events",
+        kind: "weekend",
+        sub: weekendLabel(WK),
+        picks: pick(rows),
+      }),
+    );
+    if (!r.ok) throw new Error(r.problems.join("; "));
+    return r.spec;
+  };
+
+  it("passes a spec that says what the data says", () => {
+    expect(weekendDataProblems(drafted(), rows, { now: THU })).toEqual([]);
+  });
+
+  it("refuses a time, place or title typed by hand, and a stale event", () => {
+    const s = drafted();
+    s.items[0].when = "FRI 4 PM";
+    s.items[1].where = "My house";
+    s.items[2].asListed = "Something else";
+    s.sub = "Soon";
+    expect(weekendDataProblems(s, rows, { now: THU })).toEqual([
+      'sub must be "Dec 4 to 6" (the weekend\'s dates)',
+      '#1 one: when is "FRI 4 PM"; the data says "FRI 3 PM"',
+      '#2 two: where is "My house"; the data says "two hall"',
+      '#3 three: asListed is "Something else"; the data says "three"',
+    ]);
+    const canceled = rows.map((r) =>
+      r.slug === "two" ? { ...r, confirm: "unconfirmed" as const } : r,
+    );
+    expect(weekendDataProblems(drafted(), canceled, { now: THU })).toEqual([
+      "#2 two: no longer on this weekend's list (canceled, unconfirmed or over)",
+    ]);
+    expect(
+      weekendDataProblems(
+        drafted(),
+        rows.filter((r) => r.slug !== "three"),
+        { now: THU },
+      ),
+    ).toEqual(['#3 three: no stored event "three"']);
+  });
+
+  it("derives the same chips on Saturday as on Thursday", () => {
+    const sat = new Date("2026-12-05T18:00:00Z");
+    expect(
+      weekendDataProblems(
+        drafted(),
+        rows.filter((r) => r.slug !== "one"),
+        { now: sat },
+      ).filter((p) => !p.startsWith("#1")),
+    ).toEqual([]);
   });
 });

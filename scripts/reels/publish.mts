@@ -126,6 +126,25 @@ async function main() {
         return r.ok;
       },
       log: (line) => console.log(line),
+      // With a database, a weekend reel is checked against its events.
+      eventProblems: url
+        ? async (s) => {
+            const { storedEvents } =
+              await import("../../src/lib/reels/events-data");
+            const { weekendDataProblems } =
+              await import("../../src/lib/reels/events");
+            const parks = JSON.parse(
+              await readFile(
+                join(import.meta.dirname, "../../data/parks.json"),
+                "utf8",
+              ),
+            ) as { slug: string; name: string }[];
+            return weekendDataProblems(s, await storedEvents(), {
+              now: new Date(),
+              parkNames: new Map(parks.map((p) => [p.slug, p.name])),
+            });
+          }
+        : undefined,
     },
   );
 

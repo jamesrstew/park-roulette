@@ -64,6 +64,8 @@ export type PublishDeps = {
     html: string;
   }) => Promise<boolean>;
   log: (line: string) => void;
+  /** A weekend spec against the stored events (empty: it matches). */
+  eventProblems?: (spec: ReelSpec) => Promise<string[]>;
 };
 
 export type PublishResult = {
@@ -125,6 +127,24 @@ export async function publishReel(
   const problems = renderProblems(spec, o.isIcon);
   if (problems.length)
     throw new Error(`The spec isn't finished: ${problems.join("; ")}`);
+  // A weekend reel's chips must be what the stored events say, today
+  // (lib/reels/events.ts weekendDataProblems): a real publish never goes
+  // without that check.
+  if (spec.kind === "weekend") {
+    if (!d.eventProblems) {
+      if (!o.dryRun)
+        throw new Error(
+          "A weekend reel is checked against the stored events before it goes: run it with the production database",
+        );
+      d.log("(dry run: the events weren't checked against the database)");
+    } else {
+      const bad = await d.eventProblems(spec);
+      if (bad.length)
+        throw new Error(
+          `The weekend reel doesn't match the events data: ${bad.join("; ")}. Draft it again (--source events --force); never retype a time or place`,
+        );
+    }
+  }
   const week = spec.week ?? mondayOf(o.now ?? new Date());
 
   // The render: this spec, clean, finished, and these exact bytes.
