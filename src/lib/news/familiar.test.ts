@@ -140,9 +140,26 @@ describe("the places a plan offers", () => {
     const many = CATALOG.venues.map((v) =>
       event({ slug: v.id, venue: v.name, town: v.town }),
     );
-    expect(planPlaces(plan({ events: many }), CATALOG).length).toBe(
-      PLAN_PLACES_MAX,
+    const got = planPlaces(plan({ events: many }), CATALOG);
+    // Only places that cost a request count toward the cap.
+    // (lib/familiarity.test.ts tests the cap itself.)
+    expect(
+      got.filter((p) => p.placeId && !p.familiar).length,
+    ).toBeLessThanOrEqual(PLAN_PLACES_MAX);
+  });
+
+  it("our own staple call for a civic venue rides along, at no cost", () => {
+    const [lib] = planPlaces(
+      plan({
+        wheel_pick: null,
+        events: [
+          event({ venue: "Juniper Swim & Fitness Center", town: "Bend" }),
+        ],
+      }),
+      CATALOG,
     );
+    expect(lib.ref).toBe("venue:venue-juniper-swim-fitness");
+    expect(lib.familiar).toBe("staple");
   });
 
   it("a venue's place id comes from the indoor places when the catalog has none", () => {
@@ -166,7 +183,9 @@ describe("the places a plan offers", () => {
 });
 
 describe("the plan carries tiers, and never stores them", () => {
-  it("GET adds familiarity to the stored plan without writing it", async () => {
+  // That storePlan really drops it is proven against Postgres
+  // (familiarity.db.test.ts): this one shows GET adds it live.
+  it("GET adds familiarity live to the stored plan, which has none", async () => {
     stored.plan = plan();
     const got = await getPlan(DATE);
     expect(got.familiarity?.status).toBe("ok");
@@ -179,7 +198,7 @@ describe("the plan carries tiers, and never stores them", () => {
         tier: "staple",
       },
     ]);
-    expect(got.familiarity?.guidance.staple).toMatch(/already know/);
+    expect(got.familiarity?.guidance.staple).toMatch(/no setup/);
     expect(stored.writes).toEqual([]);
     expect(stored.plan.familiarity).toBeUndefined();
   });

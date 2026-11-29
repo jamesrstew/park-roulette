@@ -170,6 +170,8 @@ export async function validateContext(
   issueDate: string,
   opts: {
     network: boolean;
+    /** Look up place familiarity (the check and drafts routes only). */
+    familiarity?: boolean;
     now?: Date;
     /** Parents' corner card: render only (default), store, or reuse. */
     cards?: CardMode;
@@ -220,12 +222,14 @@ export async function validateContext(
               : null;
           }
         : undefined,
-    // Full checks and the send only (each place is a billed request); a
-    // quick check skips the staple rule. Read live, never kept.
-    familiarity: opts.network
-      ? async (places) =>
-          (await familiarityFor(places, opts.now ?? new Date())).tiers
-      : undefined,
+    // Full checks and drafts only (each place is a billed request): a
+    // quick check skips the staple rule, and the 7 am send never asks
+    // (it can't lose the week to Google). Read live, never kept.
+    familiarity:
+      opts.network && opts.familiarity
+        ? async (places) =>
+            (await familiarityFor(places, opts.now ?? new Date())).tiers
+        : undefined,
     site: SITE_URL,
     now: opts.now ?? new Date(),
   };

@@ -1,10 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { FamiliarPlace } from "./familiarity";
+import type { Plan } from "./news/plan-types";
 
 /**
- * Place familiarity against a real (local) Postgres: the budget, our own
- * stamps, and that nothing but a request count is ever written. Opt-in:
- * set TEST_DATABASE_URL. Google is a stub; nothing leaves.
+ * Place familiarity against a real (local) Postgres: the budget (its own
+ * table), our own stamps, and that nothing but a request count is ever
+ * written. Opt-in: set TEST_DATABASE_URL. Google is a stub; nothing leaves.
  */
 const URL_ = process.env.TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
@@ -40,11 +41,11 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
   beforeEach(async () => {
     calls = 0;
     await q(
-      "truncate places_usage, visits, explorers, crews, parks restart identity cascade",
+      "truncate places_familiarity_usage, places_usage, news_plans, visits, explorers, crews, parks restart identity cascade",
     );
   });
 
-  it("counts each request, and writes nothing else", async () => {
+  it("counts each request in its own table, and writes nothing else", async () => {
     const f = await data.familiarityFor(
       [pine(), pine({ ref: "venue:x", kind: "venue", placeId: "ChIJx" })],
       NOW,
@@ -53,24 +54,47 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     expect(f.status).toBe("ok");
     expect(Object.fromEntries(f.tiers)).toEqual({
       "park:pine-nursery-park-bend": "known",
-      "venue:x": "discovery",
+      "venue:x": "known",
     });
     expect(calls).toBe(2);
-    const rows = await q("select * from places_usage");
-    expect(rows).toEqual([
-      expect.objectContaining({
-        requests: 0,
-        details: 0,
-        familiarity: 2,
-      }),
-    ]);
+    const rows = await q("select * from places_familiarity_usage");
+    expect(rows).toEqual([expect.objectContaining({ requests: 2 })]);
     // Neither the count nor a tier is anywhere in the row.
     expect(JSON.stringify(rows)).not.toMatch(/150|known|discovery/);
+    // The pairings' table is never touched.
+    expect(await q("select * from places_usage")).toEqual([]);
+  });
+
+  it("older code's inserts into places_usage still work (its schema is unchanged)", async () => {
+    // Exactly what social/store.ts placesBudget and pairing-pages-data.ts
+    // spendDetail send on main.
+    await q(
+      `insert into places_usage (day, requests) values ('2026-12-03', 1)
+       on conflict (day) do update set requests = places_usage.requests + 1`,
+    );
+    await q(
+      `insert into places_usage (day, details) values ('2026-12-03', 1)
+       on conflict (day) do update set details = places_usage.details + 1`,
+    );
+    expect(await q("select requests, details from places_usage")).toEqual([
+      { requests: 1, details: 1 },
+    ]);
+  });
+
+  it("50 lookups at once against a cap of 40 spend exactly 40", async () => {
+    const spend = data.familiarityBudget(NOW, { day: 40, month: 1000 });
+    const got = await Promise.allSettled(
+      Array.from({ length: 50 }, () => spend()),
+    );
+    expect(got.filter((g) => g.status === "fulfilled")).toHaveLength(40);
+    expect(await q("select requests from places_familiarity_usage")).toEqual([
+      { requests: 40 },
+    ]);
   });
 
   it("a spent day: unknown, with no request", async () => {
     await q(
-      `insert into places_usage (day, familiarity) values ('2026-12-03', ${data.FAMILIARITY_PER_DAY})`,
+      `insert into places_familiarity_usage (day, requests) values ('2026-12-03', ${data.FAMILIARITY_PER_DAY})`,
     );
     const f = await data.familiarityFor([pine()], NOW, {
       fetchImpl: google,
@@ -81,9 +105,10 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     expect(calls).toBe(0);
   });
 
-  it("a spent month (Google's free 1,000): unknown, with no request", async () => {
+  it("a spent month (800, under Google's free 1,000): unknown, with no request", async () => {
+    expect(data.FAMILIARITY_PER_MONTH).toBe(800);
     await q(
-      `insert into places_usage (day, familiarity) values ('2026-12-01', ${data.FAMILIARITY_PER_MONTH - 10}), ('2026-12-02', 10), ('2026-11-30', 500)`,
+      `insert into places_familiarity_usage (day, requests) values ('2026-12-01', 790), ('2026-12-02', 10), ('2026-11-30', 500)`,
     );
     const f = await data.familiarityFor([pine()], NOW, {
       fetchImpl: google,
@@ -93,6 +118,21 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     expect(calls).toBe(0);
   });
 
+  it("before its migration (no table): unknown, nothing fetched, nothing thrown", async () => {
+    await q("alter table places_familiarity_usage rename to pfu_hidden");
+    try {
+      const f = await data.familiarityFor([pine()], NOW, {
+        fetchImpl: google,
+        key: "k",
+      });
+      expect(f.status).toBe("budget");
+      expect(f.tiers.get("park:pine-nursery-park-bend")).toBeNull();
+      expect(calls).toBe(0);
+    } finally {
+      await q("alter table pfu_hidden rename to places_familiarity_usage");
+    }
+  });
+
   it("no key: unknown, nothing spent", async () => {
     const f = await data.familiarityFor([pine()], NOW, {
       fetchImpl: google,
@@ -100,7 +140,7 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     });
     expect(f.status).toBe("no_key");
     expect(calls).toBe(0);
-    expect(await q("select * from places_usage")).toEqual([]);
+    expect(await q("select * from places_familiarity_usage")).toEqual([]);
   });
 
   it("a park our families stamp a lot leans toward staple", async () => {
@@ -125,5 +165,30 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     });
     // 150 reviews is known in Bend; 20 of our families make it a staple.
     expect(f.tiers.get("park:pine-nursery-park-bend")).toBe("staple");
+  });
+
+  it("storing a plan never keeps its familiarity (the real storePlan)", async () => {
+    const { storePlan, getStoredPlan } = await import("./news/data");
+    const live = {
+      issue_date: "2026-12-03",
+      generated_at: "2026-12-03T12:00:00Z",
+      wheel_pick: { slug: "pine-nursery-park-bend" },
+      lessons: [],
+      familiarity: {
+        status: "ok",
+        places: [{ ref: "park:pine-nursery-park-bend", tier: "staple" }],
+        guidance: {},
+      },
+    } as unknown as Plan;
+    await storePlan(live);
+    const [row] = await q(
+      "select plan::text as plan from news_plans where issue_date = '2026-12-03'",
+    );
+    expect(String(row.plan)).not.toMatch(/familiarity|staple|lessons/);
+    expect((await getStoredPlan("2026-12-03"))?.wheel_pick?.slug).toBe(
+      "pine-nursery-park-bend",
+    );
+    // The live plan the caller holds is untouched.
+    expect(live.familiarity).toBeDefined();
   });
 });

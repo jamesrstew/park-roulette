@@ -107,15 +107,16 @@ The brand voice is `docs/voice.md` (read its "Thursday email" row and word lists
 - **Every week opens warmly.** Lead with `calendar.greeting` on a holiday week, else `calendar.hello`, in a few words and in your own way, then the plan. Short and genuine, never saccharine: one greeting, one kind line at most, no gushing. A greeting with an exclamation point spends the issue's one; a calm "Good morning." is fine too.
 - **Vary the shape.** These openers are different shapes, not templates: never copy one or its closing ("here's how I'd play it"), and vary the subject's shape and the Bring list too, and never open the way any of the last four issues did (the checker warns when the first words after the greeting match a recent issue's).
   - Lead with the day: "Happy Thanksgiving! I hope today is slow, full and warm. The forecast has one dry day, Saturday, partly sunny and 49, with rain on both sides, so here's how I'd play it."
-  - Lead with the place: "Good morning, Central Oregon. Sisters has a playground most families haven't tried yet, and Saturday is the dry day to try it." (That's an introduction: only for a `discovery`. For a staple, give the reason to go back: "Good morning, Central Oregon. Pine Nursery's big field is the place for Saturday's snow.")
+  - Lead with the place: "Good morning, Central Oregon. Sisters has a small park on the creek, and Saturday's the dry day to try it." (Fine for a `discovery` or `known` place. For a staple, lead with this week's reason: "Good morning, Central Oregon. Pine Nursery's big field is the snow-fort spot Saturday.")
   - Lead with the event: "Hi, friends. The Nutcracker's in town Saturday afternoon, and the forecast leaves the morning dry for a park first."
   - Lead with the kids: "Morning, parents! If yours have been bouncing off the walls all week, Sunday is the one: the forecast says sunny and 43."
   - Lead with a choice: "Happy winter break! Two easy ways to spend the first weekend: a dry Saturday at the park, or a warm pool if Sunday's snow comes early."
-- **Staples and discoveries** (`plan.familiarity`). Readers live here: don't introduce a place they already know.
-  - `staple`: talk about it like the reader knows it ("you know Pine Nursery"), or give a reason to go back now (this weekend's event, the season, what changed). Never "meet", "discover", "have you heard of", "tucked away", "little-known", "you might not know", "introducing", "a new favorite" or "worth finding" near it. The full check (not `?network=0`) and the send cut an item that introduces a staple; in the subject, preview, opener or Featured park it fails the draft (at send it only warns).
-  - `discovery`: you may introduce it, so families find it: where it is, what it's like, why it's worth the drive. Still never "hidden gem".
-  - `known` or `null`: neutral words. Say what it has and why this week; don't introduce it, and don't assume everyone's been.
-  - Never mention reviews, ratings, stars or how busy a place is: the tier only chooses your words.
+- **Staples and discoveries** (`plan.familiarity`: how well known each place is). Readers live here: don't introduce a place they already know.
+  - `staple`: name it the way a neighbor would, with no setup. Lead with this week's reason (the weekend's event, the season) or one insider detail from the plan; a change only when the plan or Heads up has it. "Pine Nursery's big field is the snow-fort spot Saturday." Don't write "you know Pine Nursery", "needs no introduction", "an old favorite" or "a classic" (the checker warns on those at any tier). Never "meet Pine Nursery", "discover", "have you heard of", "have you been", "if you haven't been", "tucked away", "little-known", "hidden", "underrated", "off the radar", "you might not know", "introducing", "a new favorite", "add it to your list" or "worth finding" about it. "Meet Pine Nursery" is refused; "meet Santa at Pine Nursery" is fine, and so are "did you know Pine Nursery has a new zipline?" and "new at Pine Nursery this year". On a full check or a draft (not `?network=0`), any of these next to a staple fails the check with the sentence and the fix; the 7 am send never checks it, so what passes is what goes out.
+  - `discovery`: you may introduce it. Say where it is and what it has. Call it worth the drive only for a real destination or when it's paired with another stop; for a small park, give a reason you'd be nearby ("an easy stop before lunch in town"). Never claim most families haven't been, and never "hidden gem".
+  - `known`: name it plainly. A one-clause pointer to where it is is fine.
+  - `null` (unknown): neutral words. Name it plainly; don't introduce it, and don't assume everyone's been.
+  - Never mention reviews, ratings, stars or how well known a place is: the tier only chooses your words.
 - One kind parenthetical aside per item at most, and no snark.
 - Our ground, not the competitors': playground conditions, weather-matched outings, towns beyond Bend (Redmond, Sisters, Madras, Prineville, La Pine, Sunriver), indoor backups, and the spin and passport rituals.
 - **The reader test:** every item must change what a parent might do this week. Heads up holds changes only, never the expected seasonal state.
@@ -209,6 +210,7 @@ Your last call, every run, right before your report: `POST https://parkroulette.
 - `rule_changes` (10 at most): only when following a rule hurt the issue. `target` is `command`, `validator`, `catalog` or `plan`.
 - Nothing went wrong? Send just `{"run": {...}}`.
 - Never put a reader's details, an email address or a phone number in a retro (the endpoint refuses it). One retro per run: it takes 20 a day at most.
+- Never put a familiarity tier, a review count, or how well known or busy a place is in a retro, a lesson or your report (Google's terms: they're never stored). Say "a staple-intro check failed on weekend.1" instead.
 
 The answer is `{stored, new, merged}`. If it fails, say so in your report.
 

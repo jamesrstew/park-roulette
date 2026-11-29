@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { matchPark, matchVenue, nameVariants, sameName } from "./place-match";
+import {
+  matchPark,
+  matchVenue,
+  nameVariants,
+  sameName,
+  VENUE_HARMLESS,
+} from "./place-match";
 
 const pine = { name: "Pine Nursery Park", lat: 44.0776, lng: -121.2701 };
-/** A point about `m` meters north of ours. */
+/** A park-typed point about `m` meters north of ours. */
 const north = (p: { lat: number; lng: number }, m: number) => ({
   lat: p.lat + m / 111_320,
   lng: p.lng,
+  type: "park",
 });
 
 describe("names", () => {
@@ -22,6 +29,20 @@ describe("names", () => {
     expect(sameName("Hillside Park", "Hillside Park II")).toBe(false);
     expect(sameName("Pine Nursery Park", "Pine Nursery Dog Park")).toBe(false);
     expect(sameName("Pine Nursery Park", "Pine Park")).toBe(false);
+  });
+
+  it("for a park, a community center, playground or trailhead is another place", () => {
+    expect(sameName("Larkspur Park", "Larkspur Community Center")).toBe(false);
+    expect(sameName("Larkspur Park", "Larkspur Park Playground")).toBe(false);
+    expect(sameName("Shevlin Park", "Shevlin Park Trailhead")).toBe(false);
+    // A venue may carry them: it's the same building.
+    expect(
+      sameName(
+        "Central Library",
+        "Deschutes Public Library Central",
+        VENUE_HARMLESS,
+      ),
+    ).toBe(true);
   });
 
   it("tries the part before an ampersand or a parenthetical", () => {
@@ -49,7 +70,12 @@ describe("a park match", () => {
         { id: "A", name: "Pine Nursery Park", ...north(pine, 450) },
       ]).ok,
     ).toBe(false);
-    const away = { name: "Pine Nursery Park", lat: 45.5, lng: -122.6 };
+    const away = {
+      name: "Pine Nursery Park",
+      lat: 45.5,
+      lng: -122.6,
+      type: "park",
+    };
     expect(matchPark(away, [{ id: "A", ...away }]).ok).toBe(false);
   });
 
@@ -69,19 +95,38 @@ describe("a park match", () => {
   it("two different places that both fit is ambiguous", () => {
     const v = matchPark(pine, [
       { id: "A", name: "Pine Nursery Park", ...north(pine, 50) },
-      { id: "B", name: "Pine Nursery Park Playground", ...north(pine, 80) },
+      { id: "B", name: "Pine Nursery Park Bend", ...north(pine, 80) },
     ]);
     expect(v).toMatchObject({ ok: false, why: "ambiguous" });
   });
 
   it("a result that is exactly another of our parks isn't this one", () => {
-    const hill = { name: "Hillside Park", lat: 44.06, lng: -121.33 };
+    const hill = {
+      name: "Hillside Park",
+      lat: 44.06,
+      lng: -121.33,
+      type: "park",
+    };
     const v = matchPark(
       { name: "Hillside Park II", lat: 44.06, lng: -121.33 },
       [{ id: "A", ...hill }],
       ["Hillside Park", "Hillside Park II"],
     );
     expect(v.ok).toBe(false);
+  });
+
+  it("needs a park-like type from Google", () => {
+    const at = north(pine, 40);
+    for (const type of [null, "community_center", "school", "restaurant"])
+      expect(
+        matchPark(pine, [{ id: "A", name: "Pine Nursery Park", ...at, type }])
+          .ok,
+      ).toBe(false);
+    for (const type of ["park", "playground", "dog_park"])
+      expect(
+        matchPark(pine, [{ id: "A", name: "Pine Nursery Park", ...at, type }])
+          .ok,
+      ).toBe(true);
   });
 
   it("no results says so", () => {

@@ -17,24 +17,51 @@ export const PARK_MATCH_METERS = 300;
 
 /** Words that don't tell two parks apart. */
 const GENERIC = new Set(["park", "parks", "the", "and", "of", "at", "a"]);
-/** Words Google may add to a name we'd still call the same place. */
-const HARMLESS = new Set([
+/**
+ * Words Google may add to a park's name that we'd still call the same
+ * park. Not "playground", "trailhead", "center" or "community": "Larkspur
+ * Park" and "Larkspur Community Center" are two places.
+ */
+export const PARK_HARMLESS = new Set([
   "bend",
   "redmond",
   "sisters",
   "oregon",
   "or",
   "city",
-  "community",
-  "playground",
   "area",
   "natural",
-  "trailhead",
+]);
+/** A venue's extras: "Central Library" is Deschutes Public Library's. */
+export const VENUE_HARMLESS = new Set([
+  ...PARK_HARMLESS,
+  "community",
   "public",
   "library",
   "deschutes",
   "center",
   "centre",
+]);
+
+/** Google primary types that are a park (a match must be one of them). */
+export const PARK_TYPES = new Set([
+  "park",
+  "city_park",
+  "playground",
+  "dog_park",
+  "state_park",
+  "national_park",
+  "garden",
+  "botanical_garden",
+  "hiking_area",
+  "picnic_ground",
+  "sports_complex",
+  "athletic_field",
+  "skateboard_park",
+  "nature_preserve",
+  "wildlife_park",
+  "marina",
+  "plaza",
 ]);
 
 export function nameTokens(name: string): string[] {
@@ -66,12 +93,16 @@ export function nameVariants(...names: (string | null | undefined)[]) {
  * numeral or another word ("Hillside Park II" for "Hillside Park") is not
  * the same place.
  */
-export function sameName(ours: string, theirs: string): boolean {
+export function sameName(
+  ours: string,
+  theirs: string,
+  harmless: ReadonlySet<string> = PARK_HARMLESS,
+): boolean {
   const a = new Set(nameTokens(ours));
   const b = new Set(nameTokens(theirs));
   if (!a.size || !b.size) return false;
   for (const w of a) if (!b.has(w)) return false;
-  for (const w of b) if (!a.has(w) && !HARMLESS.has(w)) return false;
+  for (const w of b) if (!a.has(w) && !harmless.has(w)) return false;
   return true;
 }
 
@@ -96,6 +127,8 @@ export type Candidate = {
   lat: number | null;
   lng: number | null;
   address?: string | null;
+  /** Google's primaryType (a park must be a park-like type). */
+  type?: string | null;
 };
 
 export type Verdict =
@@ -126,6 +159,8 @@ export function matchPark(
       meters != null &&
       meters <= PARK_MATCH_METERS &&
       inRegion({ lat: c.lat!, lng: c.lng! }) &&
+      !!c.type &&
+      PARK_TYPES.has(c.type) &&
       names.some((n) => sameName(n, c.name)) &&
       !others.some(
         (o) =>
@@ -187,7 +222,7 @@ export function matchVenue(
       c.lat != null &&
       c.lng != null &&
       inRegion({ lat: c.lat, lng: c.lng }) &&
-      names.some((n) => sameName(n, c.name)) &&
+      names.some((n) => sameName(n, c.name, VENUE_HARMLESS)) &&
       addr.includes(venue.town.toLowerCase()) &&
       (!num || new RegExp(`(^|\\D)${num}(\\D|$)`).test(addr))
     );

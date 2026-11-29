@@ -25,7 +25,7 @@ import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerFor, planProfile, postTraits } from "@/lib/park-profiles";
 import { currentProfiles } from "@/lib/park-profiles-check";
-import { FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
+import { SOCIAL_FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
 import { familiarityFor } from "@/lib/familiarity-data";
 import { parkPlace } from "@/lib/news/familiar";
 import { type RecentIdea, themesFor } from "./at-home";
@@ -573,8 +573,8 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       signature:
         "The park post leads with a signature trait: the story's first sentence names the park and one of post_parks[].profile.traits (by its key words). Generic lines are refused: built for ... fans, something for everyone, fun for all ages, great place.",
       familiarity: {
-        note: "post_parks[].familiarity says how well Central Oregon parents already know the park (from how busy it is, read today). Null is unknown: write neutrally. The checker refuses introduction words for a staple.",
-        ...FAMILIARITY_GUIDANCE,
+        note: "post_parks[].familiarity says how well known the park is to Central Oregon parents (read today, never stored). Null is unknown: write neutrally. The checker refuses introduction words for a staple. Never mention reviews or how well known a place is.",
+        ...SOCIAL_FAMILIARITY_GUIDANCE,
       },
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
       school_out:

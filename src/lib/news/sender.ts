@@ -51,7 +51,11 @@ import {
   weatherImageUrl,
 } from "./template";
 import { addDays, pacific, pacificInstant, sendGate } from "./time";
-import { type ValidationReport, validateIssue } from "./validate";
+import {
+  storableReport,
+  type ValidationReport,
+  validateIssue,
+} from "./validate";
 
 /**
  * The Thursday sender (/api/cron/news-send, every 15 minutes, 14:00 to
@@ -198,7 +202,8 @@ async function step(
   }
   await db
     .update(newsIssues)
-    .set({ report, updatedAt: sql`now()` })
+    // (No familiarity at send; stripped anyway, never stored.)
+    .set({ report: storableReport(report), updatedAt: sql`now()` })
     .where(eq(newsIssues.id, issue.id));
   if (!report.ok || !report.issue)
     return last

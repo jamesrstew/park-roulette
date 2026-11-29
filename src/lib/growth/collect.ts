@@ -336,7 +336,15 @@ export async function collectWeek(
              coalesce(max(requests), 0) as peak
       from places_usage
       where day >= ${week.start}::date and day <= ${week.end}::date`);
-    metrics.places_requests = n(p.total);
+    // Familiarity's Place Details (its own table): none before its
+    // migration runs, so a missing table counts nothing.
+    const f = await one(sql`
+      select coalesce(sum(requests), 0) as total
+      from places_familiarity_usage
+      where day >= ${week.start}::date and day <= ${week.end}::date`).catch(
+      () => ({ total: 0 }),
+    );
+    metrics.places_requests = n(p.total) + n(f.total);
     metrics.places_peak_pct = Math.round((n(p.peak) / PLACES_PER_DAY) * 100);
   });
 

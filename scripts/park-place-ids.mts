@@ -1,26 +1,37 @@
 /**
  * Find Google place ids for our parks (data/parks.json), once, so the
  * plans can read each park's familiarity (lib/familiarity.ts). Run by
- * hand, then review the diff before committing:
+ * hand. Always start with the review-only dry run, read every match, then
+ * write and review the diff before committing:
  *
  *   GOOGLE_PLACES_KEY=... pnpm exec tsx scripts/park-place-ids.mts --dry-run
  *   GOOGLE_PLACES_KEY=... pnpm exec tsx scripts/park-place-ids.mts
+ *   GOOGLE_PLACES_KEY=... pnpm exec tsx scripts/park-place-ids.mts --venues --dry-run
  *   GOOGLE_PLACES_KEY=... pnpm exec tsx scripts/park-place-ids.mts --venues
  *
  * For each park without a place_id: one Text Search for "<name>, <town>,
  * Oregon", biased to a circle around our point, asking only for
- * places.id, places.displayName and places.location (plus
- * places.formattedAddress with --venues). A match is kept only when it's
- * confident (lib/place-match.ts): a close name, within 300 m of our point,
- * inside Central Oregon, and the only such result. Only the place id is
- * written (Google lets us keep ids); Google's name and point are printed
- * for review and never saved. The rest are listed at the end.
+ * places.id, places.displayName, places.location and places.primaryType
+ * (plus places.formattedAddress with --venues). A match is kept only when
+ * it's confident (lib/place-match.ts): a close name, a park-like type,
+ * within 300 m of our point, inside Central Oregon, and the only such
+ * result. Only the place id is written (Google lets us keep ids); Google's
+ * name, type and point are printed for review and never saved. The rest
+ * are listed at the end.
  *
  * Billing (an assumption; check the Maps pricing page before a big run):
- * displayName and location put Text Search on the Text Search Pro SKU
- * (5,000 free a month; the IDs-only Essentials SKU is free but returns no
- * name or point, so nothing could be verified). 110 parks is 110
- * requests, well inside the free tier. --limit caps a run.
+ * displayName, location and primaryType put Text Search on the Text
+ * Search Pro SKU (5,000 free a month; the IDs-only Essentials SKU is free
+ * but returns no name or point, so nothing could be verified). 110 parks
+ * is 110 requests, well inside the free tier. --limit caps a run.
+ *
+ * Calibration, once: --tiers --max N reads each park's and venue's review
+ * count (Place Details Enterprise: about 130 requests, out of the month's
+ * 1,000 free that the app's own lookups also use) and PRINTS each one's
+ * count and tier to this terminal, to check the thresholds in
+ * lib/familiarity.ts against James's own sense of each place. Nothing is
+ * written anywhere. It stops after N requests; without --max it only says
+ * how many it would need.
  *
  * Resume: parks that already have a place_id are skipped, and the file is
  * written after every match, so a stopped run picks up where it left off.
@@ -29,7 +40,8 @@
  * town and street number, since we keep no point for them; venues
  * already found through data/indoor-places.json are skipped.
  *
- * Flags: --dry-run (write nothing), --limit N, --redo, --venues.
+ * Flags: --dry-run (write nothing), --limit N, --redo, --venues,
+ * --tiers --max N (print only).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import * as prettier from "prettier";
@@ -40,6 +52,7 @@ import {
   type Verdict,
 } from "../src/lib/place-match";
 import { venuePlaceId } from "../src/lib/place-ids";
+import { type PlaceKind, ratingCount, tierFor } from "../src/lib/familiarity";
 
 const PARKS = "data/parks.json";
 const CATALOG = "data/news-catalog.json";
@@ -51,6 +64,9 @@ const REDO = args.includes("--redo");
 const VENUES = args.includes("--venues");
 const limitAt = args.indexOf("--limit");
 const LIMIT = limitAt >= 0 ? Number(args[limitAt + 1]) : Infinity;
+const TIERS = args.includes("--tiers");
+const maxAt = args.indexOf("--max");
+const MAX = maxAt >= 0 ? Number(args[maxAt + 1]) : null;
 
 const key = process.env.GOOGLE_PLACES_KEY;
 if (!key) {
@@ -63,13 +79,19 @@ type Raw = {
   displayName?: { text?: string };
   location?: { latitude?: number; longitude?: number };
   formattedAddress?: string;
+  primaryType?: string;
 };
 
 async function search(
   textQuery: string,
   near: { lat: number; lng: number } | null,
 ): Promise<Candidate[]> {
-  const fields = ["places.id", "places.displayName", "places.location"];
+  const fields = [
+    "places.id",
+    "places.displayName",
+    "places.location",
+    "places.primaryType",
+  ];
   if (VENUES) fields.push("places.formattedAddress");
   const res = await fetch(SEARCH, {
     method: "POST",
@@ -119,6 +141,7 @@ async function search(
             lat: p.location?.latitude ?? null,
             lng: p.location?.longitude ?? null,
             address: p.formattedAddress ?? null,
+            type: p.primaryType ?? null,
           },
         ]
       : [],
@@ -250,6 +273,71 @@ async function venues() {
     await save(CATALOG, catalog);
   }
   return { asked, found, missed };
+}
+
+/**
+ * Print each place's review count and tier, here only: never written
+ * (Google's terms). Enterprise requests, so --max is required.
+ */
+async function tiers() {
+  const parks = (JSON.parse(readFileSync(PARKS, "utf8")) as Park[])
+    .filter((p) => p.place_id)
+    .map((p) => ({
+      ref: p.slug,
+      town: p.city,
+      kind: "park" as PlaceKind,
+      id: p.place_id!,
+      ours: null as string | null,
+    }));
+  const venues = (
+    JSON.parse(readFileSync(CATALOG, "utf8")) as {
+      venues: (CatalogVenue & { familiar?: string })[];
+    }
+  ).venues.flatMap((v) => {
+    const id = venuePlaceId(v);
+    return id
+      ? [
+          {
+            ref: v.id,
+            town: v.town,
+            kind: "venue" as PlaceKind,
+            id,
+            ours: v.familiar ?? null,
+          },
+        ]
+      : [];
+  });
+  const all = [...parks, ...venues];
+  if (MAX == null || !Number.isFinite(MAX)) {
+    console.log(
+      `--tiers reads ${all.length} review counts (Place Details Enterprise, out of the month's 1,000 free). Run again with --max ${all.length} (or fewer) to go ahead.`,
+    );
+    return;
+  }
+  let spent = 0;
+  const spend = async () => {
+    if (spent >= MAX) throw new Error(`--max ${MAX} reached`);
+    spent++;
+  };
+  console.log("Printed here only, never saved:\n");
+  for (const p of all) {
+    try {
+      const n = await ratingCount(p.id, { key, spend });
+      const t = tierFor(n, p.kind, p.town);
+      console.log(
+        `  ${p.kind.padEnd(5)} ${p.ref.padEnd(48)} ${p.town.padEnd(10)} ${String(n ?? "-").padStart(6)}  ${t ?? "unknown"}${p.ours ? ` (catalog says ${p.ours})` : ""}`,
+      );
+    } catch (e) {
+      console.log(`  ! ${p.ref}: ${(e as Error).message}`);
+      if (spent >= MAX) break;
+    }
+  }
+  console.log(`\n${spent} Enterprise requests.`);
+}
+
+if (TIERS) {
+  await tiers();
+  process.exit(0);
 }
 
 console.log(

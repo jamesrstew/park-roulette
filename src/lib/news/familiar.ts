@@ -1,5 +1,5 @@
 import type { FamiliarPlace, FamiliarityStatus, Tier } from "@/lib/familiarity";
-import { FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
+import { capLookups, FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
 import { parkPlaceId, parkRecord, venuePlaceId } from "@/lib/place-ids";
 import type { Catalog, Venue } from "./catalog";
 import type { Issue } from "./issue";
@@ -11,9 +11,9 @@ import { venueKey } from "@/lib/events/model";
  * familiarity (lib/familiarity.ts). Pure: the tiers come from the caller.
  */
 
-/** Places a plan asks about at most (each one a billed request). */
+/** Places a plan asks Google about at most (each one a billed request). */
 export const PLAN_PLACES_MAX = 8;
-/** Places a check asks about at most. */
+/** Places a check asks Google about at most. */
 export const ISSUE_PLACES_MAX = 6;
 /** Indoor pick venues a plan asks about (best first). */
 const PLAN_VENUES_MAX = 3;
@@ -54,6 +54,8 @@ export function venuePlace(v: Venue): FamiliarPlace {
     town: v.town,
     kind: "venue",
     placeId: venuePlaceId(v),
+    // Our own call for a civic staple Google under-reviews.
+    familiar: v.familiar ?? null,
   };
 }
 
@@ -89,7 +91,7 @@ function add(out: FamiliarPlace[], p: FamiliarPlace | null) {
  * The handful of places a plan offers, most important first: the Wheel
  * Pick, the weekend's events at a park or catalog venue, then the first
  * Indoor pick venues. Places with no id are listed too (tier null, no
- * request).
+ * request), and so are venues with our own tier.
  */
 export function planPlaces(
   plan: Plan,
@@ -111,7 +113,8 @@ export function planPlaces(
       const v = catalog.venues.find((c) => c.id === pv.id);
       if (v) add(out, venuePlace(v));
     }
-  return out.slice(0, PLAN_PLACES_MAX);
+  // The cap counts only places that cost a request.
+  return capLookups(out, PLAN_PLACES_MAX);
 }
 
 /**
@@ -185,5 +188,17 @@ export function issuePlaces(
       venueNamed(`${w.place} ${w.name}`, ctx.catalog);
     if (v) put(unit, venuePlace(v));
   });
-  return { places: places.slice(0, ISSUE_PLACES_MAX), headings };
+  return { places: capLookups(places, ISSUE_PLACES_MAX), headings };
+}
+
+/** Every place name copy might use besides these (for the nearest-name rule). */
+export function otherPlaceNames(
+  catalog: Pick<Catalog, "venues">,
+  parks: ReadonlyMap<string, { name: string }>,
+): string[] {
+  const out = new Set<string>();
+  for (const p of parks.values()) out.add(p.name);
+  for (const v of catalog.venues)
+    for (const n of [v.name, v.short_name, bare(v.name)]) out.add(n);
+  return [...out].filter((n) => n.trim().length >= 4);
 }

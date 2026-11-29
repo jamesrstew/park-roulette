@@ -113,7 +113,12 @@ import {
   type UnpackDraft,
   wordCount,
 } from "./model";
-import { stapleIntroMessage, stapleIntroProblems } from "@/lib/familiarity";
+import {
+  stapleIntroMessage,
+  stapleIntroProblems,
+  TELLING_MESSAGE,
+  tellingPhrases,
+} from "@/lib/familiarity";
 
 /**
  * The social validator. A post that breaks a rule comes back with errors
@@ -1526,14 +1531,27 @@ export async function validateParkPost(
   const bang = exclamationProblem(parts.map(([, t]) => t));
   if (bang) r.errors.push(bang);
   // A local staple is never introduced as new: the whole post is about it.
-  if (park && ctx.staples?.has(d.park))
+  if (park && ctx.staples?.has(d.park)) {
+    const others = [
+      ...[...ctx.parks.values()].map((p) => p.name),
+      ...ctx.catalog.venues.map((v) => v.name),
+    ];
+    const LABEL = { story: "The story", who: "Best for", bring: "Bring" };
     for (const [label, text] of parts)
       for (const hit of stapleIntroProblems(
         text,
         [{ ref: `park:${d.park}`, name: park.name }],
         `park:${d.park}`,
+        others,
       ))
-        r.errors.push(`${label}: ${stapleIntroMessage(hit)}`);
+        r.errors.push(
+          `${label}: ${stapleIntroMessage(LABEL[label], "fails the check", hit)}`,
+        );
+  }
+  // "You know Pine Nursery", "needs no introduction": a nudge, any tier.
+  for (const [label, text] of parts)
+    for (const phrase of tellingPhrases(text))
+      r.warnings.push(`${label}: ${TELLING_MESSAGE(phrase)}`);
   const profile = ctx.profiles.get(d.park) ?? null;
   if (park) {
     if (

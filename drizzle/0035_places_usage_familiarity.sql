@@ -1,1 +1,0 @@
-ALTER TABLE "places_usage" ADD COLUMN "familiarity" integer DEFAULT 0 NOT NULL;

@@ -1,5 +1,5 @@
 {
-  "id": "548d1b8f-d85e-4b47-a11e-49f292e6345a",
+  "id": "ad06ee93-0986-4e7b-9b92-7c2710329d44",
   "prevId": "389fcec4-8395-4667-95ae-e97b0d1c814d",
   "version": "7",
   "dialect": "postgresql",
@@ -3134,6 +3134,32 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.places_familiarity_usage": {
+      "name": "places_familiarity_usage",
+      "schema": "",
+      "columns": {
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.places_usage": {
       "name": "places_usage",
       "schema": "",
@@ -3153,13 +3179,6 @@
         },
         "details": {
           "name": "details",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "familiarity": {
-          "name": "familiarity",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

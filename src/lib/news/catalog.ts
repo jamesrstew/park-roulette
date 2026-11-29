@@ -78,6 +78,12 @@ const Venue = z.object({
    * data/indoor-places.json, else the familiarity is unknown.
    */
   place_id: z.string().nullable().optional(),
+  /**
+   * Our own familiarity call (never Google's): a civic staple every Bend
+   * family knows but Google under-reviews (a library, the district pool).
+   * Wins over the review count, with no request.
+   */
+  familiar: z.enum(["staple", "known", "discovery"]).optional(),
   fit: Fit,
   what: z.string(),
   weather: z.array(Weather),

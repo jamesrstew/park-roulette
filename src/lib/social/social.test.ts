@@ -1390,7 +1390,7 @@ describe("a staple park is never introduced as new", () => {
       ctx({ staples: new Set(["larkspur-park-bend"]) }),
     );
     expect(r.errors.join(" ")).toMatch(
-      /story: "tucked away" introduces Larkspur Park/,
+      /story: The story fails the check: "tucked away" introduces Larkspur Park/,
     );
   });
   it("lets the words through for any other tier, or with no tiers", async () => {

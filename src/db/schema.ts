@@ -1336,13 +1336,19 @@ export const placesUsage = pgTable("places_usage", {
    * Text Search, so they have their own small daily cap.
    */
   details: integer("details").notNull().default(0),
-  /**
-   * Place Details requests for place familiarity (lib/familiarity.ts):
-   * userRatingCount bills at Place Details Enterprise (1,000 free a
-   * month), so they have their own day and month caps. Only the count of
-   * requests is kept: never a review count or a tier.
-   */
-  familiarity: integer("familiarity").notNull().default(0),
+});
+
+/**
+ * Place Details requests for place familiarity (lib/familiarity.ts), per
+ * Pacific day. userRatingCount bills at Place Details Enterprise (1,000
+ * free a month, shared with the pairings' opening hours), so they have
+ * their own day and month caps. Its own table, so older code that writes
+ * places_usage never needs it. Only the count of requests is kept: never
+ * a review count or a tier.
+ */
+export const placesFamiliarityUsage = pgTable("places_familiarity_usage", {
+  day: date("day").primaryKey(),
+  requests: integer("requests").notNull().default(0),
 });
 
 /**

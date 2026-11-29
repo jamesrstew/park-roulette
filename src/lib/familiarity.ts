@@ -1,69 +1,74 @@
 /**
- * Place familiarity: is a place a local staple (readers already know it),
- * known, or a discovery (worth introducing)? James, November 2026: "Be
- * careful about talking about certain places like it's the first time the
- * reader has heard of it."
+ * Place familiarity: how well known is a place to a Bend reader? A local
+ * staple (readers already know it), known, or a discovery (worth
+ * introducing). James, November 2026: "Be careful about talking about
+ * certain places like it's the first time the reader has heard of it."
  *
  * Google terms: place ids may be kept for good, but `userRatingCount` is
  * Google Maps Content, and so is anything worked out from it. So the count
  * and the tier are made fresh for each plan build or check, live in memory
- * for that one request (familiarityLookup's memo), go to the writer in the
- * plan response only, and are never written anywhere: no column, no JSON
- * field, no cache. Like social/places.ts, the count is used only to choose
- * how we talk about a place; it is never shown.
+ * for that one request only (familiarityLookup's memo; never an in-process
+ * cache across requests), go to the writer in the plan response, and are
+ * never written anywhere: no column, no JSON field, no stored report
+ * (validate.ts storableReport). Like social/places.ts, the count is used
+ * only to choose how we talk about a place; it is never shown.
  *
  * Billing: `userRatingCount` is a Place Details Enterprise field (1,000
  * free a month, then about $20 per 1,000), and a field mask bills at its
  * priciest field's SKU, so the mask is exactly FAMILIARITY_FIELDS and
  * every request is counted against its own small budget first
- * (familiarity-data.ts, places_usage.familiarity). No key, a spent budget,
- * a failed request or a place with no id: the tier is null ("unknown"),
- * the writers use neutral words, and nothing fails or waits on it.
+ * (familiarity-data.ts, places_familiarity_usage). No key, a spent
+ * budget, a failed request or a place with no id: the tier is null
+ * ("unknown"), the writers use neutral words, and nothing fails or waits
+ * on it. The 7 am send never looks familiarity up at all.
  */
 
 export const TIERS = ["staple", "known", "discovery"] as const;
 export type Tier = (typeof TIERS)[number];
 export type PlaceKind = "park" | "venue" | "business";
-export type TownSize = "bend" | "mid" | "small";
+/** Bend, a tourist town (Sisters, Sunriver), or another town. */
+export type TownSize = "bend" | "redmond" | "tourist" | "small";
 
 /**
- * Google review counts, by kind of place and size of town: at or over
- * `staple` the place is a local staple; under `discovery` it may be
- * introduced; between them it's known (neutral words).
+ * Google review counts, by kind of place and town: at or over `staple`
+ * the place is a local staple; under `discovery` it may be introduced;
+ * between them it's known (plain words).
  *
- * Why these numbers: a review count tracks foot traffic, and foot traffic
- * tracks the town. Bend (about 105,000 people, plus its visitors) has the
- * big parks families all know (Pine Nursery, Farewell Bend, Drake) in the
- * high hundreds to thousands, while a pocket neighborhood park has a few
- * dozen. Redmond (about 38,000) has roughly half the reviewers, and the
- * small towns (Sisters, La Pine, Prineville, Madras, Sunriver, Tumalo and
- * the rest, a few thousand people each) far fewer, so the same count means
- * more there. Venues (a museum, a pool, a climbing gym) draw visitors from
- * the whole region and from out of town, so they need more reviews to be
- * a staple than a park; businesses (a cafe, a brewery) sit in between.
+ * "Staple" means known to a Bend reader (most of our readers), so the
+ * bar is regional, not per town: a big Redmond or Prineville park is as
+ * well known in Bend as a big Bend one, at about the same count. Sisters
+ * and Sunriver get far more reviews from visitors than from locals, so
+ * their bar is higher. The discovery line follows each town's size: a
+ * few dozen reviews is a pocket park in Bend, an ordinary one in La Pine.
+ * Venues (a museum, a pool, a gym) draw reviews from the whole region and
+ * from out of town, so they need more than a park; businesses (a cafe, a
+ * brewery) the most. Civic staples Google under-reviews (a library, the
+ * district pool) are marked by hand in the catalog (`familiar`).
  *
- * These are a first guess, meant to be tuned: if a plan calls a place
- * families obviously know "known", lower its `staple`; if it calls a
- * pocket park a staple, raise it.
+ * A first guess, meant to be tuned once with scripts/park-place-ids.mts
+ * --tiers against James's own sense of each place.
  */
 export const FAMILIARITY: Record<
   PlaceKind,
   Record<TownSize, { staple: number; discovery: number }>
 > = {
   park: {
-    bend: { staple: 500, discovery: 100 },
-    mid: { staple: 250, discovery: 50 },
-    small: { staple: 120, discovery: 25 },
+    bend: { staple: 400, discovery: 75 },
+    redmond: { staple: 400, discovery: 50 },
+    tourist: { staple: 600, discovery: 100 },
+    small: { staple: 400, discovery: 40 },
   },
   venue: {
-    bend: { staple: 1200, discovery: 200 },
-    mid: { staple: 600, discovery: 100 },
-    small: { staple: 300, discovery: 50 },
+    bend: { staple: 600, discovery: 150 },
+    redmond: { staple: 600, discovery: 100 },
+    tourist: { staple: 1000, discovery: 200 },
+    small: { staple: 600, discovery: 75 },
   },
   business: {
-    bend: { staple: 1000, discovery: 150 },
-    mid: { staple: 500, discovery: 75 },
-    small: { staple: 250, discovery: 40 },
+    bend: { staple: 800, discovery: 100 },
+    redmond: { staple: 800, discovery: 100 },
+    tourist: { staple: 1200, discovery: 200 },
+    small: { staple: 800, discovery: 100 },
   },
 };
 
@@ -75,11 +80,12 @@ export const FAMILIARITY: Record<
  */
 export const OUR_HEAVY_FAMILIES = 20;
 
-/** Bend is big, Redmond is middling, every other town is small. */
+/** Bend (and an unknown town), Redmond, Sisters and Sunriver, the rest. */
 export function townSize(town: string | null | undefined): TownSize {
   const t = (town ?? "").trim().toLowerCase();
-  if (t === "bend") return "bend";
-  if (t === "redmond" || t === "") return "mid";
+  if (t === "" || t === "bend") return "bend";
+  if (t === "redmond") return "redmond";
+  if (t === "sisters" || t === "sunriver") return "tourist";
   return "small";
 }
 
@@ -122,9 +128,17 @@ export type FamiliarPlace = {
   kind: PlaceKind;
   /** Google's place id (ours to keep), or null: the tier is unknown. */
   placeId: string | null;
+  /**
+   * Our own judgment (the catalog's `familiar`): wins over Google, and
+   * costs no request. For civic staples Google under-reviews.
+   */
+  familiar?: Tier | null;
   /** Families with a stamp here in the last year (parks only). */
   families?: number | null;
 };
+
+/** Does this place need a request (an id, and no tier of our own)? */
+export const needsLookup = (p: FamiliarPlace) => !!p.placeId && !p.familiar;
 
 /**
  * ok: every place with an id got a tier. Otherwise why some are null:
@@ -149,19 +163,22 @@ export type LookupOpts = {
   fetchImpl?: typeof fetch;
   /** Called before every request: throws a fatal FamiliarityError when spent. */
   spend?: () => Promise<void>;
-  /** No request starts after this instant (ms). */
+  /** Nothing starts after this instant (ms), and one in flight is aborted. */
   deadline?: number;
 };
 
-/** One Place Details read: the place's review count (null: Google has none). */
+/** One Place Details read: the place's review count (null: closed for good). */
 export async function ratingCount(
   placeId: string,
   { key, fetchImpl = fetch, spend, deadline }: LookupOpts,
 ): Promise<number | null> {
   if (!key) throw new FamiliarityError("No Places key", true, "no_key");
-  if (deadline != null && Date.now() > deadline)
+  if (deadline != null && Date.now() >= deadline)
     throw new FamiliarityError("Out of time", true, "api_error");
   await spend?.();
+  const signals = [AbortSignal.timeout(5_000)];
+  if (deadline != null)
+    signals.push(AbortSignal.timeout(Math.max(1, deadline - Date.now())));
   const res = await fetchImpl(
     `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
     {
@@ -169,7 +186,7 @@ export async function ratingCount(
         "x-goog-api-key": key,
         "x-goog-fieldmask": FAMILIARITY_FIELDS.join(","),
       },
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.any(signals),
       cache: "no-store",
     },
   );
@@ -195,8 +212,8 @@ export async function ratingCount(
 /**
  * A request-scoped lookup: each place id is read at most once, every
  * failure is a null tier (never a throw), and after a fatal problem (no
- * key, the budget) nothing more is asked. Make a new one per plan build
- * or check; never keep it.
+ * key, the budget, the deadline) nothing more is asked. Make a new one
+ * per plan build or check; never keep it past the request.
  */
 export function familiarityLookup(o: LookupOpts) {
   const memo = new Map<string, Promise<number | null>>();
@@ -222,6 +239,7 @@ export function familiarityLookup(o: LookupOpts) {
   };
   return {
     async tier(place: FamiliarPlace): Promise<Tier | null> {
+      if (place.familiar) return place.familiar;
       if (!place.placeId) return null;
       return tierFor(
         await count(place.placeId),
@@ -245,42 +263,125 @@ export async function tiersFor(
   return out;
 }
 
+/**
+ * The first `max` places that cost a request, plus places that cost
+ * nothing (no id, or a tier of our own), in order.
+ */
+export function capLookups<T extends FamiliarPlace>(
+  places: readonly T[],
+  max: number,
+  freeMax = max * 2,
+): T[] {
+  let paid = 0;
+  let free = 0;
+  return places.filter((p) =>
+    needsLookup(p) ? ++paid <= max : ++free <= freeMax,
+  );
+}
+
 // --- What the writers do with it -----------------------------------------
 
-/** The writer guidance, in the plans and the routines' files. */
+const NO_TEMPLATES =
+  "Don't introduce it, and don't say 'you know', 'needs no introduction', 'an old favorite' or 'a classic'.";
+
+/** The Thursday writer's guidance (plan.familiarity.guidance). */
 export const FAMILIARITY_GUIDANCE = {
-  staple:
-    'A local staple: most readers already know it. Talk about it like they do ("you know Pine Nursery"), or give a reason to go back now (this weekend\'s thing, the season, what changed). Never meet, discover, have you heard of, tucked away, little-known, you might not know, introducing, a new favorite or worth finding.',
+  staple: `A local staple. Name it the way a neighbor would, with no setup: lead with this week's reason or one insider detail from the plan (a change only when the plan or Heads up has it). ${NO_TEMPLATES}`,
   known:
-    "Known around town: neutral words. Say what it has and why this week, without introducing it or assuming everyone's been.",
+    "Known around town. Name it plainly. A one-clause pointer to where it is is fine.",
   discovery:
-    "Less trafficked: you may introduce it (where it is, what it's like, why it's worth the drive) so families can find it. Still never hidden gem.",
+    "Less well known: you may introduce it. Say where it is and what it has. Call it worth the drive only for a real destination or when it's paired with another stop; for a small park, give a reason you'd be nearby. Never claim most families haven't been, and never hidden gem.",
   unknown:
-    "No familiarity this time (null): neutral words, as for known. Don't introduce it and don't assume everyone's been.",
+    "Unknown this time (null): neutral words. Name it plainly; don't introduce it, and don't assume everyone's been.",
+} as const;
+
+/**
+ * The Instagram park post's guidance (rules.familiarity). The park post
+ * refuses events, days and superlatives, so nothing about this weekend,
+ * what changed or the drive.
+ */
+export const SOCIAL_FAMILIARITY_GUIDANCE = {
+  staple: `A local staple. Lead with the trait that fits this season. No setup, no introduction. ${NO_TEMPLATES}`,
+  known:
+    "Known around town. Name it plainly. A one-clause pointer to where it is (its neighborhood trait) is fine.",
+  discovery:
+    "Less well known: you may introduce it. Say where it is (its neighborhood trait) and what it has. Never hidden gem.",
+  unknown:
+    "Unknown this time (null): neutral words. Name it plainly; don't introduce it, and don't assume everyone's been.",
 } as const;
 
 // --- The checkers' rule --------------------------------------------------
+
+type PhraseRule = { re: RegExp; unless?: RegExp };
+
+/** A "most families haven't" claim is about news, not the place, with these. */
+const ABOUT_NEWS = /\b(?:new|since)\b/i;
 
 /**
  * Words that introduce a place as new to the reader: fine for a
  * discovery, wrong for a staple. Tight on purpose (each one tested both
  * ways): "kids discover fossils", "the children's discovery space", "meet
- * Santa" and "worth the drive" all pass.
+ * Santa", "did you know", "check out", "worth the drive", "tucked away
+ * from the wind" and "most families don't know the restrooms close" all
+ * pass.
  */
-const INTRO_PHRASES: RegExp[] = [
-  /\b(?:have you|you(?:'ve| have)? (?:probably )?never|you (?:may|might) not have|ever) heard of\b/i,
-  /\btucked[- ]away\b/i,
-  /\b(?:little|lesser)[- ]known\b/i,
-  /\byou (?:may|might) not (?:know|have (?:been|tried|found|seen))\b|\byou probably don't know\b/i,
-  /\b(?:most|many) (?:families|parents|people|locals|folks) (?:haven't|have not|have never|never|don't know|do not know)\b/i,
-  /\b(?:few|not many) (?:families|parents|people|locals|folks) (?:know|have (?:been|tried|found))\b/i,
-  /\bintroduce (?:you|your family|your kids|y'all) to\b/i,
-  /\b(?:a|your) new (?:family |local )?favorite\b/i,
-  /\bworth (?:finding|seeking out|tracking down|hunting down|discovering)\b/i,
-  /\b(?:best|well)[- ]kept secret\b|\b(?:local|little) secret\b|\bsecret spot\b/i,
-  /\boff the beaten (?:path|track)\b|\b(?:under|off) the radar\b/i,
-  /\b(?:yet|waiting) to be (?:discovered|found)\b|\bwaiting for you to (?:discover|find)\b/i,
-  /\bif you haven't (?:been|tried it|tried|found it|discovered it)(?: there)? yet\b/i,
+const INTRO_PHRASES: PhraseRule[] = [
+  {
+    re: /\b(?:have you|you(?:'ve| have)? (?:probably )?never|you (?:may|might) not have|ever) heard of\b/i,
+  },
+  // Placed somewhere out of the way, not sheltered ("tucked away from the
+  // wind") or a description ("the tucked-away toddler area").
+  {
+    re: /\btucked[- ]away(?=\s*(?:[.,;:!?)]|$)|\s+(?:in|off|behind)\b)/i,
+  },
+  { re: /\b(?:little|lesser)[- ]known\b/i },
+  {
+    re: /\byou (?:may|might) not (?:know|have (?:been|tried|found|seen))\b|\byou probably don't know\b/i,
+  },
+  {
+    re: /\b(?:most|many) (?:families|parents|people|locals|folks) (?:haven't|have not|have never|never|don't|do not)(?: yet)? (?:been|tried|found|heard of|know about (?:it|this|the place))\b/i,
+    unless: ABOUT_NEWS,
+  },
+  {
+    re: /\b(?:few|not many) (?:families|parents|people|locals|folks) (?:know|have (?:been|tried|found))\b/i,
+    unless: ABOUT_NEWS,
+  },
+  {
+    re: /\bintroduce (?:you|your family|your kids|y'all) to\b|\b(?:let me|let us|allow (?:me|us) to) introduce\b/i,
+  },
+  {
+    re: /\b(?:a|your)(?: family's| kids'| family| local)? (?:next|new)(?: family| local)? favorite\b|\b(?:your|a) (?:family's|kids') favorite\b/i,
+  },
+  {
+    re: /\bworth (?:finding|seeking out|tracking down|hunting down|discovering)\b/i,
+  },
+  { re: /\b(?:best|well)[- ]kept secret\b|\blocal secret\b|\bsecret spot\b/i },
+  {
+    re: /\boff the beaten (?:path|track)\b|\b(?:under|off)[- ]the[- ]radar\b/i,
+  },
+  {
+    re: /\b(?:yet|waiting) to be (?:discovered|found)\b|\bwaiting for you to (?:discover|find)\b/i,
+  },
+  {
+    re: /\bif you(?:'ve| have)?(?: not|n't| never)? (?:been|tried|made it|visited)\b/i,
+  },
+  { re: /^(?:you )?haven't been (?:to|out)\b[^.!?]*\byet\b/i },
+  { re: /\b(?:ever|have you) (?:been|tried|visited|made it)\b/i },
+  { re: /\bhaven't made it (?:to|out)\b/i },
+  { re: /\b(?:underrated|overlooked|unsung)\b|\bstumbled (?:on|upon)\b/i },
+  { re: /\b(?:add|put) (?:it|this one) (?:to|on) your list\b/i },
+  { re: /\bhidden\b/i },
+];
+
+/**
+ * Templates that tell instead of show, at any tier: a nudge (a warning),
+ * never a cut. "You know Pine Nursery", "needs no introduction".
+ */
+const TELLING: RegExp[] = [
+  /\b[Yy]ou (?:already |all )?know (?=[A-Z])/,
+  /\bneeds no introduction\b/i,
+  /\beveryone(?:'s| has) been\b/i,
+  /\bold favorite\b/i,
 ];
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -297,6 +398,52 @@ export function placeNames(p: Pick<FamiliarPlace, "name" | "aliases">) {
   return [...out].filter((n) => n.trim().length >= 3);
 }
 
+type Span = { start: number; end: number };
+type Hit = Span & { phrase: string };
+
+/** Every place of these names in the sentence. */
+function nameSpans(s: string, names: readonly string[]): Span[] {
+  const out: Span[] = [];
+  for (const n of names)
+    for (const m of s.matchAll(
+      new RegExp(`(?<![\\w'])${esc(norm(n))}(?![\\w])`, "gi"),
+    ))
+      out.push({ start: m.index, end: m.index + m[0].length });
+  return out;
+}
+
+/** Introduction words in this sentence, where they are. */
+function introHits(s: string, names: readonly string[], implied: boolean) {
+  const out: Hit[] = [];
+  for (const { re, unless } of INTRO_PHRASES) {
+    if (unless?.test(s)) continue;
+    const m = s.match(re);
+    if (m?.index != null)
+      out.push({ phrase: m[0], start: m.index, end: m.index + m[0].length });
+  }
+  // Meet, discover, introducing, say hello to, get to know: only right
+  // before the place (or "this park" under its heading), so "meet Santa",
+  // "meet a park ranger" and "kids discover fossils" pass.
+  const verbs = "meet|discover|introducing|say hello to|get to know";
+  const targets = [
+    ...names.map((n) => esc(norm(n))),
+    ...(implied
+      ? ["(?:this|our) (?:park|playground|spot|place|museum|pool|library)"]
+      : []),
+  ];
+  if (targets.length) {
+    const m = s.match(
+      new RegExp(
+        `\\b(?:${verbs})\\s+(?:the\\s+)?(?:${targets.join("|")})\\b`,
+        "i",
+      ),
+    );
+    if (m?.index != null)
+      out.push({ phrase: m[0], start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
 /** Words that introduce this place in this sentence ([] when none). */
 export function introPhrases(
   sentence: string,
@@ -304,32 +451,14 @@ export function introPhrases(
   /** The sentence sits under the place's own heading (it's about it). */
   implied = false,
 ): string[] {
-  const s = norm(sentence);
-  const out: string[] = [];
-  for (const re of INTRO_PHRASES) {
-    const m = s.match(re);
-    if (m) out.push(m[0]);
-  }
-  // Meet, discover, introducing, say hello to, get to know: only right
-  // before the place (or "this park" under its heading), so "meet Santa"
-  // and "kids discover fossils" pass.
-  const verbs = "meet|discover|introducing|say hello to|get to know";
-  const targets = [
-    ...names.map(esc),
-    ...(implied
-      ? ["(?:this|our|a) (?:park|playground|spot|place|museum|pool|library)"]
-      : []),
+  return [
+    ...new Set(introHits(norm(sentence), names, implied).map((h) => h.phrase)),
   ];
-  if (targets.length) {
-    const re = new RegExp(
-      `\\b(?:${verbs})\\s+(?:the\\s+)?(?:${targets.join("|")})\\b`,
-      "i",
-    );
-    const m = s.match(re);
-    if (m) out.push(m[0]);
-  }
-  return [...new Set(out)];
 }
+
+const gap = (a: Span, b: Span) =>
+  a.end <= b.start ? b.start - a.end : b.end <= a.start ? a.start - b.end : 0;
+const inside = (a: Span, b: Span) => a.start >= b.start && a.end <= b.end;
 
 /** Sentences, for the rule: a phrase counts only next to the place. */
 export function sentencesIn(text: string): string[] {
@@ -341,39 +470,85 @@ export function sentencesIn(text: string): string[] {
 
 /** Does this sentence name the place (any of its names, whole words)? */
 export function namesPlace(sentence: string, names: readonly string[]) {
-  const s = norm(sentence);
-  return names.some((n) =>
-    new RegExp(`(?<![\\w'])${esc(norm(n))}(?![\\w])`, "i").test(s),
-  );
+  return nameSpans(norm(sentence), names).length > 0;
 }
 
+export type StapleProblem = {
+  place: string;
+  /** Every introduction phrase found for this place in the sentence. */
+  phrases: string[];
+  sentence: string;
+};
+
 /**
- * Introduction words next to a staple in this text: each sentence that
- * names a staple (or every sentence, under that staple's own heading)
- * and introduces it. One message per sentence.
+ * Introduction words for a staple in this text, per sentence. A phrase
+ * belongs to the nearest place name in its sentence: "Pine Nursery is
+ * packed, so try little-known Larkspur Park" is about Larkspur. With no
+ * name in the sentence, a phrase belongs to the staple whose heading the
+ * text sits under (the Wheel Pick's why now). Words inside a name
+ * ("Hidden Hills Park") never count.
  */
 export function stapleIntroProblems(
   text: string,
   staples: readonly Pick<FamiliarPlace, "name" | "aliases" | "ref">[],
-  /** The staple this text sits under (the Wheel Pick's why now), if any. */
+  /** The staple this text sits under, if any. */
   heading?: string | null,
-): { place: string; phrase: string; sentence: string }[] {
-  const out: { place: string; phrase: string; sentence: string }[] = [];
-  for (const sentence of sentencesIn(text))
+  /** Every other place name the copy could name (parks, venues). */
+  others: readonly string[] = [],
+): StapleProblem[] {
+  const out: StapleProblem[] = [];
+  for (const sentence of sentencesIn(text)) {
+    const s = norm(sentence);
     for (const p of staples) {
       const names = placeNames(p);
+      const own = new Set(names.map((n) => n.toLowerCase()));
+      const mine = nameSpans(s, names);
+      const theirs = nameSpans(
+        s,
+        others.filter((o) => !own.has(o.toLowerCase())),
+      ).filter((o) => !mine.some((m) => inside(o, m)));
       const implied = heading === p.ref;
-      if (!implied && !namesPlace(sentence, names)) continue;
-      const phrases = introPhrases(sentence, names, implied);
+      if (!mine.length && !(implied && !theirs.length)) continue;
+      const phrases = introHits(s, names, implied)
+        .filter((h) => ![...mine, ...theirs].some((n) => inside(h, n)))
+        .filter((h) => {
+          if (!mine.length) return true;
+          const near = Math.min(...mine.map((m) => gap(h, m)));
+          return !theirs.some((o) => gap(h, o) < near);
+        })
+        .map((h) => h.phrase);
       if (phrases.length) {
-        out.push({ place: p.name, phrase: phrases[0], sentence });
+        out.push({ place: p.name, phrases: [...new Set(phrases)], sentence });
         break;
       }
     }
+  }
   return out;
 }
 
-/** The checkers' message (the rule, never a count). */
-export function stapleIntroMessage(p: { place: string; phrase: string }) {
-  return `"${p.phrase}" introduces ${p.place} as if it's new to readers. The plan's familiarity says most already know it: talk about it like they do, or give a reason to go back now.`;
+/** "You know Pine Nursery", "needs no introduction": telling, any tier. */
+export function tellingPhrases(text: string): string[] {
+  const t = norm(text);
+  return TELLING.flatMap((re) => t.match(re)?.[0].trim() ?? []);
+}
+
+export const TELLING_MESSAGE = (phrase: string) =>
+  `"${phrase}" tells the reader they know the place instead of showing it. Name it the way a neighbor would and lead with this week's reason or one detail from the plan.`;
+
+/** The example fix, in every staple message. */
+const FIX_EXAMPLE = `"Pine Nursery's big field is the snow-fort spot Saturday."`;
+
+/**
+ * The writer-facing message: which part, what happens, every phrase, the
+ * sentence and the fix (the rule, never a count). `what` is "fails the
+ * check" or "will be cut".
+ */
+export function stapleIntroMessage(
+  label: string,
+  what: string,
+  p: StapleProblem,
+): string {
+  const words = p.phrases.map((w) => `"${w}"`).join(", ");
+  const short = placeNames({ name: p.place }).at(-1) ?? p.place;
+  return `${label} ${what}: ${words} ${p.phrases.length > 1 ? "introduce" : "introduces"} ${p.place}, a place most readers already know. In: "${p.sentence}". Drop the setup and lead with this week's reason or one detail from the plan, e.g. ${FIX_EXAMPLE} Don't write "you know ${short}."`;
 }
