@@ -1,0 +1,220 @@
+import { z } from "zod";
+
+/**
+ * A reel spec: everything a reel says, in one JSON file
+ * (scripts/reels/specs/<id>.json). The drafter (scripts/reels/draft.mts)
+ * writes one with the picks and their facts and every line empty; the
+ * weekly routine (.claude/commands/reel-week.md) writes the lines; the
+ * renderer (scripts/reels/render.mts) refuses a spec that isn't finished.
+ * Pure: no server imports, so tests and scripts share it.
+ *
+ * Text is plain text. A "\n" is a hand-made line break, and lines are
+ * never wrapped for you: a line that doesn't fit is shrunk a little, or
+ * the render fails. In the title, *one word* gets the yellow highlight.
+ */
+
+export const REEL_KINDS = ["countdown", "weekend"] as const;
+export type ReelKind = (typeof REEL_KINDS)[number];
+
+/** Only "crayon" is built. "snow" and "map" are TODO hooks for later looks. */
+export const THEMES = ["crayon", "snow", "map"] as const;
+export const BUILT_THEMES: ReadonlySet<string> = new Set(["crayon"]);
+
+export const ITEM_KINDS = ["park", "venue", "place", "event"] as const;
+
+/** Hard limits a writer can see without a browser (the render also measures). */
+export const LIMITS = {
+  /** Characters on one line of a card's line (about 21 fit at 62 px). */
+  sayChars: 24,
+  /** Lines in a card's line; with a kid line too, each gets fewer. */
+  sayLines: 4,
+  sayLinesPaired: 3,
+  /** A place's name, on one line. */
+  nameChars: 22,
+  /** The hook, the beat before #1 and the end: lines and characters. */
+  callLines: 3,
+  callChars: 26,
+  titleLines: 2,
+  titleChars: 28,
+  subChars: 40,
+  /** A chip: "SAT 10 AM", "Downtown library". */
+  chipChars: 24,
+} as const;
+
+const Text = z.string();
+
+export const ReelItem = z.strictObject({
+  /** Rank (countdown: 1..5, #1 is the top) or order (weekend: 1..4). */
+  n: z.number().int().min(1).max(5),
+  kind: z.enum(ITEM_KINDS).default("park"),
+  /** parks.json / indoor-places.json / kid_events slug, when there is one. */
+  slug: z.string().optional(),
+  name: Text,
+  /** An <Icon> name from src/components/icons. */
+  icon: z.string(),
+  /** A second, smaller doodle on the card. */
+  icon2: z.string().optional(),
+  /** Our family's line (the parent's, when there's a kid line too). */
+  say: Text,
+  /** The kid's line ("Kid vs. parent" reels): shown above `say`. */
+  sayKid: z.string().optional(),
+  /** Weekend events: when and where, filled from data, never typed. */
+  when: z.string().optional(),
+  where: z.string().optional(),
+  /** The verified facts the line was written from (never on screen). */
+  facts: z.array(z.string()).optional(),
+});
+export type ReelItem = z.infer<typeof ReelItem>;
+
+export const ReelSpec = z.strictObject({
+  /** "2026-11-favorites": the Blob folder, the row id and the page URL. */
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,60}$/),
+  kind: z.enum(REEL_KINDS).default("countdown"),
+  theme: z.enum(THEMES).default("crayon"),
+  /** The Monday of the week it's for (YYYY-MM-DD). */
+  week: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  /** What it's about, from data/reels-backlog.json ("favorites"). */
+  topic: z.string().optional(),
+  /** Where the picks came from: parks, indoor, pairings, events. */
+  source: z.string().optional(),
+  title: Text,
+  sub: Text.default(""),
+  hook: Text,
+  /** The beat before #1 (countdown only). */
+  drum: Text.default("And #1 is..."),
+  end: Text,
+  items: z.array(ReelItem).min(1).max(5),
+  caption: Text,
+  songMood: Text,
+  songIdeas: z.array(z.string()).default([]),
+});
+export type ReelSpec = z.infer<typeof ReelSpec>;
+export type ReelSpecInput = z.input<typeof ReelSpec>;
+
+export type ParseResult =
+  { ok: true; spec: ReelSpec } | { ok: false; problems: string[] };
+
+/** The JSON's shape (a draft with empty lines parses fine). */
+export function parseSpec(json: unknown): ParseResult {
+  const r = ReelSpec.safeParse(json);
+  if (r.success) return { ok: true, spec: r.data };
+  return {
+    ok: false,
+    problems: r.error.issues.map(
+      (i) => `${i.path.join(".") || "spec"}: ${i.message}`,
+    ),
+  };
+}
+
+export const linesOf = (s: string) => s.split("\n");
+
+/** The title without its *highlight* marks. */
+export const plainTitle = (s: string) => s.replace(/\*/g, "");
+
+/** Items in the order they're shown: #5 first in a countdown. */
+export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
+  const items = [...spec.items];
+  return spec.kind === "countdown"
+    ? items.sort((a, b) => b.n - a.n)
+    : items.sort((a, b) => a.n - b.n);
+}
+
+/**
+ * Everything that stops a render, in words a writer can act on. Empty
+ * means ready. `isIcon` checks icon names (the renderer passes the real
+ * kit's check; tests may pass their own).
+ */
+export function renderProblems(
+  spec: ReelSpec,
+  isIcon: (name: string) => boolean,
+): string[] {
+  const out: string[] = [];
+  const text = (
+    where: string,
+    s: string,
+    max: { lines: number; chars: number },
+  ) => {
+    if (!s.trim()) {
+      out.push(`${where} is empty`);
+      return;
+    }
+    if (/[<>]/.test(s))
+      out.push(`${where} has < or >: plain text only, "\\n" breaks a line`);
+    const lines = linesOf(s);
+    if (lines.length > max.lines)
+      out.push(`${where} has ${lines.length} lines (at most ${max.lines})`);
+    lines.forEach((l, i) => {
+      if (!l.trim()) out.push(`${where} line ${i + 1} is blank`);
+      if (l.length > max.chars)
+        out.push(
+          `${where} line ${i + 1} is too long (${l.length} characters, at most ${max.chars}): "${l}". ${max.lines > 1 ? 'Break it by hand with "\\n"' : "Shorten it"}`,
+        );
+    });
+  };
+
+  if (!BUILT_THEMES.has(spec.theme))
+    out.push(`theme "${spec.theme}" isn't built yet (only "crayon")`);
+  text("title", plainTitle(spec.title), {
+    lines: LIMITS.titleLines,
+    chars: LIMITS.titleChars,
+  });
+  if ((spec.title.match(/\*/g) ?? []).length % 2)
+    out.push("title has an unmatched * (wrap one word: *favorite*)");
+  if (spec.sub) text("sub", spec.sub, { lines: 1, chars: LIMITS.subChars });
+  // A countdown's calls sit low (y 1380): two lines fit above the caption.
+  const call = {
+    lines: spec.kind === "countdown" ? 2 : LIMITS.callLines,
+    chars: LIMITS.callChars,
+  };
+  text("hook", spec.hook, call);
+  text("end", spec.end, call);
+  if (spec.kind === "countdown") text("drum", spec.drum, call);
+  if (!spec.caption.trim()) out.push("caption is empty");
+  if (!spec.songMood.trim()) out.push("songMood is empty");
+
+  const ns = spec.items.map((i) => i.n).sort((a, b) => a - b);
+  const want = spec.kind === "countdown" ? 5 : null;
+  if (want && spec.items.length !== want)
+    out.push(
+      `a countdown has exactly ${want} items (this has ${spec.items.length})`,
+    );
+  if (
+    spec.kind === "weekend" &&
+    (spec.items.length < 3 || spec.items.length > 4)
+  )
+    out.push(
+      `a weekend reel has 3 or 4 events (this has ${spec.items.length})`,
+    );
+  if (ns.some((n, i) => n !== i + 1))
+    out.push(
+      `items must be numbered 1..${spec.items.length} once each (got ${ns.join(", ")})`,
+    );
+
+  for (const it of spec.items) {
+    const at = `#${it.n} ${it.name || "(no name)"}`;
+    text(`${at}: name`, it.name, { lines: 1, chars: LIMITS.nameChars });
+    const paired = it.sayKid !== undefined;
+    const sayMax = {
+      lines: paired ? LIMITS.sayLinesPaired : LIMITS.sayLines,
+      chars: LIMITS.sayChars,
+    };
+    text(`${at}: say`, it.say, sayMax);
+    if (paired) text(`${at}: sayKid`, it.sayKid!, sayMax);
+    if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);
+    if (it.icon2 !== undefined && !isIcon(it.icon2))
+      out.push(`${at}: icon2 "${it.icon2}" isn't in the kit`);
+    if (spec.kind === "weekend" && !it.when?.trim())
+      out.push(
+        `${at}: a weekend event needs "when" (from the events data, never typed)`,
+      );
+    for (const k of ["when", "where"] as const) {
+      const v = it[k];
+      if (v !== undefined)
+        text(`${at}: ${k}`, v, { lines: 1, chars: LIMITS.chipChars });
+    }
+  }
+  return out;
+}

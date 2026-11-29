@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Icon } from "@/components/icons";
 import { Suspense } from "react";
 import { AdminQueue } from "@/components/admin/AdminQueue";
 import { CrayonLoading } from "@/components/Loading";
@@ -31,6 +33,14 @@ async function Admin() {
   ]);
   return (
     <div className="flex flex-col gap-8">
+      <nav className="flex flex-wrap gap-2">
+        <Link href="/admin/reels" className="chip min-h-11">
+          <Icon name="video" size={20} /> Reels
+        </Link>
+        <Link href="/admin/growth" className="chip min-h-11">
+          <Icon name="trophy" size={20} /> Growth
+        </Link>
+      </nav>
       <AdminQueue queue={queue} />
       <AdminStats
         stats={stats}

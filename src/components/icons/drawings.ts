@@ -958,6 +958,24 @@ export const DRAWINGS = {
     solid("paper", circle(6.2, 18.6, 0.8)),
     solid("paper", circle(18, 18.6, 0.8)),
   ],
+  // A little steam engine (Al Moody's climb-on train; reels).
+  train: [
+    line("M4.4 3 C5.4 1.8 7.4 1.8 8.4 3", { w: 1.3 }),
+    solid("ink", "M5 4.2 L7.8 4.2 L7.3 9.8 L5.5 9.8 Z"),
+    ...shape("red", rect(9.8, 4, 7, 6.2, 0.4), { w: 1.8 }),
+    solid("paper", rect(11.5, 5.4, 3.6, 2.6, 0.4)),
+    ...shape("red", "M2.6 9.8 L19 9.8 L21.4 13.2 L21.4 17 L2.6 17 Z", {
+      w: 2,
+    }),
+    solid("yellow", "M3.4 12.6 L20.6 12.6 L20.6 14.2 L3.4 14.2 Z"),
+    solid("blue", circle(7, 18.4, 2.4)),
+    solid("blue", circle(16.4, 18.4, 2.4)),
+    ink(circle(7, 18.4, 2.4), { w: 1.5 }),
+    ink(circle(16.4, 18.4, 2.4), { w: 1.5 }),
+    solid("ink", circle(7, 18.4, 0.7)),
+    solid("ink", circle(16.4, 18.4, 0.7)),
+    ink("M21.4 17 L22.8 19.6", { w: 1.8 }),
+  ],
   // A swim ring (park pairings: an indoor pool; drops read as rain).
   swim_ring: [
     ...shape("red", circle(12, 12, 9.4)),

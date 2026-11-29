@@ -1477,3 +1477,47 @@ export const growthSnapshots = pgTable(
     ),
   ],
 );
+
+/**
+ * Weekly Instagram reels (docs/reels.md, scripts/reels/): our own
+ * marketing videos, never anyone's data. The spec is everything the reel
+ * says; the video and cover live in the private Blob store under
+ * reels/<id>/ and only reach a browser through /admin/reels/<id>/<file>
+ * (admins only, a short-lived signed link). feedback is James's per-line
+ * verdicts, keyed by item number: { "3": { ok: false, note: "..." } }.
+ */
+export const reels = pgTable(
+  "reels",
+  {
+    /** The spec's id ("2026-11-favorites"). */
+    id: text("id").primaryKey(),
+    /** The Monday of the week it's for. */
+    week: date("week").notNull(),
+    topic: text("topic").notNull(),
+    spec: jsonb("spec").notNull(),
+    /** Blob pathnames (private store), never URLs. */
+    videoPath: text("video_path").notNull(),
+    coverPath: text("cover_path").notNull(),
+    caption: text("caption").notNull(),
+    status: text("status", { enum: ["draft", "ready", "posted"] })
+      .notNull()
+      .default("ready"),
+    feedback: jsonb("feedback")
+      .$type<Record<string, { ok: boolean; note: string }>>()
+      .notNull()
+      .default({}),
+    /** Bumped on every re-render, so James can tell it's the new one. */
+    version: integer("version").notNull().default(1),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("reels_week_idx").on(t.week),
+    check("reels_status", sql`${t.status} in ('draft', 'ready', 'posted')`),
+  ],
+);
