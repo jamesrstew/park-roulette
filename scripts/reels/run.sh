@@ -50,14 +50,16 @@ exec > >(tee -a "$LOG") 2>&1
 # launchd starts with a bare PATH: Homebrew (ffmpeg, git) and the newest
 # nvm Node bin that has the claude CLI (pnpm and vercel sit beside it or in
 # ~/Library/pnpm).
-PATH="${PR_REELS_EXTRA_PATH:+$PR_REELS_EXTRA_PATH:}/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 for bin in $(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V -r); do
   if [ -x "$bin/claude" ]; then
     PATH="$bin:$PATH"
     break
   fi
 done
-[ -d "$HOME/Library/pnpm" ] && PATH="$PATH:$HOME/Library/pnpm"
+if [ -d "$HOME/Library/pnpm" ]; then PATH="$PATH:$HOME/Library/pnpm"; fi
+# Test stubs (PR_REELS_EXTRA_PATH) come before everything.
+if [ -n "${PR_REELS_EXTRA_PATH:-}" ]; then PATH="$PR_REELS_EXTRA_PATH:$PATH"; fi
 export PATH
 
 notify() {
