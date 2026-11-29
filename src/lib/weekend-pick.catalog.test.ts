@@ -321,7 +321,8 @@ describe("every real name, every kind of weekend", () => {
     expect(dropped.length / away, dropped.slice(0, 5).join("\n")).toBeLessThan(
       0.02,
     );
-  });
+    // Thousands of texts: about 6 s on CI (the 5 s default failed main).
+  }, 30_000);
   it("every catalog venue, as an Indoor pick", () => {
     for (const v of CATALOG.venues)
       for (const s of INDOOR_WEEKS)

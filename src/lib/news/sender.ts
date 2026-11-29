@@ -45,6 +45,7 @@ import { listedEventsCount } from "./events-count";
 import {
   NEWS_NAME,
   postImageUrl,
+  postalOnly,
   renderHtml,
   renderText,
   weatherImageUrl,
@@ -217,7 +218,12 @@ async function step(
 
   if (settings.dryRun) return dryRun(issue, render(body, number, true, images));
 
-  if (!process.env.RESEND_API_KEY || !process.env.NEWS_POSTAL_ADDRESS) {
+  // The footer prints the address without the company's name, so a
+  // setting that's only the name would send no address at all.
+  if (
+    !process.env.RESEND_API_KEY ||
+    !postalOnly(process.env.NEWS_POSTAL_ADDRESS)
+  ) {
     const why =
       "RESEND_API_KEY or NEWS_POSTAL_ADDRESS isn't set, so a live send can't go out.";
     return last ? skip(gate.date, why) : idle(why);

@@ -276,6 +276,12 @@ export type CalendarFlags = {
    * Plans stored before November 2026 have none.
    */
   greeting?: Greeting | null;
+  /**
+   * The opener for every week (news/hello.ts): the holiday's greeting,
+   * else a season line, else the Thursday rotation. Set by the plan;
+   * plans stored before December 2026 have none.
+   */
+  hello?: { opener: string; occasion: string | null };
 };
 
 export function calendarFlags(

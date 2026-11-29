@@ -1,5 +1,6 @@
 import "server-only";
 import { CATALOG, type WeatherLabel } from "./catalog";
+import { weekHello } from "./hello";
 import {
   closerToHome,
   cooldownState,
@@ -169,7 +170,9 @@ async function buildPlan(
   return {
     issue_date: issueDate,
     generated_at: now.toISOString(),
-    calendar: calendarFlags(issueDate, CATALOG),
+    calendar: ((c) => ({ ...c, hello: weekHello(issueDate, c.greeting) }))(
+      calendarFlags(issueDate, CATALOG),
+    ),
     weather: {
       ok: Object.keys(forecast).length > 0,
       source: "api.weather.gov",

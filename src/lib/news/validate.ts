@@ -27,6 +27,7 @@ import {
   wordCount,
 } from "./issue";
 import type { Plan } from "./plan-types";
+import { opensWithGreeting, openerShape } from "./hello";
 import { weekdayOf, weekendOf } from "./time";
 import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
@@ -356,6 +357,100 @@ const EMOJI = new RegExp("\\p{Extended_Pictographic}", "u");
 function shouting(s: string): boolean {
   const ok = new Set(["SHARC", "OMSI", "BPRD", "RAPRD", "USFS"]);
   return (s.match(/\b[A-Z]{4,}\b/g) ?? []).some((w) => !ok.has(w));
+}
+
+/**
+ * A preview whose first word or two are the bad weather ("Rain is
+ * forecast...", "Cold, wet Saturday"), but not a plan that only sounds
+ * like it ("Ice skating Friday", "Wind down with The Nutcracker").
+ */
+export function badWeatherFirst(preview: string): boolean {
+  const first = preview
+    .trim()
+    .replace(/^["'“‘]+/, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ");
+  const rest = preview.trim().replace(/^["'“‘]+/, "");
+  const at = first.search(
+    new RegExp(`\\b${BAD_WEATHER_WORD.source.slice(1)}`, "i"),
+  );
+  if (at < 0) return false;
+  // The word with what follows it, so a plan that only sounds like the
+  // weather passes ("Free ice skating", "Cold Springs Park").
+  return (
+    BAD_WEATHER_WORD.test(rest.slice(at)) && !NOT_WEATHER.test(rest.slice(at))
+  );
+}
+
+const BAD_WEATHER_WORD =
+  /^(?:rain|rainy|showers?|storms?|stormy|wind|windy|cold|chilly|freezing|wet|gr[ae]y|smoke|smoky|haze|hazy|ice|icy|sleet|slush)\b/i;
+const NOT_WEATHER =
+  /^(?:ice (?:skating|skate|rink|show)|wind down|storm (?:the|king)|cold springs|windy point|wet paint|grey's|gray's|smoke[- ]?(?:free|jumpers?))\b/i;
+
+/** "in Bend", "in downtown Bend"; not "in Bend Park" or "in Bend-La Pine". */
+const IN_BEND =
+  /(?<!\b(?:live|lives|living|residents?|schools?|work|works)\s)\bin (?:downtown |central )?Bend\b(?![-'’]|\s+(?:Park|Parks|Factory|Library|schools?)\b)/i;
+const OTHER_TOWN =
+  /\b(?:Redmond|Sisters|Madras|Prineville|La Pine|Sunriver|Tumalo|Terrebonne|Culver|Crooked River Ranch|Mt\.? Bachelor|Mount Bachelor|Black Butte|Camp Sherman|Powell Butte|Warm Springs|Portland|Eugene|Salem)\b/i;
+
+/** The writer's own sentences, by unit: no names, places, hours or prices. */
+function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
+  const t = (...xs: (string | undefined)[]) =>
+    xs.filter((x): x is string => !!x);
+  return [
+    { key: "subject", texts: t(issue.subject) },
+    { key: "preview", texts: t(issue.preview) },
+    { key: "hello", texts: t(issue.hello.text) },
+    ...(issue.weekend_ahead?.note
+      ? [{ key: "weekend_note", texts: t(issue.weekend_ahead.note) }]
+      : []),
+    ...(issue.bullets ?? []).map((b, i) => ({
+      key: `bullets.${i}`,
+      texts: t(b),
+    })),
+    {
+      key: "wheel_pick",
+      texts: t(
+        issue.wheel_pick.why_now,
+        issue.wheel_pick.who_for,
+        issue.wheel_pick.bring,
+      ),
+    },
+    ...(issue.plan_b
+      ? [
+          {
+            key: "plan_b",
+            texts: t(
+              issue.plan_b.title,
+              issue.plan_b.text,
+              issue.plan_b.why_kids,
+              issue.plan_b.tip,
+            ),
+          },
+        ]
+      : []),
+    ...(issue.heads_up ?? []).map((h, i) => ({
+      key: `heads_up.${i}`,
+      texts: t(h.text),
+    })),
+    ...(issue.weekend ?? []).map((w, i) => ({
+      key: `weekend.${i}`,
+      texts: t(w.what),
+    })),
+    { key: "passport", texts: t(issue.passport.text) },
+    { key: "signoff", texts: t(issue.signoff.text) },
+  ];
+}
+
+/** Forecast numbers in a line: "a high of 49", "an 88% chance", "41 degrees". */
+export function forecastNumbers(t: string): string[] {
+  const out: string[] = [];
+  for (const m of t.matchAll(
+    /\b(?:highs?|lows?)(?: of| near| around| in the)? (\d{1,3})\b|\b(\d{1,3})(?:°| ?%(?! off\b)| degrees?\b| percent\b(?! off\b))|\b(?:sunny|cloudy|clear|dry|foggy|rainy|snowy|windy) and (?:about |around )?(\d{2,3})\b(?! ?(?:am|pm|minutes?|miles?)\b)/gi,
+  ))
+    out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
 }
 
 /** Does the opener greet the week's occasion (its name or the opener)? */
@@ -1151,13 +1246,105 @@ export async function validateIssue(
 
   // A holiday week opens warmly (James, November 2026): a nudge, never a
   // cut. The greeting may be the writer's own words.
+  // (The friend voice's greeting rule below says it more strongly; this
+  // stays for an opener that greets but misses the holiday.)
   const greet = plan?.calendar?.greeting;
-  if (greet && !greetingIn(issue.hello.text, greet))
+  if (
+    greet &&
+    !greetingIn(issue.hello.text, greet) &&
+    opensWithGreeting(issue.hello.text)
+  )
     warnings.push({
       rule: "style",
       path: "hello",
       message: `This week has ${greet.occasion}: open with a short, warm greeting ("${greet.opener}") before the weather.`,
     });
+
+  // The friend voice's new rules (James, November 2026) cut while
+  // drafting and only warn at send time, so a draft written under older
+  // instructions never loses the week at 7 am.
+  // An optional unit is cut at both stages, so what the dry run showed
+  // is what goes out; only a required one (which would fail the week)
+  // softens at send.
+  const requiredUnits = new Set(
+    units.filter((u) => u.required).map((u) => u.key),
+  );
+  const voice = (unit: string, message: string) =>
+    ctx.stage === "send" && requiredUnits.has(unit)
+      ? warnings.push({ rule: "style", path: unit, message })
+      : flag(unit, "style", message);
+
+  // Every issue opens with a greeting ("We shouldn't just jump into
+  // content ever."), the holiday's or the week's own, in the writer's
+  // words if it likes.
+  {
+    const suggested =
+      plan?.calendar?.hello?.opener ?? plan?.calendar?.greeting?.opener;
+    const greet = plan?.calendar?.greeting;
+    const first = issue.hello.text.split(/(?<=[.!?])\s+/)[0] ?? "";
+    if (
+      !opensWithGreeting(issue.hello.text, suggested) &&
+      !(greet && greetingIn(first, greet))
+    )
+      voice(
+        "hello",
+        `Open with a greeting before the plan ("${suggested ?? "Good morning, Central Oregon!"}"), never straight into the weather.`,
+      );
+  }
+
+  // No two recent issues open the same way after the greeting (a nudge).
+  {
+    const shape = openerShape(issue.hello.text);
+    const same =
+      shape.split(" ").length >= 3
+        ? recent
+            .slice(0, 4)
+            .find(
+              (h) => h.body.hello && openerShape(h.body.hello.text) === shape,
+            )
+        : undefined;
+    if (same)
+      warnings.push({
+        rule: "style",
+        path: "hello",
+        message: `Opens like the ${same.issueDate} issue ("${shape}..."). Give this week's opener a different shape: lead with the place, the event or the day.`,
+      });
+  }
+
+  // The preview leads with what works, never with the bad weather.
+  if (badWeatherFirst(issue.preview))
+    voice(
+      "preview",
+      'The preview opens with the bad weather. Lead with the plan ("Saturday is the park day, with a warm pool for Friday.").',
+    );
+
+  // Bend is home: a Bend place never needs "in Bend". Only the writer's
+  // own sentences count, not names, places, hours or prices as printed;
+  // another place in the same words makes it a comparison, which may.
+  for (const { key, texts } of proseUnits(issue))
+    for (const t of texts)
+      if (IN_BEND.test(t) && !OTHER_TOWN.test(t))
+        voice(
+          key,
+          `Says "${t.match(IN_BEND)?.[0]}". Bend is home, so leave the town out; name it only for Redmond, Sisters and the other towns.`,
+        );
+
+  // Say the forecast once: the opener has the verdict and the weather
+  // card has the numbers, so another section repeating a number reads
+  // like a weather report (a nudge, never a cut).
+  {
+    const said = new Set(forecastNumbers(issue.hello.text));
+    for (const u of units) {
+      if (u.key === "hello" || u.key === "photo") continue;
+      const again = u.texts.flatMap(forecastNumbers).filter((n) => said.has(n));
+      if (again.length)
+        warnings.push({
+          rule: "style",
+          path: u.key,
+          message: `Repeats the opener's forecast (${[...new Set(again)].join(", ")}). Say the weather once; give a reason about the place here instead.`,
+        });
+    }
+  }
 
   // December to February: no cold words in the subject unless a day is
   // disruptive.
