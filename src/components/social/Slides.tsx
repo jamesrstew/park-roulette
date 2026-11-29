@@ -21,21 +21,33 @@ import {
   COVER,
   coverFit,
   coverLabelWidth,
+  coverTopHeight,
   EVENT,
   eventFit,
+  HEADLINE,
+  headlineBand,
+  headlineFit,
   hostSize,
   IDEA,
   ideaFit,
   ITEM,
+  lines,
   itemFit,
   itemHostSize,
   itemPlaceSize,
   oneLine,
   PAIR,
   pairFit,
+  PARK_PICK,
+  parkPickFit,
+  SPACE,
   STORY_CONTENT,
   STORY_PAIR,
+  STORY_PICK,
+  STORY_SAFE,
   STORY_TYPE,
+  storyCondSize,
+  storyPickFit,
   textWidth,
   TOP_ROW,
   venueSize,
@@ -195,27 +207,56 @@ export function Scribble({ width, color }: { width: number; color: string }) {
 
 /**
  * Where the card, its content and its footer sit: on the 4:5 feed slide,
- * and on the 9:16 Story frame (the Story echo). On a Story, Instagram's
- * own top and bottom bands (about 250 px each) cover the frame, so the
- * card's words and footer stay between 290 and 1630; only the card's
- * edge reaches into them.
+ * and on the 9:16 Story frame (the Story echo). The content box ends
+ * at least SPACE.l above the footer (64 px tall). On a Story, Instagram's own bars
+ * cover the top 250 and the bottom 340 px (STORY_SAFE), so the words and
+ * the footer stay between 254 and 1580; only the card's edge reaches
+ * into the bars.
  */
+const FOOTER = 64;
 export const FRAME = {
   feed: {
     ...FEED,
     card: { top: 34, bottom: 48 },
     stripe: 120,
-    content: { top: 92, bottom: 170 },
+    content: { top: 92, bottom: 1350 - 92 - CONTENT.height },
     foot: 82,
   },
   story: {
     ...STORY,
-    card: { top: 210, bottom: 210 },
-    stripe: 296,
-    content: { top: 290, bottom: 1920 - 290 - STORY_CONTENT.height },
-    foot: 290,
+    card: { top: 196, bottom: 1920 - STORY_SAFE.bottom - 34 },
+    stripe: 282,
+    content: { top: 254, bottom: 1920 - 254 - STORY_CONTENT.height },
+    foot: 1920 - STORY_SAFE.bottom,
   },
 } as const;
+// The content box always ends SPACE.l above the footer's top.
+for (const f of [FRAME.feed, FRAME.story])
+  if (f.content.bottom !== f.foot + FOOTER + SPACE.l)
+    throw new Error(
+      "Slides: the content box must end SPACE.l above the footer",
+    );
+
+/**
+ * Space between two groups: at least `min`, growing with the slide's spare
+ * room up to `max`. With `max` left out it takes whatever is left (an
+ * outer spacer, so a group sits centered). Every gap on a slide grows
+ * alike, so spare room spreads evenly instead of pooling in one hole.
+ */
+function Gap({ min = 0, max }: { min?: number; max?: number }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexGrow: 1,
+        flexShrink: 0,
+        flexBasis: `${min}px`,
+        minHeight: min,
+        ...(max != null ? { maxHeight: max } : {}),
+      }}
+    />
+  );
+}
 
 /** Props every slide takes: its page count, and whether it's a Story frame. */
 type Where = { page?: { n: number; of: number }; story?: boolean };
@@ -338,9 +379,9 @@ export function HeadlineWords({
         display: "flex",
         flexWrap: "wrap",
         fontSize: size,
-        lineHeight: 1.08,
-        columnGap: size * 0.26,
-        width: balancedWidth(parts, size, size * 0.26),
+        lineHeight: HEADLINE.lineHeight,
+        columnGap: size * HEADLINE.gap,
+        width: balancedWidth(parts, size, size * HEADLINE.gap),
       }}
     >
       {parts.map((w, i) => {
@@ -433,15 +474,6 @@ function balancedWidth(
   return Math.min(max, box + 6);
 }
 
-/** Headline size by length: as big as fits in the safe width. */
-function headlineSize(words: string): number {
-  const n = words.length;
-  if (n <= 24) return 140;
-  if (n <= 36) return 124;
-  if (n <= 48) return 108;
-  return 92;
-}
-
 /** The crayon park card: drawn when there's no checked photo. */
 export function CrayonParkArt({
   width,
@@ -459,6 +491,10 @@ export function CrayonParkArt({
   sunTop?: number;
 }) {
   const g = height * ground;
+  // The drawings scale with the width, or with the height on a short,
+  // wide picture, so the playground's roof stays clear of the top edge
+  // (and any tape on it) and the sun clear of the swings.
+  const z = Math.min(width, height * 1.28);
   const sky = [CRAYONS.blue, CRAYONS.teal, CRAYONS.purple][seed % 3];
   return (
     <div
@@ -493,37 +529,37 @@ export function CrayonParkArt({
           display: "flex",
         }}
       >
-        <WeatherGlyph icon="sun" size={Math.round(width * 0.22)} />
+        <WeatherGlyph icon="sun" size={Math.round(z * 0.22)} />
       </div>
       <div
         style={{
           position: "absolute",
           left: width * 0.04,
-          top: g - width * 0.22,
+          top: g - z * 0.22,
           display: "flex",
         }}
       >
-        <SlideIcon name="park" size={Math.round(width * 0.24)} />
+        <SlideIcon name="park" size={Math.round(z * 0.24)} />
       </div>
       <div
         style={{
           position: "absolute",
-          left: width * 0.28,
-          top: g - width * 0.36,
+          left: width / 2 - z * 0.22,
+          top: g - z * 0.36,
           display: "flex",
         }}
       >
-        <SlideIcon name="playground" size={Math.round(width * 0.46)} />
+        <SlideIcon name="playground" size={Math.round(z * 0.46)} />
       </div>
       <div
         style={{
           position: "absolute",
           right: width * 0.03,
-          top: g - width * 0.17,
+          top: g - z * 0.17,
           display: "flex",
         }}
       >
-        <SlideIcon name="swings" size={Math.round(width * 0.2)} />
+        <SlideIcon name="swings" size={Math.round(z * 0.2)} />
       </div>
     </div>
   );
@@ -655,23 +691,47 @@ function HeadlineSlide({
   s: Extract<SlideSpec, { t: "headline" }>;
 }) {
   const color = SLIDE_CRAYONS[0];
+  const pair = !!(s.pairIcon && s.icon);
+  const subLines = s.sub?.length ? townLines(s.sub) : [];
+  const size = headlineFit(
+    s.words,
+    headlineBand(
+      !!story,
+      subLines.length,
+      coverTopHeight(s.kicker, s.date, pair),
+    ),
+  );
+  const swipe = s.swipe && !story;
   return (
     <Frame page={page} color={color} story={story}>
+      <Gap />
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "flex-start",
-          marginTop: 20,
+          flexShrink: 0,
+          // A little lower than the other slides' tops, and the cluster
+          // centers below that, so a grid crop toward the middle keeps
+          // the label on most covers.
+          marginTop: SPACE.m,
         }}
       >
-        <CoverLabel
-          kicker={s.kicker}
-          date={s.date}
-          color={color}
-          width={coverLabelWidth(!!(s.pairIcon && s.icon))}
-        />
-        {s.pairIcon && s.icon ? (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <CoverLabel
+            kicker={s.kicker}
+            date={s.date}
+            color={color}
+            width={coverLabelWidth(pair)}
+          />
+          {/* The date chip does the scribble's work: one mark up there, not two. */}
+          {s.date ? null : (
+            <div style={{ display: "flex", marginTop: SPACE.xs }}>
+              <Scribble width={300} color={color} />
+            </div>
+          )}
+        </div>
+        {pair && s.icon ? (
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <AnyIcon name={s.icon} size={COVER.pairIcon} />
             <div
@@ -690,49 +750,42 @@ function HeadlineSlide({
           <AnyIcon name={s.icon ?? "spin"} size={COVER.icon} />
         )}
       </div>
-      {/* The date chip does the scribble's work: one mark up there, not two. */}
-      {s.date ? null : (
-        <div style={{ display: "flex", marginTop: 6 }}>
-          <Scribble width={300} color={color} />
-        </div>
-      )}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          justifyContent: "center",
-        }}
-      >
-        <HeadlineWords
-          words={s.words}
-          highlight={s.highlight}
-          size={headlineSize(s.words)}
-        />
-        {s.sub?.length ? (
+      {/*
+        The headline is as big as the band holds (fit.ts headlineFit), so
+        short and long headlines fill the card alike. The label row and the
+        headline stay one cluster (SPACE.l apart, growing to SPACE.xl);
+        what's left spreads above the cluster and below it.
+      */}
+      <Gap min={SPACE.l} max={SPACE.xl} />
+      <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
+        <HeadlineWords words={s.words} highlight={s.highlight} size={size} />
+        {subLines.length ? (
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              fontSize: 54,
+              fontSize: HEADLINE.sub,
               color: SOFT,
-              marginTop: 30,
-              lineHeight: 1.25,
+              marginTop: SPACE.m,
+              lineHeight: HEADLINE.subLineHeight,
             }}
           >
-            {townLines(s.sub).map((line) => (
+            {subLines.map((line) => (
               <span key={line}>{line}</span>
             ))}
           </div>
         ) : null}
       </div>
+      <Gap min={SPACE.l} />
       {/* A swipe on a Story skips to the next account: no "Swipe" there. */}
-      {s.swipe && !story ? (
+      {swipe ? (
         <div
           style={{
             display: "flex",
             alignSelf: "flex-end",
             alignItems: "center",
+            flexShrink: 0,
+            height: HEADLINE.swipe,
             gap: 16,
             fontSize: 58,
           }}
@@ -766,8 +819,7 @@ function ItemSlide({
         display: "flex",
         flexWrap: "wrap",
         flexShrink: 0,
-        gap: 16,
-        marginTop: story ? ITEM.chipsGap + 16 : ITEM.chipsGap,
+        gap: SPACE.s,
       }}
     >
       {s.facts.map((f, i) => (
@@ -813,14 +865,14 @@ function ItemSlide({
         </div>
         <SlideIcon name={s.icon} size={250} />
       </div>
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          justifyContent: "center",
-        }}
-      >
+      {/*
+        One block under the header: what it is, where and who, then the
+        chips, kept together and centered. Spare room grows every gap at
+        once: the ones between its parts up to their caps (SPACE.l before
+        the venue, SPACE.xl before the chips), the rest above and below.
+      */}
+      <Gap />
+      <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
         <div
           style={{
             display: "flex",
@@ -847,7 +899,10 @@ function ItemSlide({
         >
           {keepAmp(s.what)}
         </div>
-        {/* An event's where and who, as the roundup prints them. */}
+      </div>
+      {/* An event's where and who, as the roundup prints them. */}
+      {s.place ? <Gap min={ITEM.placeGap} max={SPACE.l} /> : null}
+      <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
         {s.place ? (
           <div
             style={{
@@ -855,7 +910,6 @@ function ItemSlide({
               flexShrink: 0,
               fontSize: itemPlaceSize(fit.what),
               lineHeight: 1.15,
-              marginTop: ITEM.placeGap,
               textWrap: "balance",
             }}
           >
@@ -877,10 +931,10 @@ function ItemSlide({
             {keepAmp(`Hosted by ${s.host}`)}
           </div>
         ) : null}
-        {/* On a Story frame's tall card the chips stay with their words. */}
-        {story ? chips : null}
       </div>
-      {story ? null : chips}
+      {s.facts.length ? <Gap min={ITEM.chipsGap} max={SPACE.xl} /> : null}
+      {s.facts.length ? chips : null}
+      <Gap />
     </Frame>
   );
 }
@@ -1160,18 +1214,18 @@ function IdeaSlide({
       >
         {s.title}
       </div>
-      <div style={{ display: "flex", marginTop: -8 }}>
+      <div style={{ display: "flex", flexShrink: 0, marginTop: -8 }}>
         <Scribble width={300} color={color} />
       </div>
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flex: 1,
-          justifyContent: "center",
-          gap: IDEA.gap,
-        }}
-      >
+      {/*
+        The recipe under the title: what you need, the steps, the best
+        part, the safety line. Each gap starts at its IDEA.gaps minimum and
+        grows alike with spare room: the inner ones up to SPACE.xl (the
+        safety line's to SPACE.l), the ones above and below the block
+        without a cap, so the block sits centered in what's left.
+      */}
+      <Gap min={IDEA.gaps.need} />
+      <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
         <div
           style={{
             display: "flex",
@@ -1180,7 +1234,7 @@ function IdeaSlide({
             background: tint(color, 0.12),
             border: `4px solid ${INK}`,
             borderRadius: "24px 16px 26px 14px",
-            padding: "8px 24px 14px",
+            padding: `${IDEA.boxPad.top}px 24px ${IDEA.boxPad.bottom}px`,
           }}
         >
           <div
@@ -1206,74 +1260,96 @@ function IdeaSlide({
             {s.need}
           </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {s.steps.map((step, i) => (
-            <div
-              key={i}
-              style={{ display: "flex", alignItems: "flex-start", gap: 20 }}
-            >
-              <NumberBlob n={i + 1} color={color} size={56} />
-              <div
-                style={{
-                  display: "flex",
-                  fontSize: body,
-                  lineHeight: 1.16,
-                  flex: 1,
-                }}
-              >
-                {step}
-              </div>
-            </div>
-          ))}
-        </div>
-        {payoff ? (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 20,
-              background: tint(color, 0.35),
-              border: `6px solid ${INK}`,
-              borderRadius: "30px 18px 34px 16px",
-              boxShadow: `8px 10px 0 ${INK}`,
-              padding: "8px 22px 14px",
-            }}
-          >
-            <SlideIcon name="star" size={60} />
-            <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-              <div style={{ display: "flex", fontSize: 40, color: SOFT }}>
-                {COPY.payoffLabel}
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  fontSize: body + 2,
-                  lineHeight: 1.16,
-                }}
-              >
-                {payoff}
-              </div>
-            </div>
-          </div>
-        ) : null}
-        {s.safety ? (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 14,
-              fontSize: 46,
-              background: tint(CRAYONS.yellow, 0.35),
-              border: `4px solid ${INK}`,
-              borderRadius: "20px 14px 22px 12px",
-              padding: "6px 20px 10px",
-            }}
-          >
-            <SlideIcon name="heads_up" size={52} />
-            <span>{s.safety}</span>
-          </div>
-        ) : null}
       </div>
+      <Gap min={IDEA.gaps.steps} max={SPACE.xl} />
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          flexShrink: 0,
+          gap: IDEA.step,
+        }}
+      >
+        {s.steps.map((step, i) => (
+          <div
+            key={i}
+            style={{ display: "flex", alignItems: "flex-start", gap: 20 }}
+          >
+            <NumberBlob n={i + 1} color={color} size={56} />
+            <div
+              style={{
+                display: "flex",
+                fontSize: body,
+                lineHeight: 1.16,
+                flex: 1,
+              }}
+            >
+              {step}
+            </div>
+          </div>
+        ))}
+      </div>
+      {payoff ? <Gap min={IDEA.gaps.payoff} max={SPACE.xl} /> : null}
+      {payoff ? (
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            alignItems: "center",
+            gap: 20,
+            background: tint(color, 0.35),
+            border: `6px solid ${INK}`,
+            borderRadius: "30px 18px 34px 16px",
+            boxShadow: `8px 10px 0 ${INK}`,
+            padding: `${IDEA.boxPad.top}px 22px ${IDEA.boxPad.bottom}px`,
+          }}
+        >
+          <SlideIcon name="star" size={60} />
+          <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+            <div
+              style={{
+                display: "flex",
+                fontSize: 40,
+                lineHeight: 1.1,
+                color: SOFT,
+              }}
+            >
+              {COPY.payoffLabel}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                fontSize: body + 2,
+                lineHeight: 1.16,
+              }}
+            >
+              {payoff}
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {s.safety ? (
+        <Gap min={payoff ? IDEA.gaps.safety : IDEA.gaps.payoff} max={SPACE.l} />
+      ) : null}
+      {s.safety ? (
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            alignItems: "center",
+            gap: 14,
+            fontSize: 46,
+            background: tint(CRAYONS.yellow, 0.35),
+            border: `4px solid ${INK}`,
+            borderRadius: "20px 14px 22px 12px",
+            padding: "8px 20px 12px",
+          }}
+        >
+          <SlideIcon name="heads_up" size={52} />
+          <span>{s.safety}</span>
+        </div>
+      ) : null}
+      <Gap />
     </Frame>
   );
 }
@@ -1379,14 +1455,15 @@ function EventSlide({
       {/*
         One connected block under the date and time: what it is (title,
         scribble, descriptor), a short rule, then where and for whom (venue,
-        host, chips), with fixed gaps inside. It sits centered between the
-        header and the footer, so spare room falls evenly above and below.
+        host, chips). The gaps around the rule and before the chips start
+        at their EVENT minimums and grow with spare room (a Story frame's
+        tall card); past their caps the block sits centered between the
+        header and the footer.
       */}
       <div
         style={{
           display: "flex",
           flexDirection: "column",
-          justifyContent: "center",
           position: "absolute",
           left: 0,
           right: 0,
@@ -1394,6 +1471,7 @@ function EventSlide({
           bottom: EVENT.foot,
         }}
       >
+        <Gap />
         {/*
           Words as items, broken only at spaces ("Sing-Along" never splits
           at its hyphen; the font has no non-breaking hyphen), in balanced
@@ -1438,6 +1516,7 @@ function EventSlide({
             {keepAmp(s.desc)}
           </div>
         ) : null}
+        <Gap min={EVENT.ruleGap} max={SPACE.xl} />
         <div
           style={{
             display: "flex",
@@ -1446,10 +1525,9 @@ function EventSlide({
             height: 6,
             borderRadius: 3,
             background: tint(SOFT, 0.45),
-            marginTop: EVENT.ruleGap,
-            marginBottom: EVENT.rule - 6,
           }}
         />
+        <Gap min={EVENT.rule - 6} max={SPACE.l} />
         <div
           style={{
             display: "flex",
@@ -1476,6 +1554,7 @@ function EventSlide({
             {keepAmp(`Hosted by ${s.host}`)}
           </div>
         ) : null}
+        <Gap min={EVENT.chipGap} max={SPACE.l} />
         <div
           style={{
             display: "flex",
@@ -1483,7 +1562,6 @@ function EventSlide({
             flexWrap: "wrap",
             alignItems: "center",
             gap: 18,
-            marginTop: EVENT.chipGap,
           }}
         >
           {s.ages.map((a) => (
@@ -1491,6 +1569,7 @@ function EventSlide({
           ))}
           {s.cost ? <Chip text={s.cost} fill={CARD} size={EVENT.chip} /> : null}
         </div>
+        <Gap />
       </div>
     </Frame>
   );
@@ -1509,18 +1588,12 @@ function CtaSlide({
   return (
     <Frame page={page} color={CRAYONS.blue} story={story}>
       {/*
-        The roundup's close (with fine print) is one group centered on the
-        card: icon, line, link, tagline, fine print, then the button close
-        under it. Other closes keep the button at the foot.
+        The close is one group centered on the card, feed and Story alike:
+        icon, line, link, tagline, fine print, then the button under them,
+        a group's gap (SPACE.l, growing to SPACE.xl) below the words.
       */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          // A Story frame centers the whole close: its card is tall.
-          marginTop: s.fine || story ? "auto" : 20,
-        }}
-      >
+      <Gap />
+      <div style={{ display: "flex", flexShrink: 0, justifyContent: "center" }}>
         <SlideIcon name={s.icon ?? "mail"} size={s.url ? 190 : 230} />
       </div>
       <div
@@ -1530,7 +1603,8 @@ function CtaSlide({
           lineHeight: 1.1,
           textAlign: "center",
           justifyContent: "center",
-          marginTop: 30,
+          flexShrink: 0,
+          marginTop: SPACE.m,
         }}
       >
         {s.line}
@@ -1563,7 +1637,8 @@ function CtaSlide({
             color: SOFT,
             justifyContent: "center",
             textAlign: "center",
-            marginTop: 24,
+            flexShrink: 0,
+            marginTop: SPACE.m,
           }}
         >
           {s.sub}
@@ -1578,17 +1653,18 @@ function CtaSlide({
             justifyContent: "center",
             textAlign: "center",
             textWrap: "balance",
-            marginTop: 20,
+            flexShrink: 0,
+            marginTop: SPACE.s,
           }}
         >
           {s.fine}
         </div>
       ) : null}
+      <Gap min={SPACE.l} max={SPACE.xl} />
       <div
         style={{
           display: "flex",
-          marginTop: s.fine || story ? 40 : "auto",
-          marginBottom: s.fine || story ? "auto" : 60,
+          flexShrink: 0,
           alignSelf: "center",
           fontSize: 56,
           background: CRAYONS.yellow,
@@ -1601,6 +1677,7 @@ function CtaSlide({
       >
         {cta}
       </div>
+      <Gap />
     </Frame>
   );
 }
@@ -1621,27 +1698,33 @@ function WeatherSlide({
       <div style={{ display: "flex" }}>
         <Scribble width={420} color={CRAYONS.teal} />
       </div>
+      {/* The forecast and its source, one group centered under the title. */}
+      <Gap min={SPACE.l} />
       <div
         style={{
           display: "flex",
-          flex: 1,
-          alignItems: "center",
+          flexShrink: 0,
+          // One height for every day's card, tops and feet in line.
+          alignItems: "stretch",
           justifyContent: "space-between",
         }}
       >
         {s.days.slice(0, 3).map((d, i) => (
-          <DayCard
-            key={d.label}
-            d={d}
-            color={colors[i]}
-            width={282}
-            tall={story}
-          />
+          <DayCard key={d.label} d={d} color={colors[i]} width={282} tall />
         ))}
       </div>
-      <div style={{ display: "flex", fontSize: 42, color: SOFT }}>
+      <div
+        style={{
+          display: "flex",
+          flexShrink: 0,
+          fontSize: 42,
+          color: SOFT,
+          marginTop: SPACE.l,
+        }}
+      >
         Forecast: National Weather Service, Bend
       </div>
+      <Gap min={SPACE.l} />
     </Frame>
   );
 }
@@ -1655,9 +1738,12 @@ function ParkSlide({
   s: Extract<SlideSpec, { t: "park" }>;
   photo: string | null;
 }) {
-  const w = 890;
-  // The Story frame's taller card gives the picture the room.
-  const h = story ? 760 : 560;
+  const w = PARK_PICK.width;
+  const credit = !!(photo && s.photo?.credit);
+  // The Story frame's taller card gives the picture the room; long words
+  // take it back (fit.ts parkPickFit), so nothing overprints.
+  const fit = parkPickFit(s, { story: !!story, credit });
+  const h = fit.picture;
   return (
     <Frame page={page} color={CRAYONS.green} story={story}>
       {/* On a Story frame the picture and its words sit centered on the card. */}
@@ -1665,6 +1751,7 @@ function ParkSlide({
         style={{
           display: "flex",
           position: "relative",
+          flexShrink: 0,
           alignSelf: "center",
           ...(story ? { marginTop: "auto" } : {}),
         }}
@@ -1682,31 +1769,47 @@ function ParkSlide({
         </div>
         <Tape left={w / 2 - 95} top={-26} />
       </div>
-      {photo && s.photo?.credit ? (
+      {credit ? (
         <div
           style={{
             display: "flex",
+            flexShrink: 0,
             fontSize: 34,
             color: SOFT,
             marginTop: 14,
             alignSelf: "center",
           }}
         >
-          {s.photo.credit}
+          {s.photo?.credit}
         </div>
       ) : null}
       <div
-        style={{ display: "flex", fontSize: 48, color: SOFT, marginTop: 18 }}
+        style={{
+          display: "flex",
+          flexShrink: 0,
+          fontSize: PARK_PICK.label,
+          color: SOFT,
+          // Clear of the tilted photo's low corner.
+          marginTop: SPACE.l,
+        }}
       >
         This week&apos;s pick
       </div>
-      <div style={{ display: "flex", fontSize: 84, lineHeight: 1.04 }}>
+      <div
+        style={{
+          display: "flex",
+          flexShrink: 0,
+          fontSize: fit.name,
+          lineHeight: 1.04,
+        }}
+      >
         {`${s.park}, ${s.town}`}
       </div>
       <div
         style={{
           display: "flex",
-          fontSize: s.why.length > 180 ? 40 : s.why.length > 110 ? 46 : 54,
+          flexShrink: 0,
+          fontSize: fit.why,
           lineHeight: 1.2,
           marginTop: 12,
           ...(story ? { marginBottom: "auto" } : {}),
@@ -1735,6 +1838,7 @@ function ParkCardSlide({
   story?: boolean;
 }) {
   if (story) return <ParkCardStory s={s} photo={photo} />;
+  const credit = photo ? s.photo?.credit : null;
   return (
     <div
       style={{
@@ -1748,49 +1852,96 @@ function ParkCardSlide({
       }}
     >
       <Picture src={photo} width={FEED.width} height={FEED.height} seed={0} />
+      {/*
+        The label, and the credit SPACE.m under it, as one column on the
+        photo's foot. Without a credit the label keeps its place, about
+        150 px up from the foot.
+      */}
       <div
         style={{
           position: "absolute",
           left: 70,
           right: 70,
-          bottom: 150,
+          bottom: credit ? 70 : 150,
           display: "flex",
           flexDirection: "column",
-          alignItems: "center",
-          background: CARD,
-          border: `7px solid ${INK}`,
-          borderRadius: "40px 18px 46px 16px",
-          boxShadow: `12px 14px 0 ${INK}`,
-          padding: "26px 30px 30px",
-          transform: "rotate(-2deg)",
+          alignItems: "flex-start",
         }}
       >
-        <div
-          style={{ display: "flex", fontSize: s.park.length > 22 ? 84 : 100 }}
-        >
-          {s.park}
-        </div>
-        <div style={{ display: "flex", fontSize: 56, color: SOFT }}>
-          {`${s.town}, Oregon`}
-        </div>
+        <ParkLabel park={s.park} town={s.town} />
+        {credit ? (
+          <div
+            style={{
+              display: "flex",
+              // Clear of the tilted label's low corner and its shadow.
+              marginTop: SPACE.m + LABEL_TILT,
+              fontSize: 36,
+              background: "rgba(255, 253, 247, 0.92)",
+              border: `4px solid ${INK}`,
+              borderRadius: 16,
+              padding: "4px 16px 8px",
+            }}
+          >
+            {credit}
+          </div>
+        ) : null}
       </div>
-      {photo && s.photo?.credit ? (
-        <div
-          style={{
-            position: "absolute",
-            left: 70,
-            bottom: 70,
-            display: "flex",
-            fontSize: 36,
-            background: "rgba(255, 253, 247, 0.92)",
-            border: `4px solid ${INK}`,
-            borderRadius: 16,
-            padding: "4px 16px 8px",
-          }}
-        >
-          {s.photo.credit}
-        </div>
-      ) : null}
+    </div>
+  );
+}
+
+/**
+ * How far the park label's tilt (-2 degrees across about 940 px) and its
+ * 14 px shadow reach below its box.
+ */
+const LABEL_TILT = 30;
+
+/** The park post's taped label: the name (one line, or two balanced) and the town. */
+function ParkLabel({ park, town }: { park: string; town: string }) {
+  // The label's inner width: the card less its sides, border and padding.
+  const inner = 1080 - 2 * 70 - 2 * 7 - 2 * 30;
+  const size =
+    [100, 92, 84].find((z) => lines(park, z, inner) === 1) ??
+    [80, 72, 64].find((z) => lines(park, z, inner) <= 2) ??
+    64;
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        alignSelf: "stretch",
+        background: CARD,
+        border: `7px solid ${INK}`,
+        borderRadius: "40px 18px 46px 16px",
+        boxShadow: `12px 14px 0 ${INK}`,
+        padding: "22px 30px 28px",
+        transform: "rotate(-2deg)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          fontSize: size,
+          lineHeight: 1.08,
+          textAlign: "center",
+          justifyContent: "center",
+          textWrap: "balance",
+        }}
+      >
+        {keepAmp(park)}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          fontSize: 56,
+          lineHeight: 1.2,
+          color: SOFT,
+          marginTop: SPACE.xs,
+        }}
+      >
+        {`${town}, Oregon`}
+      </div>
     </div>
   );
 }
@@ -1802,7 +1953,7 @@ function ParkCardSlide({
  * label sits across its foot, with the credit under it, all above the
  * band Instagram draws over the bottom.
  */
-const PARKCARD_STORY = { picture: 1400, label: 1290 } as const;
+const PARKCARD_STORY = { picture: 1400 } as const;
 
 function ParkCardStory({
   s,
@@ -1841,48 +1992,41 @@ function ParkCardStory({
           sunTop={300}
         />
       </div>
+      {/*
+        The label across the picture's foot, the credit SPACE.m under it,
+        one column whose foot rests on Instagram's reply bar (STORY_SAFE),
+        so a two-line name grows up the picture, never under the bar.
+      */}
       <div
         style={{
           position: "absolute",
           left: 70,
           right: 70,
-          top: PARKCARD_STORY.label,
+          // Without a credit the tilted label is last: its corner and
+          // shadow need the room too.
+          bottom:
+            STORY.height -
+            STORY_SAFE.bottom +
+            (photo && s.photo?.credit ? 0 : LABEL_TILT),
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          background: CARD,
-          border: `7px solid ${INK}`,
-          borderRadius: "40px 18px 46px 16px",
-          boxShadow: `12px 14px 0 ${INK}`,
-          padding: "26px 30px 30px",
-          transform: "rotate(-2deg)",
         }}
       >
-        <div
-          style={{ display: "flex", fontSize: s.park.length > 22 ? 84 : 100 }}
-        >
-          {s.park}
-        </div>
-        <div style={{ display: "flex", fontSize: 56, color: SOFT }}>
-          {`${s.town}, Oregon`}
-        </div>
+        <ParkLabel park={s.park} town={s.town} />
+        {photo && s.photo?.credit ? (
+          <div
+            style={{
+              display: "flex",
+              marginTop: SPACE.m + LABEL_TILT,
+              fontSize: 36,
+              color: SOFT,
+            }}
+          >
+            {s.photo.credit}
+          </div>
+        ) : null}
       </div>
-      {photo && s.photo?.credit ? (
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            top: PARKCARD_STORY.label + 270,
-            display: "flex",
-            justifyContent: "center",
-            fontSize: 36,
-            color: SOFT,
-          }}
-        >
-          {s.photo.credit}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -1951,6 +2095,75 @@ function DayCard({
   );
 }
 
+/** One day of the Weekend Pick's forecast (fit.ts STORY_PICK.day sizes). */
+function StoryDay({
+  d,
+  color,
+  cond,
+}: {
+  d: Extract<SlideSpec, { t: "story" }>["days"][number];
+  color: string;
+  /** The row's condition size (fit.ts storyCondSize). */
+  cond: number;
+}) {
+  const D = STORY_PICK.day;
+  const ok = !d.missing && d.high != null;
+  const pop = ok && d.precip != null && d.precip >= 20 ? d.precip : null;
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        width: D.width,
+        background: CARD,
+        border: `6px solid ${INK}`,
+        borderRadius: "34px 18px 38px 16px",
+        boxShadow: `6px 8px 0 ${INK}`,
+        padding: "16px 14px 22px",
+        lineHeight: D.lineHeight,
+      }}
+    >
+      <div style={{ display: "flex", fontSize: D.label }}>{d.label}</div>
+      <div style={{ display: "flex", marginTop: -8 }}>
+        <Scribble width={150} color={color} />
+      </div>
+      <WeatherGlyph
+        icon={ok ? (d.icon as WeatherIcon) : "unknown"}
+        size={D.glyph}
+      />
+      <div
+        style={{
+          display: "flex",
+          fontSize: cond,
+          textAlign: "center",
+          justifyContent: "center",
+          textWrap: "balance",
+        }}
+      >
+        {ok ? d.condition : "No forecast yet"}
+      </div>
+      {ok ? (
+        <div style={{ display: "flex", fontSize: D.temp }}>
+          {`${d.high}°${d.low != null ? ` / ${d.low}°` : ""}`}
+        </div>
+      ) : null}
+      {pop != null ? (
+        <div style={{ display: "flex", fontSize: D.pop, color: SOFT }}>
+          {`${pop}% ${d.icon === "snow" ? "snow" : "rain"}`}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Friday's Weekend Pick Story, all of it inside STORY_SAFE (clear of
+ * Instagram's top bar and reply bar): the picture with "Weekend Pick"
+ * taped across its corner, the park, the weekend's forecast, then the
+ * invite and the reply button. The picture takes the room the words leave
+ * (fit.ts storyPickFit), and the gaps share whatever is left over.
+ */
 function StorySlide({
   s,
   photo,
@@ -1958,99 +2171,159 @@ function StorySlide({
   s: Extract<SlideSpec, { t: "story" }>;
   photo: string | null;
 }) {
-  const w = 900;
-  const h = 520;
+  const P = STORY_PICK;
+  const fit = storyPickFit(s);
+  if (!fit.fits)
+    console.warn(
+      `Weekend Pick Story: "${s.park}" and its forecast overflow the safe band`,
+    );
+  const days = s.days.slice(0, 2);
+  const cond = storyCondSize(days);
   return (
     <div
       style={{
         width: STORY.width,
         height: STORY.height,
         display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
+        position: "relative",
         background: PAPER,
         fontFamily: "Gochi",
         color: INK,
-        paddingTop: 200,
-        paddingBottom: 210,
       }}
     >
       <div
         style={{
-          display: "flex",
-          fontSize: 116,
-          lineHeight: 1.25,
-          transform: "rotate(-2deg)",
-        }}
-      >
-        {COPY.storyKicker}
-      </div>
-      <div style={{ display: "flex", marginTop: 6 }}>
-        <Scribble width={500} color={CRAYONS.orange} />
-      </div>
-      <div style={{ display: "flex", position: "relative", marginTop: 24 }}>
-        <div
-          style={{
-            display: "flex",
-            border: `7px solid ${INK}`,
-            borderRadius: "26px 14px 30px 12px",
-            overflow: "hidden",
-            transform: "rotate(1.5deg)",
-            boxShadow: `10px 12px 0 ${INK}`,
-          }}
-        >
-          <Picture src={photo} width={w} height={h} seed={2} />
-        </div>
-        <Tape left={w / 2 - 95} top={-24} />
-      </div>
-      {photo && s.photo?.credit ? (
-        <div
-          style={{ display: "flex", fontSize: 34, color: SOFT, marginTop: 18 }}
-        >
-          {s.photo.credit}
-        </div>
-      ) : null}
-      <div
-        style={{
-          display: "flex",
-          fontSize: s.park.length > 24 ? 80 : 96,
-          lineHeight: 1.25,
-          marginTop: 10,
-        }}
-      >
-        {s.park}
-      </div>
-      <div
-        style={{ display: "flex", fontSize: 50, color: SOFT, marginTop: 18 }}
-      >
-        {`${s.town}, Oregon`}
-      </div>
-      {s.days.length ? (
-        <div style={{ display: "flex", gap: 34, marginTop: 22 }}>
-          {s.days.slice(0, 2).map((d, i) => (
-            <DayCard
-              key={d.label}
-              d={d}
-              color={i ? CRAYONS.green : CRAYONS.blue}
-              width={400}
-            />
-          ))}
-        </div>
-      ) : null}
-      <div
-        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: STORY_SAFE.top,
+          bottom: STORY.height - STORY_SAFE.bottom,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          marginTop: "auto",
-          gap: 14,
         }}
       >
-        <div style={{ display: "flex", fontSize: 56 }}>{COPY.story}</div>
+        <Gap />
         <div
           style={{
             display: "flex",
-            fontSize: 78,
+            position: "relative",
+            flexShrink: 0,
+            marginTop: P.tape,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              border: `7px solid ${INK}`,
+              borderRadius: "26px 14px 30px 12px",
+              overflow: "hidden",
+              transform: "rotate(1.5deg)",
+              boxShadow: `10px 12px 0 ${INK}`,
+            }}
+          >
+            <Picture
+              src={photo}
+              width={P.width}
+              height={fit.picture}
+              seed={2}
+            />
+          </div>
+          {/* "Weekend Pick", taped across the picture's corner. */}
+          <div
+            style={{
+              position: "absolute",
+              left: 28,
+              top: -P.tape + 12,
+              display: "flex",
+              padding: "4px 30px 12px",
+              fontSize: 72,
+              lineHeight: 1.1,
+              background: TAPE,
+              transform: "rotate(-3deg)",
+            }}
+          >
+            {COPY.storyKicker}
+          </div>
+        </div>
+        {photo && s.photo?.credit ? (
+          <div
+            style={{
+              display: "flex",
+              flexShrink: 0,
+              fontSize: 34,
+              color: SOFT,
+              marginTop: SPACE.s,
+            }}
+          >
+            {s.photo.credit}
+          </div>
+        ) : null}
+        <Gap min={SPACE.l} max={SPACE.xl} />
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            width: P.width,
+            justifyContent: "center",
+            textAlign: "center",
+            textWrap: "balance",
+            fontSize: fit.name,
+            lineHeight: P.nameLineHeight,
+          }}
+        >
+          {keepAmp(s.park)}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            fontSize: P.town,
+            lineHeight: 1.2,
+            color: SOFT,
+            marginTop: SPACE.xs,
+          }}
+        >
+          {`${s.town}, Oregon`}
+        </div>
+        {days.length ? <Gap min={SPACE.l} max={SPACE.xl} /> : null}
+        {days.length ? (
+          <div
+            style={{
+              display: "flex",
+              flexShrink: 0,
+              alignItems: "stretch",
+              gap: 34,
+            }}
+          >
+            {days.map((d, i) => (
+              <StoryDay
+                key={d.label}
+                d={d}
+                color={i ? CRAYONS.green : CRAYONS.blue}
+                cond={cond}
+              />
+            ))}
+          </div>
+        ) : null}
+        <Gap min={SPACE.l} max={SPACE.xl} />
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            fontSize: P.line,
+            lineHeight: 1.2,
+          }}
+        >
+          {COPY.story}
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexShrink: 0,
+            marginTop: SPACE.s,
+            fontSize: P.button,
+            lineHeight: 1.2,
             background: CRAYONS.yellow,
             border: `7px solid ${INK}`,
             borderRadius: "40px 24px 44px 22px",
@@ -2060,6 +2333,8 @@ function StorySlide({
         >
           {s.cta}
         </div>
+        {/* Air above the reply bar. */}
+        <Gap min={SPACE.m} />
       </div>
     </div>
   );

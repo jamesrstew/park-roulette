@@ -6,6 +6,7 @@ import {
   IDEA,
   ideaFit,
   STORY_CONTENT,
+  STORY_SAFE,
 } from "@/components/social/fit";
 import { FRAME, slideSize, storySizes } from "@/components/social/Slides";
 import { placeLine } from "./compose";
@@ -14,9 +15,6 @@ import { FEED, STORY, type PostSpec, type SlideSpec } from "./model";
 
 // echo.ts reads the database; these tests only use its pure helpers.
 vi.mock("@/db", () => ({ db: {} }));
-
-/** Instagram draws its own UI over about this much of a Story's top and bottom. */
-const BAND = 250;
 
 const photo = {
   src: "https://www.bendparksandrec.org/x.jpg",
@@ -114,17 +112,20 @@ describe("Story echo frames: layout", () => {
   it("keeps the card's words and footer clear of Instagram's top and bottom bands", () => {
     const f = FRAME.story;
     expect(f.height).toBe(1920);
-    // The words start below the top band, with air.
-    expect(f.content.top).toBeGreaterThanOrEqual(BAND + 30);
+    // The words start below Instagram's top bar (250 px).
+    expect(STORY_SAFE.top).toBe(250);
+    expect(f.content.top).toBeGreaterThanOrEqual(STORY_SAFE.top);
     // The content box is the one fit.ts sizes type for.
     expect(f.height - f.content.top - f.content.bottom).toBe(
       STORY_CONTENT.height,
     );
-    // The footer (the 64 px wheel and "Park Roulette") ends above the bottom band.
-    expect(f.height - f.foot).toBeLessThanOrEqual(f.height - BAND - 30);
-    // The content box ends above the footer.
+    // The footer (the 64 px wheel and "Park Roulette") ends above the
+    // reply bar (the bottom 340 px).
+    expect(STORY_SAFE.bottom).toBe(1920 - 340);
+    expect(f.height - f.foot).toBeLessThanOrEqual(STORY_SAFE.bottom);
+    // The content box ends SPACE.l (40) above the footer.
     expect(f.height - f.content.bottom).toBeLessThanOrEqual(
-      f.height - f.foot - 64 - 20,
+      f.height - f.foot - 64 - 40,
     );
     // Taller than the feed card: the Story fills its frame.
     expect(STORY_CONTENT.height).toBeGreaterThan(
@@ -188,13 +189,15 @@ describe("Story echo frames: layout", () => {
       const png = await slidePng(EVERY, i, null, "story");
       const meta = await sharp(png).metadata();
       expect([meta.width, meta.height]).toEqual([1080, 1920]);
-      if (s.t === "parkcard") continue; // its picture runs to the top edge
-      // Nothing but paper above the card (its top edge is at 210) and
-      // below it (its bottom edge and shadow end by 1724).
-      for (const [top, height] of [
-        [0, 200],
-        [1730, 190],
-      ]) {
+      // Nothing but paper above the card (its top edge is at 196) and
+      // below it (its bottom edge and shadow end by 1628). The park post's
+      // picture runs to the top edge; under the reply bar it's bare too.
+      for (const [top, height] of s.t === "parkcard"
+        ? [[1584, 336]]
+        : [
+            [0, 190],
+            [1634, 286],
+          ]) {
         // stats() reads its input: cut the band out first.
         const band = await sharp(png)
           .extract({ left: 0, top, width: 1080, height })

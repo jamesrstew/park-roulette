@@ -33,15 +33,35 @@ export function textWidth(text: string, size: number, margin = MARGIN): number {
   return em * size * margin;
 }
 
-/** The card's content box (Frame: left 90, right 100, top 92, bottom 170). */
-export const CONTENT = { width: 890, height: 1088 } as const;
+/**
+ * One spacing scale for every slide, px on the 1080-wide canvas. The
+ * words of one thing sit xs to s apart, the blocks of one group m, and
+ * groups at least l. A gap between groups grows with spare room up to xl
+ * (Slides.tsx Gap), so a slide with short copy spreads out evenly instead
+ * of opening one big hole, and long copy closes up to the minimums.
+ */
+export const SPACE = { xs: 8, s: 16, m: 24, l: 40, xl: 72 } as const;
+
+/**
+ * Instagram's own bars over a 1080 x 1920 Story: the progress bar, name
+ * and close button on top, the reply bar and send button at the foot.
+ * Every word, button and the footer stay between them.
+ */
+export const STORY_SAFE = { top: 250, bottom: 1920 - 340 } as const;
+
+/**
+ * The card's content box (Frame: left 90, right 100, top 92, bottom 186):
+ * it ends SPACE.l above the footer at the fullest, and further whenever
+ * a slide has room (its gaps grow), so nothing ever sits on the logo.
+ */
+export const CONTENT = { width: 890, height: 1072 } as const;
 
 /**
  * The same card on a 9:16 Story frame (the Story echo, lib/social/echo.ts):
- * the same width, taller, and clear of the bands Instagram draws over (the
- * top and bottom 250 px). Slides.tsx Frame draws it.
+ * the same width, taller, and inside STORY_SAFE (content from 254, the
+ * footer's foot at 1580). Slides.tsx Frame draws it.
  */
-export const STORY_CONTENT = { width: 890, height: 1250 } as const;
+export const STORY_CONTENT = { width: 890, height: 1222 } as const;
 
 /**
  * Story frames try a step or two larger type first (the taller card has
@@ -83,9 +103,18 @@ export const IDEA = {
   needLabelW: 170,
   stepIndent: 76,
   payoffIndent: 80,
-  gap: 16,
+  /**
+   * The least space between the blocks (each grows with spare room; see
+   * Slides.tsx IdeaSlide): the title to "You need", that box to the
+   * steps, the steps to the payoff, the payoff to the safety line. Steps
+   * sit `step` apart.
+   */
+  gaps: { need: SPACE.m, steps: SPACE.m, payoff: SPACE.m, safety: SPACE.m },
+  step: SPACE.m,
+  /** The boxes' padding above and below their words (plus the border). */
+  boxPad: { top: 8, bottom: 14 },
   /** The kicker row: "Idea 1 of 4", the ages chip, the icon. */
-  header: 100,
+  header: 84,
 } as const;
 
 export type IdeaCopy = {
@@ -108,22 +137,28 @@ export function ideaTitleSize(title: string): { size: number; lines: number } {
 export function ideaHeight(s: IdeaCopy, body: number): number {
   const t = ideaTitleSize(s.title);
   const header = IDEA.header + 8 + t.lines * t.size * 1.08 + 26;
+  const pad = IDEA.boxPad.top + IDEA.boxPad.bottom;
   const needW = CONTENT.width - 2 * 24 - 8 - IDEA.needLabelW - 16;
-  const need = lines(s.need, body, needW) * body * 1.18 + 30;
+  const need = lines(s.need, body, needW) * body * 1.18 + pad + 8;
   const stepW = CONTENT.width - IDEA.stepIndent;
   const steps =
     s.steps.reduce(
       (h, st) => h + Math.max(60, lines(st, body, stepW) * body * 1.16),
       0,
     ) +
-    16 * (s.steps.length - 1);
+    IDEA.step * (s.steps.length - 1);
   const pw = CONTENT.width - IDEA.payoffIndent - 2 * 22 - 8;
   const payoff = s.payoff
-    ? 40 * 1.25 + lines(s.payoff, body + 2, pw) * (body + 2) * 1.16 + 32
+    ? 40 * 1.1 + lines(s.payoff, body + 2, pw) * (body + 2) * 1.16 + pad + 12
     : 0;
-  const safety = s.safety ? 46 * 1.3 + 20 : 0;
-  const blocks = 2 + (s.payoff ? 1 : 0) + (s.safety ? 1 : 0);
-  return header + need + steps + payoff + safety + IDEA.gap * blocks;
+  const safety = s.safety ? 46 * 1.3 + 24 : 0;
+  const g = IDEA.gaps;
+  const gaps =
+    g.need +
+    g.steps +
+    (s.payoff ? g.payoff : 0) +
+    (s.safety ? (s.payoff ? g.safety : g.payoff) : 0);
+  return header + need + steps + payoff + safety + gaps;
 }
 
 /** The largest body size whose estimate fits the card (the smallest, else). */
@@ -160,8 +195,11 @@ export const EVENT = {
   /** Venue to "Hosted by" (a pair), then to the chips. */
   hostGap: 14,
   chipGap: 24,
-  /** The block keeps at least this far above the card's foot (clear of the footer). */
-  foot: 24,
+  /**
+   * Room kept under the block, inside the content box (which already ends
+   * SPACE.l above the footer).
+   */
+  foot: 0,
   /** A short crayon rule above the venue, so the space between reads as a pause. */
   rule: 30,
   /** Titles stop short of the right edge, matching the left margin. */
@@ -543,5 +581,314 @@ export function coverFit(
       lines.length <= 2 &&
       lines.every((l) => textWidth(l, label) <= inner) &&
       chipW(chip) <= width,
+  };
+}
+
+// --- The cover's headline -------------------------------------------------------
+
+/**
+ * The cover's headline type, largest first: as big as the card holds, so
+ * a short headline fills the space a long one would (no hole above and
+ * below it), in four lines at most.
+ */
+export const HEADLINE = {
+  sizes: [168, 160, 152, 144, 136, 128, 120, 112, 104, 96, 88] as const,
+  lineHeight: 1.08,
+  /** The space between words, in ems (Slides.tsx HeadlineWords). */
+  gap: 0.26,
+  maxLines: 4,
+  /** The town lines under it ("Bend · Redmond · Sisters"). */
+  sub: 54,
+  subLineHeight: 1.25,
+  /** "Swipe" and its arrow, at the foot of a feed cover. */
+  swipe: 70,
+} as const;
+
+/**
+ * How many words each line of a headline holds (its words are flex items,
+ * `gap` ems apart, wrapping greedily).
+ */
+export function headlineLines(
+  words: string,
+  size: number,
+  width: number,
+): number[] {
+  const gap = size * HEADLINE.gap;
+  const out: number[] = [];
+  let x = 0;
+  for (const w of words.trim().split(/\s+/)) {
+    const ww = textWidth(w, size);
+    if (out.length && x + gap + ww <= width) {
+      out[out.length - 1]++;
+      x += gap + ww;
+    } else {
+      out.push(1);
+      x = ww;
+    }
+  }
+  return out;
+}
+
+/**
+ * The cover's top row height: the icon, or the label (on its tape) with
+ * the date chip or the scribble under it, whichever is taller.
+ */
+export function coverTopHeight(
+  kicker: string,
+  date: string | undefined,
+  pair: boolean,
+): number {
+  const fit = coverFit(kicker, date, coverLabelWidth(pair));
+  // The label's lines (1.1) and its tape's padding (2 + 10).
+  const label = fit.lines.length * fit.label * 1.1 + 12;
+  // The chip: its line, its padding (4 + 10) and border (5 + 5), 20 below
+  // the label; else the scribble, SPACE.xs below.
+  const under = date ? 20 + fit.chip * 1.25 + 24 : SPACE.xs + 34;
+  return Math.max(pair ? COVER.pairIcon : COVER.icon, label + under);
+}
+
+/**
+ * The cover's band for the headline: the content box less the top row
+ * (under SPACE.m of margin), the least gaps around the headline, the
+ * swipe row and the town lines.
+ */
+export function headlineBand(
+  story: boolean,
+  subLines: number,
+  top: number,
+): number {
+  const box = story ? STORY_CONTENT.height : CONTENT.height;
+  const swipe = story ? 0 : HEADLINE.swipe;
+  const sub = subLines
+    ? SPACE.m + subLines * HEADLINE.sub * HEADLINE.subLineHeight
+    : 0;
+  return box - SPACE.m - top - 2 * SPACE.l - swipe - sub;
+}
+
+/**
+ * The headline's size: the largest whose lines fit the band and whose
+ * longest word fits the card's width, passing over
+ * a size that leaves one word alone on the last line ("ideas at" over
+ * "home") when a smaller one that fits doesn't.
+ */
+export function headlineFit(words: string, band: number): number {
+  // The widest word fits the card with the marker's 12 px each side.
+  const widest = (size: number) =>
+    Math.max(
+      ...words
+        .trim()
+        .split(/\s+/)
+        .map((w) => textWidth(w, size)),
+    );
+  const fits = HEADLINE.sizes.filter((size) => {
+    const n = headlineLines(words, size, CONTENT.width).length;
+    return (
+      widest(size) <= CONTENT.width - 24 &&
+      n <= HEADLINE.maxLines &&
+      n * size * HEADLINE.lineHeight <= band
+    );
+  });
+  const orphan = (size: number) => {
+    const l = headlineLines(words, size, CONTENT.width);
+    return l.length > 1 && l[l.length - 1] === 1 && l.some((n) => n > 1);
+  };
+  return (
+    fits.find((size) => !orphan(size)) ??
+    fits[0] ??
+    HEADLINE.sizes[HEADLINE.sizes.length - 1]
+  );
+}
+
+// --- Friday's Weekend Pick Story -------------------------------------------------
+
+/**
+ * The Weekend Pick Story (Slides.tsx StorySlide), drawn inside STORY_SAFE.
+ * The picture takes the room the words leave (between its least and
+ * most), so a long park name or a wordy forecast never pushes the reply
+ * button into Instagram's reply bar.
+ */
+export const STORY_PICK = {
+  width: 920,
+  /** The taped "Weekend Pick" label pokes this far above the picture. */
+  tape: 44,
+  picture: { min: 250, max: 600 },
+  /** The picture's border (2 x 7), tilt and shadow, beyond its height. */
+  pictureChrome: 14 + 12 + 12,
+  /** One line at the first size it fits; else two lines at the rest. */
+  name: { one: [104, 96, 88], two: [84, 76, 68, 60] },
+  nameLineHeight: 1.08,
+  town: 50,
+  day: {
+    width: 420,
+    label: 54,
+    glyph: 96,
+    /** The condition steps down to stay in two lines (NWS can be wordy). */
+    cond: [40, 36, 32] as const,
+    temp: 58,
+    pop: 32,
+    /** The border, the padding and the scribble under the day's name. */
+    chrome: 12 + 16 + 22 + 26,
+    lineHeight: 1.2,
+  },
+  line: 52,
+  button: 76,
+  /** The button's padding, border and shadow, top and bottom. */
+  buttonChrome: 6 + 16 + 14 + 10,
+} as const;
+
+/**
+ * The park's name sizes that work, largest first, with their lines: one
+ * line at the `one` sizes, else two (balanced, centered) at the `two`.
+ */
+export function storyNameFits(name: string): { size: number; lines: number }[] {
+  const w = STORY_PICK.width;
+  const one = STORY_PICK.name.one
+    .filter((size) => lines(name, size, w) === 1)
+    .map((size) => ({ size, lines: 1 }));
+  const two = STORY_PICK.name.two
+    .map((size) => ({ size, lines: lines(name, size, w) }))
+    .filter((f) => f.lines <= 2);
+  const all = [...one, ...two];
+  if (all.length) return all;
+  const size = STORY_PICK.name.two[STORY_PICK.name.two.length - 1];
+  return [{ size, lines: lines(name, size, w) }];
+}
+
+type StoryDay = {
+  condition: string;
+  high: number | null;
+  precip?: number | null;
+  missing?: boolean;
+};
+
+const dayWords = (d: StoryDay) =>
+  !d.missing && d.high != null ? d.condition : "No forecast yet";
+
+/**
+ * The forecast row's condition size: the largest that keeps every day's
+ * condition within two lines (one size for the row, so the cards match).
+ */
+export function storyCondSize(days: readonly StoryDay[]): number {
+  const D = STORY_PICK.day;
+  const inner = D.width - 28;
+  return (
+    D.cond.find((z) => days.every((d) => lines(dayWords(d), z, inner) <= 2)) ??
+    D.cond[D.cond.length - 1]
+  );
+}
+
+/** One forecast card's height (the row's cards all take the tallest). */
+export function storyDayHeight(d: StoryDay, cond: number): number {
+  const D = STORY_PICK.day;
+  const ok = !d.missing && d.high != null;
+  const n = lines(dayWords(d), cond, D.width - 28);
+  const pop = ok && d.precip != null && d.precip >= 20;
+  const words = D.label + n * cond + (ok ? D.temp : 0) + (pop ? D.pop : 0);
+  return D.chrome + D.glyph + words * D.lineHeight;
+}
+
+/**
+ * The Story's picture height, and whether it all fits the safe band: the
+ * band less the name, town, forecast row, invite line and button, and the
+ * least gaps between them.
+ */
+export function storyPickFit(s: {
+  park: string;
+  days: readonly StoryDay[];
+  /** A photo's credit line goes under the picture. */
+  photo?: { credit?: string | null } | null;
+}): {
+  picture: number;
+  name: number;
+  nameLines: number;
+  fits: boolean;
+} {
+  const P = STORY_PICK;
+  const days = s.days.slice(0, 2);
+  const cond = storyCondSize(days);
+  const cards = days.length
+    ? Math.max(...days.map((d) => storyDayHeight(d, cond)))
+    : 0;
+  const roomFor = (name: { size: number; lines: number }) =>
+    Math.floor(
+      STORY_SAFE.bottom -
+        STORY_SAFE.top -
+        (P.tape +
+          P.pictureChrome +
+          (s.photo?.credit ? SPACE.s + 34 * 1.25 : 0) +
+          SPACE.l +
+          name.lines * name.size * P.nameLineHeight +
+          SPACE.xs +
+          P.town * 1.2 +
+          (cards ? SPACE.l + cards : 0) +
+          SPACE.l +
+          P.line * 1.2 +
+          SPACE.s +
+          P.button * 1.2 +
+          P.buttonChrome +
+          SPACE.m),
+    );
+  // The name steps down (a long name, a wordy forecast) before the
+  // picture would drop under its least height.
+  const names = storyNameFits(s.park);
+  const name =
+    names.find((n) => n.lines <= 2 && roomFor(n) >= P.picture.min) ??
+    names[names.length - 1];
+  const room = roomFor(name);
+  return {
+    picture: Math.max(P.picture.min, Math.min(P.picture.max, room)),
+    name: name.size,
+    nameLines: name.lines,
+    fits: room >= P.picture.min && name.lines <= 2,
+  };
+}
+
+// --- The teaser's park slide -----------------------------------------------------
+
+/**
+ * The teaser's park slide (Slides.tsx ParkSlide): the picture, "This
+ * week's pick", the park and town (one or two lines), and why now. The
+ * name steps down to stay in two lines, the why steps down to fit what's
+ * left, and the picture gives up height last, so words never overprint.
+ */
+export const PARK_PICK = {
+  width: 890,
+  picture: { feed: 560, story: 760, min: 380 },
+  /** The border and the tilt's reach, beyond the picture's height. */
+  pictureChrome: 14 + 12,
+  label: 48,
+  names: [84, 76, 68] as const,
+  whys: [54, 46, 40, 36, 32] as const,
+} as const;
+
+export function parkPickFit(
+  s: { park: string; town: string; why: string },
+  o: { story: boolean; credit: boolean },
+): { picture: number; name: number; why: number; fits: boolean } {
+  const P = PARK_PICK;
+  const box = o.story ? STORY_CONTENT.height : CONTENT.height;
+  const title = `${s.park}, ${s.town}`;
+  const name =
+    P.names.find((z) => lines(title, z, P.width) <= 2) ??
+    P.names[P.names.length - 1];
+  const fixed =
+    P.pictureChrome +
+    (o.credit ? 14 + 34 * 1.25 : 0) +
+    SPACE.l +
+    P.label * 1.2 +
+    lines(title, name, P.width) * name * 1.04 +
+    12;
+  const whyH = (z: number) => lines(s.why, z, P.width) * z * 1.2;
+  const max = o.story ? P.picture.story : P.picture.feed;
+  for (const why of P.whys)
+    if (box - fixed - whyH(why) >= max)
+      return { picture: max, name, why, fits: true };
+  const why = P.whys[P.whys.length - 1];
+  const room = Math.floor(box - fixed - whyH(why));
+  return {
+    picture: Math.max(P.picture.min, Math.min(max, room)),
+    name,
+    why,
+    fits: room >= P.picture.min,
   };
 }
