@@ -147,10 +147,8 @@ prod() { bash scripts/reels/prod.sh "$@"; }
 
 if [ "$MODE" = daily ]; then
   # Instagram numbers for posted reels: worth a warning, never a failure.
-  set +e
-  prod insights.mts
-  code=$?
-  set -e
+  code=0
+  prod insights.mts || code=$?
   case "$code" in
     0) ;;
     2) echo "(no Instagram token in the production env: numbers skipped)" ;;
@@ -176,7 +174,7 @@ fi
 # (dontAsk never stops to ask). Bash is limited to the reels scripts and
 # read-only git; the production env only ever comes through prod.sh.
 OUT="$DATA/logs/$MODE-$STAMP.claude.txt"
-set +e
+code=0
 /usr/bin/perl -e 'alarm shift; exec @ARGV or die "exec: $!"' "$LIMIT" \
   claude -p "$PROMPT" \
   --permission-mode dontAsk \
@@ -193,9 +191,7 @@ set +e
   "Bash(git push:*)" "Bash(git commit:*)" "Bash(git reset:*)" \
   "Bash(git checkout:*)" "Bash(vercel:*)" "Bash(curl:*)" \
   "WebFetch" "WebSearch" \
-  </dev/null >"$OUT" 2>&1
-code=$?
-set -e
+  </dev/null >"$OUT" 2>&1 || code=$?
 cat "$OUT"
 [ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s and was stopped"
 [ "$code" = 0 ] || fail "claude exited $code"
