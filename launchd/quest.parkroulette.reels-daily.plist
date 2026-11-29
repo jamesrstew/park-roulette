@@ -4,7 +4,7 @@
   The daily @park_roulette reels check (docs/reels.md, "The scheduler").
   Every day at 8:07 and 18:07 local (Pacific): read Instagram's numbers
   for posted reels, then look for reels James flagged. Only if one is
-  waiting does it start headless Claude Code (/reel-week fixes-only) to
+  waiting does it start headless Claude Code (/reel-week fixes) to
   rewrite those lines, re-render, re-publish and email him, so his page's
   "usually within a day" holds. Nothing flagged: no Claude, a minute's
   work. If the Mac is asleep, launchd runs it on wake. Skips itself while
@@ -14,7 +14,7 @@
             mkdir -p ~/park-roulette-data/reels/logs
             cp launchd/quest.parkroulette.reels-daily.plist ~/Library/LaunchAgents/
             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-daily.plist
-  Run now:  launchctl kickstart -k gui/$(id -u)/quest.parkroulette.reels-daily
+  Run now:  launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-daily   (no -k: it would kill a run in progress)
   Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-daily
   Status:   ~/park-roulette-data/reels/status-daily.json, logs in ~/park-roulette-data/reels/logs/
 -->

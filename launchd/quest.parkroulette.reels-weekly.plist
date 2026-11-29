@@ -5,8 +5,8 @@
   Thursdays 5:37 local (the Mac is on Pacific time; 9:37 again as a second
   chance that does nothing once the first finished): fix any reel James
   flagged, then this week's reels (the weekend reel every week, a top 5
-  every other week), rendered here and published to James's page by
-  headless Claude Code following /reel-week. If the Mac is asleep then,
+  every other week): headless Claude Code writes and renders them (with no
+  production access at all) and the runner publishes them. If the Mac is asleep then,
   launchd runs it on wake. The command refreshes the dedicated clone to
   origin/main first, so the job always runs the latest merged pipeline.
 
@@ -14,7 +14,7 @@
             mkdir -p ~/park-roulette-data/reels/logs
             cp launchd/quest.parkroulette.reels-weekly.plist ~/Library/LaunchAgents/
             launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-weekly.plist
-  Run now:  launchctl kickstart -k gui/$(id -u)/quest.parkroulette.reels-weekly
+  Run now:  launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly   (no -k: it would kill a run in progress)
   Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-weekly
   Status:   ~/park-roulette-data/reels/status-weekly.json, logs in ~/park-roulette-data/reels/logs/
 -->

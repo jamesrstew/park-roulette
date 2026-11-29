@@ -112,39 +112,55 @@ through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
 
 - **Weekly, Thursday 5:37 am (and 9:37 am, which does nothing once the
   first finished):** fixes anything flagged, then the weekend reel and,
-  every other week, a top 5 (`/reel-week`). Afterward it checks the
-  database for this week's weekend reel, or a written reason
-  (`<week>-weekend.skip`), and alerts James if neither is there.
+  every other week, a top 5. Afterward it checks the database for this
+  week's weekend reel, or a written reason (`<week>-weekend.skip`), and
+  alerts James if neither is there.
 - **Twice a day, 8:07 am and 6:07 pm:** reads Instagram's numbers for
-  posted reels, then, only if James flagged a line, fixes it the same day
-  (`/reel-week fixes-only`). Nothing flagged: Claude isn't started.
+  posted reels, then, only if James flagged a line, fixes it the same day.
+  Nothing flagged: Claude isn't started.
+- **Claude never has a path to production secrets.** The runner does every
+  step that touches production itself, and the env exists only while
+  those steps run, never while Claude does:
+  1. env: the flagged reels (James's notes into `.reels/brief/`, their
+     published specs back on disk), the history, the weekend draft. The
+     env is deleted.
+  2. Claude (`/reel-week topic`, weekly): picks the top 5 topic, or says
+     why there's none this week.
+  3. env: the top 5 draft. The env is deleted.
+  4. Claude (`/reel-week write`, or `/reel-week fixes` daily): writes the
+     lines, renders, gets the design critique.
+  5. Checks, then env: publish every finished, clean render, then the
+     weekend check. The env is deleted.
+- **What Claude can do** (`scripts/reels/claude.sh`): read inside the
+  clone, write only `scripts/reels/specs/<id>.json` and `.skip` (one level)
+  and `data/reels-backlog.json`, run only the render by the clone's
+  absolute path, and start the critique subagent. `dontAsk` refuses the
+  rest (no `cd`, no other commands, no git), only the project's settings
+  load and there are no MCP servers. A real `claude -p` probe confirmed
+  every write outside those files, `cd`, `env`, `node`, reads outside the
+  clone and chained writes are refused. Afterward the runner fails the run
+  on any change outside those paths (ignored files included: only
+  `node_modules` and the renders may be there), and reinstalls
+  `node_modules` from the lockfile before it publishes. A timeout stops
+  Claude and every process it started, in any process group.
 - It runs from its own clone (`~/park-roulette-data/reels/repo`), reset to
   `origin/main` every time (it waits up to five minutes for the network),
-  so it always runs what's merged. Before any env is pulled, the clone
-  must match `origin/main` exactly. The clone is never linked to Vercel:
-  the production env is pulled once per run from James's linked main
-  checkout into an owner-only folder deleted when the run ends, and each
-  script gets only the keys it needs (`scripts/reels/envkeys.sh`): the
-  Instagram token only ever reaches `reel:insights`, which the runner
-  runs itself, and Twilio and the session secret reach nothing.
-- Claude runs with `dontAsk`, only the project's settings and no MCP
-  servers. It can read only inside the clone, edit only the specs and
-  `data/reels-backlog.json`, and run only the reels scripts (`prod.sh`
-  for pending, revise, history, draft and publish). No git at all. Any
-  change outside those two paths fails the run, and a timeout stops its
-  whole process group. Nothing is committed or pushed: changed specs are
+  with `node_modules` installed fresh, so it always runs what's merged.
+  Before any env is pulled, the clone must match `origin/main` exactly.
+  The clone is never linked to Vercel: the env is pulled from James's
+  linked main checkout into an owner-only folder, and each script gets
+  only the keys it needs (`scripts/reels/envkeys.sh`): the Instagram
+  token only ever reaches `reel:insights`, and Twilio and the session
+  secret reach nothing. Nothing is committed or pushed: changed specs are
   copied to `~/park-roulette-data/reels/specs-archive/`, and the published
-  spec in the reels table is the durable copy (`reel:history`,
-  `reel:revise --write-spec`). Claude Code's Bash sandbox isn't used: the
-  only shell commands Claude may run are the render (Chrome can't start
-  inside another macOS sandbox) and the reels scripts, which need the
-  database, Blob and Resend over the network.
+  spec in the reels table is the durable copy. Claude Code's Bash sandbox
+  isn't used: Claude's only shell command is the render, and Chrome can't
+  start inside another macOS sandbox.
 - A failure writes `~/park-roulette-data/reels/status-<mode>.json`, posts
   a Mac notification and emails `ALERT_EMAIL` a short note with the log's
   last lines (anything secret-looking redacted). Three failed Instagram
   reads in a row alert too, and the Monday growth digest says so when no
-  reel was published in 8 days. Logs live in
-  `~/park-roulette-data/reels/logs/`.
+  reel was made in 8 days. Logs live in `~/park-roulette-data/reels/logs/`.
 
 Install (once, from the main checkout):
 
@@ -155,8 +171,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-daily.plist
 ```
 
-Run one now: `launchctl kickstart -k gui/$(id -u)/quest.parkroulette.reels-weekly`
-(or `-daily`).
+Run one now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
+(or `-daily`). Leave off `-k`: it would kill a run that's going.
 
 ## The numbers
 
