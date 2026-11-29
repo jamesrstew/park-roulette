@@ -189,13 +189,15 @@ describe("Story echo frames: layout", () => {
       const png = await slidePng(EVERY, i, null, "story");
       const meta = await sharp(png).metadata();
       expect([meta.width, meta.height]).toEqual([1080, 1920]);
-      if (s.t === "parkcard") continue; // its picture runs to the top edge
       // Nothing but paper above the card (its top edge is at 196) and
-      // below it (its bottom edge and shadow end by 1628).
-      for (const [top, height] of [
-        [0, 190],
-        [1634, 286],
-      ]) {
+      // below it (its bottom edge and shadow end by 1628). The park post's
+      // picture runs to the top edge; under the reply bar it's bare too.
+      for (const [top, height] of s.t === "parkcard"
+        ? [[1584, 336]]
+        : [
+            [0, 190],
+            [1634, 286],
+          ]) {
         // stats() reads its input: cut the band out first.
         const band = await sharp(png)
           .extract({ left: 0, top, width: 1080, height })

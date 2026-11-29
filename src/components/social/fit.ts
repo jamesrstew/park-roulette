@@ -50,7 +50,7 @@ export const SPACE = { xs: 8, s: 16, m: 24, l: 40, xl: 72 } as const;
 export const STORY_SAFE = { top: 250, bottom: 1920 - 340 } as const;
 
 /**
- * The card's content box (Frame: left 90, right 100, top 92, bottom 170):
+ * The card's content box (Frame: left 90, right 100, top 92, bottom 186):
  * it ends SPACE.l above the footer at the fullest, and further whenever
  * a slide has room (its gaps grow), so nothing ever sits on the logo.
  */
@@ -104,9 +104,10 @@ export const IDEA = {
   stepIndent: 76,
   payoffIndent: 80,
   /**
-   * The least space between the blocks (each grows to SPACE.xl with spare
-   * room): the title to "You need", that box to the steps, the steps to
-   * the payoff, the payoff to the safety line. Steps sit `step` apart.
+   * The least space between the blocks (each grows with spare room; see
+   * Slides.tsx IdeaSlide): the title to "You need", that box to the
+   * steps, the steps to the payoff, the payoff to the safety line. Steps
+   * sit `step` apart.
    */
   gaps: { need: SPACE.m, steps: SPACE.m, payoff: SPACE.m, safety: SPACE.m },
   step: SPACE.m,
@@ -665,14 +666,27 @@ export function headlineBand(
 }
 
 /**
- * The headline's size: the largest whose lines fit the band, passing over
+ * The headline's size: the largest whose lines fit the band and whose
+ * longest word fits the card's width, passing over
  * a size that leaves one word alone on the last line ("ideas at" over
  * "home") when a smaller one that fits doesn't.
  */
 export function headlineFit(words: string, band: number): number {
+  // The widest word fits the card with the marker's 12 px each side.
+  const widest = (size: number) =>
+    Math.max(
+      ...words
+        .trim()
+        .split(/\s+/)
+        .map((w) => textWidth(w, size)),
+    );
   const fits = HEADLINE.sizes.filter((size) => {
     const n = headlineLines(words, size, CONTENT.width).length;
-    return n <= HEADLINE.maxLines && n * size * HEADLINE.lineHeight <= band;
+    return (
+      widest(size) <= CONTENT.width - 24 &&
+      n <= HEADLINE.maxLines &&
+      n * size * HEADLINE.lineHeight <= band
+    );
   });
   const orphan = (size: number) => {
     const l = headlineLines(words, size, CONTENT.width);
@@ -826,5 +840,55 @@ export function storyPickFit(s: {
     name: name.size,
     nameLines: name.lines,
     fits: room >= P.picture.min && name.lines <= 2,
+  };
+}
+
+// --- The teaser's park slide -----------------------------------------------------
+
+/**
+ * The teaser's park slide (Slides.tsx ParkSlide): the picture, "This
+ * week's pick", the park and town (one or two lines), and why now. The
+ * name steps down to stay in two lines, the why steps down to fit what's
+ * left, and the picture gives up height last, so words never overprint.
+ */
+export const PARK_PICK = {
+  width: 890,
+  picture: { feed: 560, story: 760, min: 380 },
+  /** The border and the tilt's reach, beyond the picture's height. */
+  pictureChrome: 14 + 12,
+  label: 48,
+  names: [84, 76, 68] as const,
+  whys: [54, 46, 40, 36, 32] as const,
+} as const;
+
+export function parkPickFit(
+  s: { park: string; town: string; why: string },
+  o: { story: boolean; credit: boolean },
+): { picture: number; name: number; why: number; fits: boolean } {
+  const P = PARK_PICK;
+  const box = o.story ? STORY_CONTENT.height : CONTENT.height;
+  const title = `${s.park}, ${s.town}`;
+  const name =
+    P.names.find((z) => lines(title, z, P.width) <= 2) ??
+    P.names[P.names.length - 1];
+  const fixed =
+    P.pictureChrome +
+    (o.credit ? 14 + 34 * 1.25 : 0) +
+    SPACE.l +
+    P.label * 1.2 +
+    lines(title, name, P.width) * name * 1.04 +
+    12;
+  const whyH = (z: number) => lines(s.why, z, P.width) * z * 1.2;
+  const max = o.story ? P.picture.story : P.picture.feed;
+  for (const why of P.whys)
+    if (box - fixed - whyH(why) >= max)
+      return { picture: max, name, why, fits: true };
+  const why = P.whys[P.whys.length - 1];
+  const room = Math.floor(box - fixed - whyH(why));
+  return {
+    picture: Math.max(P.picture.min, Math.min(max, room)),
+    name,
+    why,
+    fits: room >= P.picture.min,
   };
 }

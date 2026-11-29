@@ -38,6 +38,8 @@ import {
   oneLine,
   PAIR,
   pairFit,
+  PARK_PICK,
+  parkPickFit,
   SPACE,
   STORY_CONTENT,
   STORY_PAIR,
@@ -709,8 +711,9 @@ function HeadlineSlide({
           justifyContent: "space-between",
           alignItems: "flex-start",
           flexShrink: 0,
-          // Lower than the other slides' tops: the grid's square crop
-          // keeps the cover's label.
+          // A little lower than the other slides' tops, and the cluster
+          // centers below that, so a grid crop toward the middle keeps
+          // the label on most covers.
           marginTop: SPACE.m,
         }}
       >
@@ -864,8 +867,9 @@ function ItemSlide({
       </div>
       {/*
         One block under the header: what it is, where and who, then the
-        chips, kept together and centered; spare room widens the gaps
-        between its parts (up to SPACE.xl) before it moves the block.
+        chips, kept together and centered. Spare room grows every gap at
+        once: the ones between its parts up to their caps (SPACE.l before
+        the venue, SPACE.xl before the chips), the rest above and below.
       */}
       <Gap />
       <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
@@ -1216,8 +1220,9 @@ function IdeaSlide({
       {/*
         The recipe under the title: what you need, the steps, the best
         part, the safety line. Each gap starts at its IDEA.gaps minimum and
-        grows alike with spare room, up to SPACE.xl; past that the block
-        sits centered in what's left.
+        grows alike with spare room: the inner ones up to SPACE.xl (the
+        safety line's to SPACE.l), the ones above and below the block
+        without a cap, so the block sits centered in what's left.
       */}
       <Gap min={IDEA.gaps.need} />
       <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
@@ -1733,9 +1738,12 @@ function ParkSlide({
   s: Extract<SlideSpec, { t: "park" }>;
   photo: string | null;
 }) {
-  const w = 890;
-  // The Story frame's taller card gives the picture the room.
-  const h = story ? 760 : 560;
+  const w = PARK_PICK.width;
+  const credit = !!(photo && s.photo?.credit);
+  // The Story frame's taller card gives the picture the room; long words
+  // take it back (fit.ts parkPickFit), so nothing overprints.
+  const fit = parkPickFit(s, { story: !!story, credit });
+  const h = fit.picture;
   return (
     <Frame page={page} color={CRAYONS.green} story={story}>
       {/* On a Story frame the picture and its words sit centered on the card. */}
@@ -1743,6 +1751,7 @@ function ParkSlide({
         style={{
           display: "flex",
           position: "relative",
+          flexShrink: 0,
           alignSelf: "center",
           ...(story ? { marginTop: "auto" } : {}),
         }}
@@ -1760,23 +1769,25 @@ function ParkSlide({
         </div>
         <Tape left={w / 2 - 95} top={-26} />
       </div>
-      {photo && s.photo?.credit ? (
+      {credit ? (
         <div
           style={{
             display: "flex",
+            flexShrink: 0,
             fontSize: 34,
             color: SOFT,
             marginTop: 14,
             alignSelf: "center",
           }}
         >
-          {s.photo.credit}
+          {s.photo?.credit}
         </div>
       ) : null}
       <div
         style={{
           display: "flex",
-          fontSize: 48,
+          flexShrink: 0,
+          fontSize: PARK_PICK.label,
           color: SOFT,
           // Clear of the tilted photo's low corner.
           marginTop: SPACE.l,
@@ -1784,13 +1795,21 @@ function ParkSlide({
       >
         This week&apos;s pick
       </div>
-      <div style={{ display: "flex", fontSize: 84, lineHeight: 1.04 }}>
+      <div
+        style={{
+          display: "flex",
+          flexShrink: 0,
+          fontSize: fit.name,
+          lineHeight: 1.04,
+        }}
+      >
         {`${s.park}, ${s.town}`}
       </div>
       <div
         style={{
           display: "flex",
-          fontSize: s.why.length > 180 ? 40 : s.why.length > 110 ? 46 : 54,
+          flexShrink: 0,
+          fontSize: fit.why,
           lineHeight: 1.2,
           marginTop: 12,
           ...(story ? { marginBottom: "auto" } : {}),
@@ -1835,8 +1854,8 @@ function ParkCardSlide({
       <Picture src={photo} width={FEED.width} height={FEED.height} seed={0} />
       {/*
         The label, and the credit SPACE.m under it, as one column on the
-        photo's foot. Without a credit the label keeps its place, inside
-        the grid's square crop.
+        photo's foot. Without a credit the label keeps its place, about
+        150 px up from the foot.
       */}
       <div
         style={{
@@ -1983,7 +2002,12 @@ function ParkCardStory({
           position: "absolute",
           left: 70,
           right: 70,
-          bottom: STORY.height - STORY_SAFE.bottom,
+          // Without a credit the tilted label is last: its corner and
+          // shadow need the room too.
+          bottom:
+            STORY.height -
+            STORY_SAFE.bottom +
+            (photo && s.photo?.credit ? 0 : LABEL_TILT),
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -2149,6 +2173,10 @@ function StorySlide({
 }) {
   const P = STORY_PICK;
   const fit = storyPickFit(s);
+  if (!fit.fits)
+    console.warn(
+      `Weekend Pick Story: "${s.park}" and its forecast overflow the safe band`,
+    );
   const days = s.days.slice(0, 2);
   const cond = storyCondSize(days);
   return (

@@ -7,7 +7,9 @@ import {
   headlineLines,
   CONTENT,
   HEADLINE,
+  parkPickFit,
   STORY_SAFE,
+  textWidth,
   storyPickFit,
 } from "@/components/social/fit";
 import type { SlideSpec } from "./model";
@@ -106,5 +108,76 @@ describe("the cover's headline fills its band", () => {
     expect(headlineFit("Snow day!", band)).toBeGreaterThan(
       headlineFit(covers[2], band),
     );
+  });
+});
+
+describe("the cover's headline never runs off the card", () => {
+  it("steps down until its longest word fits the width", () => {
+    for (const words of [
+      "Extraordinary playgrounds near Bend",
+      "Snowshoeing trails for little legs",
+      "Happy Thanksgiving, crafty families!",
+    ])
+      for (const story of [false, true]) {
+        const size = headlineFit(
+          words,
+          headlineBand(
+            story,
+            1,
+            coverTopHeight("At home this weekend", undefined, false),
+          ),
+        );
+        for (const w of words.split(" "))
+          expect(textWidth(w, size), `${words}: ${w}`).toBeLessThanOrEqual(
+            CONTENT.width - 24,
+          );
+      }
+  });
+
+  it("draws a long-word cover with nothing past the card's right edge", async () => {
+    const { slidePng } = await import("./render");
+    const cover: SlideSpec = {
+      t: "headline",
+      words: "Extraordinary playgrounds near Bend",
+      highlight: "playgrounds",
+      kicker: "At home this weekend",
+      swipe: true,
+      sub: ["Central Oregon"],
+    };
+    for (const frame of ["feed", "story"] as const) {
+      const png = await slidePng([cover, cover], 0, null, frame);
+      // Between the content's right edge (980) and the card's border (1025).
+      const strip = await sharp(png)
+        .extract({ left: 992, top: 300, width: 26, height: 800 })
+        .png()
+        .toBuffer();
+      const stats = await sharp(strip).stats();
+      for (const c of stats.channels.slice(0, 3))
+        expect(c.max - c.min, frame).toBeLessThanOrEqual(2);
+    }
+  }, 30_000);
+});
+
+describe("the teaser's park slide never overprints", () => {
+  it("fits the longest park names with the longest why, feed and Story", () => {
+    const why =
+      "It opened in fall 2025 on the old Sisters Elementary site, so plenty of families haven't been yet. Saturday's forecast in Sisters is a high of 47 with only a slight chance of rain or snow. Aim for 11 am to 2 pm, then cocoa downtown after.".padEnd(
+        300,
+        " ok",
+      );
+    for (const park of [
+      "Big Sky Park & Luke Damon Sports Complex",
+      "Pilot Butte Neighborhood Park",
+      "American Legion Community Park",
+      "Coffield Community Center Playground",
+    ])
+      for (const story of [false, true])
+        for (const credit of [false, true]) {
+          const f = parkPickFit(
+            { park, town: "Redmond", why: why.slice(0, 300) },
+            { story, credit },
+          );
+          expect(f.fits, `${park} ${story} ${credit}`).toBe(true);
+        }
   });
 });
