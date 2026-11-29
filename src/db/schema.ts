@@ -1339,6 +1339,19 @@ export const placesUsage = pgTable("places_usage", {
 });
 
 /**
+ * Place Details requests for place familiarity (lib/familiarity.ts), per
+ * Pacific day. userRatingCount bills at Place Details Enterprise (1,000
+ * free a month, shared with the pairings' opening hours), so they have
+ * their own day and month caps. Its own table, so older code that writes
+ * places_usage never needs it. Only the count of requests is kept: never
+ * a review count or a tier.
+ */
+export const placesFamiliarityUsage = pgTable("places_familiarity_usage", {
+  day: date("day").primaryKey(),
+  requests: integer("requests").notNull().default(0),
+});
+
+/**
  * Park pairings guides (/guides/<slug>, lib/pairing-guides.ts): the last
  * good set of pairs per page, refreshed in rotation by a daily cron within
  * the Places budget. `pairs` holds names and our own words, and is kept at

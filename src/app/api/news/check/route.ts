@@ -31,7 +31,7 @@ export async function POST(req: Request) {
   const network = new URL(req.url).searchParams.get("network") !== "0";
   const report = await validateIssue(
     body,
-    await validateContext(date as string, { network }),
+    await validateContext(date as string, { network, familiarity: true }),
   );
   return json(report);
 }

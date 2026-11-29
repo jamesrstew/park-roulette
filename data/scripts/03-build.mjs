@@ -753,6 +753,14 @@ for (const p of out) {
   seen.add(s);
   p.slug = s;
 }
+// Google place ids (scripts/park-place-ids.mts) survive a rebuild, by slug.
+const placeIds = new Map(
+  existsSync(join(root, "parks.json"))
+    ? JSON.parse(readFileSync(join(root, "parks.json"), "utf8"))
+        .filter((p) => p.place_id)
+        .map((p) => [p.slug, p.place_id])
+    : [],
+);
 const ordered = out.map((p) => ({
   slug: p.slug,
   name: p.name,
@@ -760,6 +768,7 @@ const ordered = out.map((p) => ({
   lat: p.lat,
   lng: p.lng,
   address: p.address,
+  ...(placeIds.has(p.slug) ? { place_id: placeIds.get(p.slug) } : {}),
   kind: p.kind,
   play: p.play,
   features: p.features,

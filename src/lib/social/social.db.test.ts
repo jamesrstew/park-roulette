@@ -718,6 +718,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       LARKSPUR_PHOTO,
     );
     expect(plan.post_parks[0].photo?.check).toBe("people");
+    // Familiarity rides along live; a park with no place id is unknown,
+    // and the guidance is in the rules.
+    expect(plan.post_parks[0].familiarity).toBeNull();
+    expect(["ok", "no_key"]).toContain(plan.familiarity_status);
+    expect(plan.rules.familiarity.staple).toMatch(
+      /trait that fits this season/,
+    );
   });
 
   it("a clear photo is drawn with its credit; one that doesn't load falls back to the card", async () => {

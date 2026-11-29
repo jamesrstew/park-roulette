@@ -16,6 +16,7 @@ import {
   summaryProblem,
   touchesCompliance,
   withExamples,
+  redactFamiliarity,
 } from "./lessons";
 
 const NOW = new Date("2026-11-22T20:00:00Z");
@@ -437,5 +438,28 @@ describe("de-duplication details (M3, low)", () => {
         run: { kind: "writer", issue_date: "2026-02-30" },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("retros never keep a familiarity tier", () => {
+  it("scrubs staple, most readers already know and discovery tier, everywhere", () => {
+    const r = redactFamiliarity({
+      run: { kind: "writer", issue_date: "2026-12-03" },
+      problems: [
+        {
+          title: "Pine Nursery is a staple, so the check failed",
+          detail:
+            "Most readers already know it. Larkspur was in the discovery tier. Staples need a reason.",
+          examples: [{ message: "tier staple on weekend.1" }],
+        },
+      ],
+    });
+    expect(JSON.stringify(r)).not.toMatch(
+      /staple|already know|discovery tier/i,
+    );
+    expect(r.problems[0].title).toBe(
+      "Pine Nursery is a [place note], so the check failed",
+    );
+    expect(r.run).toEqual({ kind: "writer", issue_date: "2026-12-03" });
   });
 });

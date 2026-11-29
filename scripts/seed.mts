@@ -32,6 +32,11 @@ type SeedPark = {
   confidence?: string;
   sources?: string[];
   notes?: string | null;
+  /**
+   * Google's place id (scripts/park-place-ids.mts), for familiarity. Not
+   * seeded: the app reads it from this file (lib/place-ids.ts).
+   */
+  place_id?: string;
 };
 
 const DRY = process.argv.includes("--dry-run");

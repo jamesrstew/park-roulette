@@ -26,6 +26,8 @@ import type { MemeSnapshot } from "./issue";
 import { igMaxAgeDays } from "./suggest";
 import { postUrl } from "./xapi";
 import { audienceCount } from "./audience";
+import { familiarityFor } from "@/lib/familiarity-data";
+import { storablePlan } from "./familiar";
 
 /** Every park, for the Wheel Pick and the validator. */
 export async function loadParks(): Promise<PickPark[]> {
@@ -150,7 +152,10 @@ export async function getStoredPlan(issueDate: string): Promise<Plan | null> {
   return (r?.plan as Plan | undefined) ?? null;
 }
 
-export async function storePlan(plan: Plan): Promise<void> {
+export async function storePlan(input: Plan): Promise<void> {
+  // Live-only parts never go in: lessons, and familiarity (worked out
+  // from Google review counts, which Google's terms don't let us keep).
+  const plan = storablePlan(input);
   await db
     .insert(newsPlans)
     .values({ issueDate: plan.issue_date, plan })
@@ -165,6 +170,8 @@ export async function validateContext(
   issueDate: string,
   opts: {
     network: boolean;
+    /** Look up place familiarity (the check and drafts routes only). */
+    familiarity?: boolean;
     now?: Date;
     /** Parents' corner card: render only (default), store, or reuse. */
     cards?: CardMode;
@@ -214,6 +221,14 @@ export async function validateContext(
                 )
               : null;
           }
+        : undefined,
+    // Full checks and drafts only (each place is a billed request): a
+    // quick check skips the staple rule, and the 7 am send never asks
+    // (it can't lose the week to Google). Read live, never kept.
+    familiarity:
+      opts.network && opts.familiarity
+        ? async (places) =>
+            (await familiarityFor(places, opts.now ?? new Date())).tiers
         : undefined,
     site: SITE_URL,
     now: opts.now ?? new Date(),

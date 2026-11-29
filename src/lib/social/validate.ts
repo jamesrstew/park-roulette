@@ -113,6 +113,12 @@ import {
   type UnpackDraft,
   wordCount,
 } from "./model";
+import {
+  stapleIntroMessage,
+  stapleIntroProblems,
+  TELLING_MESSAGE,
+  tellingPhrases,
+} from "@/lib/familiarity";
 
 /**
  * The social validator. A post that breaks a rule comes back with errors
@@ -166,6 +172,12 @@ export type SocialCtx = {
    * item is cut.
    */
   evidence?: (url: string, quote: string) => Promise<boolean>;
+  /**
+   * Parks readers already know (familiarity tier staple), read live for
+   * this check and never kept. Missing (the publish-time re-check, a
+   * redraw, an unknown tier): the staple rule isn't checked.
+   */
+  staples?: ReadonlySet<string>;
 };
 
 export type PostReport = {
@@ -1518,6 +1530,32 @@ export async function validateParkPost(
   }
   const bang = exclamationProblem(parts.map(([, t]) => t));
   if (bang) r.errors.push(bang);
+  // A local staple is never introduced as new: the whole post is about it.
+  if (park && ctx.staples?.has(d.park)) {
+    const others = [
+      ...[...ctx.parks.values()].map((p) => p.name),
+      ...ctx.catalog.venues.map((v) => v.name),
+    ];
+    const LABEL = { story: "The story", who: "Best for", bring: "Bring" };
+    for (const [label, text] of parts)
+      for (const hit of stapleIntroProblems(
+        text,
+        [{ ref: `park:${d.park}`, name: park.name }],
+        `park:${d.park}`,
+        others,
+      ))
+        r.errors.push(
+          `${label}: ${stapleIntroMessage(LABEL[label], "fails the check", hit)}`,
+        );
+  }
+  // "You know Pine Nursery", "needs no introduction": a nudge, any tier.
+  const known = [
+    ...[...ctx.parks.values()].map((p) => p.name),
+    ...ctx.catalog.venues.map((v) => v.name),
+  ];
+  for (const [label, text] of parts)
+    for (const phrase of tellingPhrases(text, known))
+      r.warnings.push(`${label}: ${TELLING_MESSAGE(phrase)}`);
   const profile = ctx.profiles.get(d.park) ?? null;
   if (park) {
     if (

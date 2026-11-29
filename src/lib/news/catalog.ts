@@ -72,6 +72,18 @@ const Venue = z.object({
   hours_url: Url.nullable().default(null),
   /** Why it's unverified or limited (never shown). */
   note: z.string().optional(),
+  /**
+   * Google's place id (ours to keep; scripts/park-place-ids.mts --venues),
+   * for its familiarity at plan time. Missing: lib/place-ids.ts tries
+   * data/indoor-places.json, else the familiarity is unknown.
+   */
+  place_id: z.string().nullable().optional(),
+  /**
+   * Our own familiarity call (never Google's): a civic staple every Bend
+   * family knows but Google under-reviews (a library, the district pool).
+   * Wins over the review count, with no request.
+   */
+  familiar: z.enum(["staple", "known", "discovery"]).optional(),
   fit: Fit,
   what: z.string(),
   weather: z.array(Weather),

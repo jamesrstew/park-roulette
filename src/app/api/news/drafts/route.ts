@@ -10,7 +10,7 @@ import {
   readJson,
   SEND_CUTOFF_MINUTES,
 } from "@/lib/news/http";
-import { validateIssue } from "@/lib/news/validate";
+import { storableReport, validateIssue } from "@/lib/news/validate";
 
 export const maxDuration = 120;
 
@@ -38,20 +38,23 @@ export async function POST(req: Request) {
   // A draft stores its Parents' corner card (content-addressed, once).
   const ctx = await validateContext(date as string, {
     network: true,
+    familiarity: true,
     cards: { mode: "store" },
     // An Instagram pick also draws its X stand-in now (used if it dies).
     fallback: { mode: "store" },
   });
   const report = await validateIssue(body, ctx);
   if (!report.ok) return json({ stored: false, report }, 422);
+  // Staple findings (from live Google counts) stay in the answer only.
+  const kept = storableReport(report);
   const saved = await db
     .insert(newsIssues)
-    .values({ issueDate: date as string, body, report, plan: ctx.plan })
+    .values({ issueDate: date as string, body, report: kept, plan: ctx.plan })
     .onConflictDoUpdate({
       target: newsIssues.issueDate,
       set: {
         body,
-        report,
+        report: kept,
         plan: ctx.plan,
         dryRunAt: null,
         updatedAt: sql`now()`,

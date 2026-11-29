@@ -1158,7 +1158,8 @@
       "drive_minutes_from_downtown": 5,
       "cost": "low",
       "access_note": null,
-      "hours_url": "https://www.bendparksandrec.org/facility/juniper-swim-and-fitness-center/"
+      "hours_url": "https://www.bendparksandrec.org/facility/juniper-swim-and-fitness-center/",
+      "familiar": "staple"
     },
     {
       "id": "venue-the-pavilion",
@@ -1210,7 +1211,8 @@
       "drive_minutes_from_downtown": 15,
       "cost": "free",
       "access_note": "Sensory-Friendly Story Time listed ('A story time for children with diverse sensory needs'); the Nov 20 session was canceled.",
-      "hours_url": "https://www.deschuteslibrary.org/about/libraries/central"
+      "hours_url": "https://www.deschuteslibrary.org/about/libraries/central",
+      "familiar": "staple"
     },
     {
       "id": "venue-deschutes-historical-museum",

@@ -1378,6 +1378,43 @@ describe("keyword DMs", () => {
   });
 });
 
+describe("a staple park is never introduced as new", () => {
+  const intro = parkPost({
+    story:
+      "This week we're featuring Larkspur Park, a Bend playground for all abilities. It's tucked away, with three play zones.",
+  });
+  it("refuses introduction words when the park is a staple", async () => {
+    const r = await validateParkPost(
+      intro,
+      WEEK,
+      ctx({ staples: new Set(["larkspur-park-bend"]) }),
+    );
+    expect(r.errors.join(" ")).toMatch(
+      /story: The story fails the check: "tucked away" sets up Larkspur Park as new/,
+    );
+  });
+  it("lets the words through for any other tier, or with no tiers", async () => {
+    expect((await validateParkPost(intro, WEEK, ctx())).errors).toEqual([]);
+    expect(
+      (
+        await validateParkPost(
+          intro,
+          WEEK,
+          ctx({ staples: new Set(["another-park-bend"]) }),
+        )
+      ).errors,
+    ).toEqual([]);
+  });
+  it("a staple written like readers know it passes", async () => {
+    const r = await validateParkPost(
+      parkPost(),
+      WEEK,
+      ctx({ staples: new Set(["larkspur-park-bend"]) }),
+    );
+    expect(r.errors).toEqual([]);
+  });
+});
+
 describe("signature traits lead the park post", () => {
   it("refuses an opening sentence without a profile trait or the park's name", async () => {
     const r = await validateParkPost(

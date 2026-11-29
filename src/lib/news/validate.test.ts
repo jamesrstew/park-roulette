@@ -19,6 +19,8 @@ import {
   styleProblems,
   outingEventEvidence,
   type StoredEventRef,
+  storableReport,
+  unitLabel,
 } from "./validate";
 
 // --- Fixtures: one good issue for Thursday, Dec 3, 2026 --------------------
@@ -1884,5 +1886,158 @@ describe("the friend voice (James, November 2026)", () => {
         (w) => w.path === "wheel_pick" && /Repeats the opener/.test(w.message),
       ),
     ).toBe(true);
+  });
+});
+
+describe("place familiarity: a staple is never introduced as new", () => {
+  const tiers =
+    (t: Record<string, "staple" | "known" | "discovery" | null>) =>
+    async (places: { ref: string }[]) =>
+      new Map(places.map((p) => [p.ref, t[p.ref] ?? null]));
+  const STAPLE = { "park:juniper-park-bend": "staple" as const };
+  const TUCKED =
+    "Tucked away behind the fields, the spinny things and swings are a good warmup.";
+  const fam = (r: { errors: { rule: string; path: string }[] }) =>
+    r.errors.filter((e) => e.rule === "familiarity").map((e) => e.path);
+
+  it("fails the check for an optional unit too (the send can't cut it)", async () => {
+    const i = good();
+    i.weekend![1].what =
+      "Have you heard of The Pavilion? Walkers for little ones and room to race.";
+    const r = await validateIssue(
+      structuredClone(i),
+      ctx({ familiarity: tiers({ "venue:venue-pavilion": "staple" }) }),
+    );
+    expect(r.ok).toBe(false);
+    expect(fam(r)).toEqual(["weekend.1"]);
+    expect(r.dropped.some((d) => d.path === "weekend.1")).toBe(false);
+    expect(r.errors.find((e) => e.rule === "familiarity")?.message).toBe(
+      'Weekend item 2 fails the check: "Have you heard of" sets up The Pavilion as new. In: "Have you heard of The Pavilion?". Drop the setup and lead with this week\'s reason or one detail from the plan, e.g. "Pine Nursery\'s big field is the snow-fort spot Saturday." Don\'t write "you know The Pavilion."',
+    );
+  });
+
+  it("the send never looks familiarity up, and sends that draft unchanged", async () => {
+    const i = good();
+    i.weekend![1].what =
+      "Have you heard of The Pavilion? Walkers for little ones and room to race.";
+    // Drafted while the tiers were unknown: it passed.
+    const draft = await validateIssue(
+      structuredClone(i),
+      ctx({ familiarity: tiers({}) }),
+    );
+    expect(draft.ok).toBe(true);
+    let asked = 0;
+    const send = await validateIssue(
+      structuredClone(i),
+      ctx({
+        stage: "send",
+        familiarity: async (places) => {
+          asked++;
+          return new Map(places.map((p) => [p.ref, "staple" as const]));
+        },
+      }),
+    );
+    expect(asked).toBe(0);
+    expect(send.ok).toBe(true);
+    expect(send.issue?.weekend?.[1].what).toBe(i.weekend![1].what);
+    expect(rules(send.dropped)).toEqual(rules(draft.dropped));
+  });
+
+  it("fails a draft whose Featured park introduces a staple", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(fam(r)).toEqual(["wheel_pick"]);
+    expect(r.errors[0].message).toMatch(/^The Featured park fails the check/);
+  });
+
+  it("checks any sentence that names the staple, like the opener", async () => {
+    const i = good();
+    i.hello.text =
+      "Hi there, James here. Meet Juniper Park, the pick for Friday's dry window, before a wet Saturday.";
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(fam(r)).toEqual(["hello"]);
+  });
+
+  it("lets a discovery, a known place or an unknown one be introduced", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    for (const t of ["discovery", "known", null] as const) {
+      const r = await validateIssue(
+        structuredClone(i),
+        ctx({ familiarity: tiers({ "park:juniper-park-bend": t }) }),
+      );
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  it("a staple named like a neighbor would passes", async () => {
+    const i = good();
+    i.wheel_pick.why_now =
+      "Juniper Park's spinny things are the warmup for Friday's dry window.";
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(r.ok).toBe(true);
+  });
+
+  it("a quick check, or a lookup that fails, never flags (unknown)", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    expect((await validateIssue(structuredClone(i), ctx())).ok).toBe(true);
+    const broken = async () => {
+      throw new Error("Places down");
+    };
+    expect(
+      (await validateIssue(structuredClone(i), ctx({ familiarity: broken })))
+        .ok,
+    ).toBe(true);
+  });
+
+  it("asks only about the places the issue names", async () => {
+    const asked: string[] = [];
+    await validateIssue(
+      good(),
+      ctx({
+        familiarity: async (places) => {
+          asked.push(...places.map((p) => p.ref));
+          return new Map();
+        },
+      }),
+    );
+    expect(asked).toEqual([
+      "park:juniper-park-bend",
+      "venue:venue-library",
+      "venue:venue-pavilion",
+    ]);
+  });
+
+  it("staple findings never reach a stored report", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(fam(r)).toHaveLength(1);
+    const kept = storableReport(r);
+    expect(kept.errors.some((e) => e.rule === "familiarity")).toBe(false);
+    expect(JSON.stringify(kept)).not.toMatch(/as new/);
+    // The rest of the report is untouched.
+    expect(kept.words).toBe(r.words);
+  });
+
+  it('"you know Juniper Park" is a nudge at any tier, never a cut', async () => {
+    const i = good();
+    i.wheel_pick.why_now =
+      "You know Juniper Park. Friday is the dry window, and the swings are a good warmup.";
+    const r = await validateIssue(i, ctx());
+    expect(r.ok).toBe(true);
+    expect(
+      r.warnings.some(
+        (w) => w.path === "wheel_pick" && /tells the reader/.test(w.message),
+      ),
+    ).toBe(true);
+  });
+
+  it("labels units the way the writer knows them", () => {
+    expect(unitLabel("weekend.0")).toBe("Weekend item 1");
+    expect(unitLabel("hello")).toBe("The opener");
+    expect(unitLabel("bullets.2")).toBe("Bullet 3");
   });
 });

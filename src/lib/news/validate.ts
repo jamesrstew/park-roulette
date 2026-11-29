@@ -33,6 +33,15 @@ import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
 import { dateEnds, type StoredEvent } from "@/lib/events/model";
 import { dataHasQuote } from "@/lib/events/binding";
+import {
+  type FamiliarPlace,
+  stapleIntroMessage,
+  stapleIntroProblems,
+  TELLING_MESSAGE,
+  tellingPhrases,
+  type Tier,
+} from "@/lib/familiarity";
+import { issuePlaces, otherPlaceNames } from "./familiar";
 import { machinePrintsDay, machinePrintsTime } from "@/lib/events/machine-time";
 
 /**
@@ -66,7 +75,9 @@ export type Rule =
   | "cooldown"
   | "seasonal"
   | "weather"
-  | "similarity";
+  | "similarity"
+  /** A staple introduced as new: from live tiers, never stored. */
+  | "familiarity";
 
 export type Finding = { rule: Rule; path: string; message: string };
 
@@ -165,6 +176,14 @@ export type ValidateContext = {
   memeSource?: (
     meme: NonNullable<Issue["meme"]>,
   ) => Promise<MemeSnapshot | null>;
+  /**
+   * The familiarity tiers of the places the issue names (by ref), read
+   * live for this check (lib/familiarity-data.ts), never kept. Omitted (a
+   * quick check): the staple rule isn't checked. Any failure is unknown.
+   */
+  familiarity?: (
+    places: FamiliarPlace[],
+  ) => Promise<ReadonlyMap<string, Tier | null>>;
   now: Date;
 };
 
@@ -943,6 +962,41 @@ export function weatherNumberProblems(
 
 // --- The validator -------------------------------------------------------
 
+/** A unit key as the writer knows it ("weekend.1" is "Weekend item 2"). */
+export function unitLabel(key: string): string {
+  const [k, i] = key.split(".");
+  const n = i != null ? ` ${Number(i) + 1}` : "";
+  const names: Record<string, string> = {
+    subject: "The subject",
+    preview: "The preview",
+    hello: "The opener",
+    weekend_note: "The weekend ahead note",
+    bullets: "Bullet",
+    wheel_pick: "The Featured park",
+    plan_b: "The Indoor pick",
+    heads_up: "Heads up item",
+    weekend: "Weekend item",
+    passport: "The passport challenge",
+    signoff: "The sign-off",
+  };
+  return `${names[k] ?? key}${n}`;
+}
+
+/**
+ * The report as it may be stored (the drafts route, the sender): staple
+ * findings come from live Google review counts, so they stay in the HTTP
+ * answer only (Google's terms).
+ */
+export function storableReport(r: ValidationReport): ValidationReport {
+  const keep = (f: Finding[]) => f.filter((x) => x.rule !== "familiarity");
+  return {
+    ...r,
+    errors: keep(r.errors),
+    dropped: keep(r.dropped),
+    warnings: keep(r.warnings),
+  };
+}
+
 export async function validateIssue(
   input: unknown,
   ctx: ValidateContext,
@@ -1328,6 +1382,57 @@ export async function validateIssue(
           key,
           `Says "${t.match(IN_BEND)?.[0]}". Bend is home, so leave the town out; name it only for Redmond, Sisters and the other towns.`,
         );
+
+  // A local staple is never introduced as new ("tucked away", "have you
+  // heard of", "meet Pine Nursery"): James, November 2026. Only on a full
+  // check or a draft, with tiers read live; unknown is never flagged, and
+  // the send never looks (the sender passes no familiarity). Since the
+  // send can't cut what the draft would have, a finding fails the check
+  // for any unit instead of cutting it: what passes is what goes out.
+  // Its rule is "familiarity", kept out of stored reports.
+  if (ctx.familiarity && ctx.stage !== "send") {
+    const { places, headings } = issuePlaces(issue, {
+      catalog,
+      parks: ctx.parks,
+      eventData: ctx.eventData,
+    });
+    // (A place with no id costs nothing: its tier is unknown.)
+    const tiers: ReadonlyMap<string, Tier | null> = await ctx
+      .familiarity(places)
+      .catch(() => new Map());
+    const staples = places.filter((p) => tiers.get(p.ref) === "staple");
+    const others = staples.length ? otherPlaceNames(catalog, ctx.parks) : [];
+    if (staples.length)
+      for (const { key, texts } of proseUnits(issue))
+        for (const t of texts)
+          for (const hit of stapleIntroProblems(
+            t,
+            staples,
+            headings.get(key) ?? null,
+            others,
+          ))
+            errors.push({
+              rule: "familiarity",
+              path: key,
+              message: stapleIntroMessage(
+                unitLabel(key),
+                "fails the check",
+                hit,
+              ),
+            });
+  }
+
+  // "You know Pine Nursery", "needs no introduction", "everyone's been":
+  // telling, not showing, at any tier. A nudge, never a cut.
+  const placeNamesAll = otherPlaceNames(catalog, ctx.parks);
+  for (const { key, texts } of proseUnits(issue))
+    for (const t of texts)
+      for (const phrase of tellingPhrases(t, placeNamesAll))
+        warnings.push({
+          rule: "style",
+          path: key,
+          message: TELLING_MESSAGE(phrase),
+        });
 
   // Say the forecast once: the opener has the verdict and the weather
   // card has the numbers, so another section repeating a number reads

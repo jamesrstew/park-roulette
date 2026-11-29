@@ -352,7 +352,7 @@ export const REFRESH_DAYS = 21;
 export const DETAILS_PER_DAY = 20;
 
 /** One Place Details request from today's cap, or a fatal PlacesError. */
-async function spendDetail(now: Date) {
+export async function spendDetail(now: Date) {
   const day = pacific(now).date;
   const got = await db
     .insert(placesUsage)
