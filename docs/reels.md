@@ -67,15 +67,29 @@ of upcoming events" (James, November 2026).
   stored events and the same pool the Thursday email picks its outings
   from (confirmed, kids', scheduled that day). One-offs and annual events
   come before a weekly regular, never two at one venue or of one program.
-- **The shape:** a hook card (the title, the weekend's dates, a doodle per
-  event, the hook), a card per event in the order they happen (its time
-  where a countdown has its rank, the name, where, one doodle and our
-  line), then an end card with every event and its time and "Full list
-  in Thursday's email. Link in bio." About 25 seconds.
+- **The shape:** a hook card whose first frame already carries the hook,
+  big, with our title as a small kicker and the weekend's dates under it,
+  and a FRI / SAT / SUN strip along the bottom where each event's doodle
+  stamps on by about half a second. Then a card per event in the order
+  they happen (its time where a countdown has its rank, the name, where,
+  one doodle and our line, in at 0.6 s), then an end card: every event
+  with its time in front, a send ("Send this to your Saturday crew.") in
+  its own crayon, and a small "More every Thursday. Link in bio." (it may
+  post Friday, so it never says "Thursday's email"). About 25 seconds.
+  Red is for the hook only.
+- **The cover is made for the profile grid,** where it shows as a 3:4
+  crop about 125 px wide: two giant words ("Our weekend"), the dates in a
+  big chip and one oversized doodle, near the middle, in a crayon that
+  changes each week so the grid has a rhythm.
 - **Facts are data, never typed:** the time chip, the place chip, the
-  dates and the end come from the events data. A name may be cut to fit
-  (only with its own words), never retitled. A price never goes on screen.
-- Our line says why our family would go, in our voice, like every reel.
+  dates and the caption's event lines come from the events data. The
+  renderer checks the caption lines and the dates; publish re-derives
+  every chip from the stored events and refuses a mismatch or an event
+  that's no longer on the list. A name may be cut to fit (only with its
+  own words), never retitled. No time, price or "free" in any line we
+  write. Events whose only place is a town come after ones with a venue.
+- Our line says why our family would go, in our voice: it must say "we",
+  "our kids" or "us", and never be a list of things.
 - A name or title that has a numeral ("Sticker Creation 101") keeps Gochi
   Hand for its letters and Shantell Sans for its digits.
 
@@ -85,23 +99,40 @@ The reels make themselves on James's Mac (they need Chrome and ffmpeg),
 through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
 `launchd/`):
 
-- **Weekly, Thursday 5:37 am:** fixes anything flagged, then the weekend
-  reel and, every other week, a top 5 (`/reel-week`).
+- **Weekly, Thursday 5:37 am (and 9:37 am, which does nothing once the
+  first finished):** fixes anything flagged, then the weekend reel and,
+  every other week, a top 5 (`/reel-week`). Afterward it checks the
+  database for this week's weekend reel, or a written reason
+  (`<week>-weekend.skip`), and alerts James if neither is there.
 - **Twice a day, 8:07 am and 6:07 pm:** reads Instagram's numbers for
   posted reels, then, only if James flagged a line, fixes it the same day
   (`/reel-week fixes-only`). Nothing flagged: Claude isn't started.
 - It runs from its own clone (`~/park-roulette-data/reels/repo`), reset to
-  `origin/main` every time, so it always runs what's merged. The clone is
-  never linked to Vercel: the production env comes from James's linked
-  main checkout through `scripts/reels/prod.sh`, into a temp folder that's
-  deleted at once, and is never printed or kept.
-- Claude gets a short allowlist (read and edit files, the reels scripts,
-  read-only git) and nothing else: no push, no deploy, no other commands.
-  The runner commits new specs to a `reels/specs-<date>` branch and pushes
-  that branch, never main. The published spec in the reels table is the
-  durable copy (`reel:history`, `reel:revise --write-spec`).
+  `origin/main` every time (it waits up to five minutes for the network),
+  so it always runs what's merged. Before any env is pulled, the clone
+  must match `origin/main` exactly. The clone is never linked to Vercel:
+  the production env is pulled once per run from James's linked main
+  checkout into an owner-only folder deleted when the run ends, and each
+  script gets only the keys it needs (`scripts/reels/envkeys.sh`): the
+  Instagram token only ever reaches `reel:insights`, which the runner
+  runs itself, and Twilio and the session secret reach nothing.
+- Claude runs with `dontAsk`, only the project's settings and no MCP
+  servers. It can read only inside the clone, edit only the specs and
+  `data/reels-backlog.json`, and run only the reels scripts (`prod.sh`
+  for pending, revise, history, draft and publish). No git at all. Any
+  change outside those two paths fails the run, and a timeout stops its
+  whole process group. Nothing is committed or pushed: changed specs are
+  copied to `~/park-roulette-data/reels/specs-archive/`, and the published
+  spec in the reels table is the durable copy (`reel:history`,
+  `reel:revise --write-spec`). Claude Code's Bash sandbox isn't used: the
+  only shell commands Claude may run are the render (Chrome can't start
+  inside another macOS sandbox) and the reels scripts, which need the
+  database, Blob and Resend over the network.
 - A failure writes `~/park-roulette-data/reels/status-<mode>.json`, posts
-  a Mac notification and emails `ALERT_EMAIL`. Logs live in
+  a Mac notification and emails `ALERT_EMAIL` a short note with the log's
+  last lines (anything secret-looking redacted). Three failed Instagram
+  reads in a row alert too, and the Monday growth digest says so when no
+  reel was published in 8 days. Logs live in
   `~/park-roulette-data/reels/logs/`.
 
 Install (once, from the main checkout):
@@ -118,9 +149,17 @@ Run one now: `launchctl kickstart -k gui/$(id -u)/quest.parkroulette.reels-weekl
 
 ## The numbers
 
-James posts by hand, so each posted reel is matched to its Reel on our
-account (a Reel posted after the reel was made, with a caption at least
-half like ours) and its numbers are read every day for 90 days
+**Before this merges:** migration `0037_reel_insights` must be applied to
+production first (the reels pages read its new columns).
+
+James posts by hand, so each reel (posted, or ready: he may forget to tap
+Posted) is matched to its Reel on our account: a Reel within two days of
+when he tapped Posted (or, if he didn't, between when it was made and the
+next reel of its kind), whose caption shares at least 8 meaningful words
+and 60% of the shorter one with ours. Two look-alikes mean no match (a
+wrong one would stick). On the reel's page, "Not this one" undoes a match
+for good, and "Paste its link" matches it by hand. Its numbers are read
+every day for 90 days
 (`pnpm reel:insights`, `reel_insights`): views, reach, saves, shares,
 likes, comments and average watch time. They show on the reel's page in
 /admin/reels and in the Monday growth digest's Reels section. When the
