@@ -49,7 +49,7 @@ describe.skipIf(!local)("reels, against Postgres", () => {
       db.execute(sql.raw(s)) as unknown as Promise<Record<string, unknown>[]>;
   });
   beforeEach(async () => {
-    await q("truncate reels");
+    await q("truncate reels cascade");
   });
 
   it("inserts version 1, then replaces it under a lock as version 2", async () => {
@@ -158,6 +158,41 @@ describe.skipIf(!local)("reels, against Postgres", () => {
       version: 2,
       status: "ready",
       postedAt: null,
+    });
+  });
+
+  it("matches a posted reel once, then keeps a snapshot per read", async () => {
+    await store.upsertReel(input());
+    expect(await store.unmatchedPosted()).toEqual([]);
+    await store.setPosted(ID, true);
+    expect((await store.unmatchedPosted()).map((r) => r.id)).toEqual([ID]);
+    expect(await store.setReelMedia(ID, "1789", "https://ig.test/r/1")).toBe(
+      true,
+    );
+    // A second run never re-matches it.
+    expect(await store.setReelMedia(ID, "999", null)).toBe(false);
+    expect(await store.unmatchedPosted()).toEqual([]);
+    expect(await store.matchedMedia()).toEqual(new Set(["1789"]));
+    expect(await store.reelsToMeasure()).toEqual([
+      { id: ID, igMediaId: "1789" },
+    ]);
+    // Past 90 days, it's no longer read.
+    expect(
+      await store.reelsToMeasure(new Date(Date.now() + 91 * 86_400_000)),
+    ).toEqual([]);
+
+    await store.saveReelInsights(ID, "1789", { views: 10, saved: 1 });
+    await q("select pg_sleep(0.02)");
+    await store.saveReelInsights(ID, "1789", { views: 25, saved: 3 });
+    const latest = await store.latestInsights([ID, "nope"]);
+    expect(latest.get(ID)?.metrics).toEqual({ views: 25, saved: 3 });
+    expect(latest.has("nope")).toBe(false);
+    const [posted] = await store.postedReels();
+    expect(posted).toMatchObject({
+      id: ID,
+      kind: "countdown",
+      permalink: "https://ig.test/r/1",
+      stats: { metrics: { views: 25, saved: 3 } },
     });
   });
 });

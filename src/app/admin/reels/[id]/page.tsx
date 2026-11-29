@@ -17,7 +17,13 @@ import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { plainTitle, showOrder } from "@/lib/reels/spec";
-import { getReel, specOf } from "@/lib/reels/store";
+import { shownNumbers } from "@/lib/reels/insights";
+import {
+  getReel,
+  latestInsights,
+  type ReelStats,
+  specOf,
+} from "@/lib/reels/store";
 
 export const metadata: Metadata = {
   title: "Reel",
@@ -66,6 +72,72 @@ function nextThursday(now: Date): string {
   );
 }
 
+/** Rotations for the number tiles, so the grid looks stuck on by hand. */
+const TILT = ["-rotate-1", "rotate-1", "rotate-[0.5deg]", "-rotate-[0.5deg]"];
+
+/**
+ * How the posted reel is doing on Instagram: its newest numbers (the
+ * daily reels run reads them, scripts/reels/insights.mts), small and
+ * readable on a phone.
+ */
+function ReelNumbers({
+  stats,
+  permalink,
+}: {
+  stats: ReelStats | null;
+  permalink: string | null;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="flex items-center gap-2 font-hand text-3xl">
+        <Icon name="sparkles" size={30} /> How it&apos;s doing
+      </h2>
+      {stats ? (
+        <>
+          <ul className="grid grid-cols-3 gap-2">
+            {shownNumbers(stats.metrics).map((s, i) => (
+              <li
+                key={s.key}
+                className={`doodle-box-alt flex flex-col items-center px-1 py-2 text-center ${TILT[i % TILT.length]}`}
+              >
+                <span className="font-body text-2xl leading-none font-extrabold tabular-nums">
+                  {s.value}
+                </span>
+                <span className="mt-1 text-xs text-ink-soft">{s.label}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-center text-sm text-ink-soft">
+            So far, as of{" "}
+            {stats.fetchedAt.toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              timeZone: PACIFIC,
+            })}
+            . Saves and shares are the ones to watch.
+          </p>
+        </>
+      ) : (
+        <p className="doodle-box-alt p-3 text-center leading-snug">
+          {permalink
+            ? "Its numbers show up after the next daily check."
+            : "Numbers show up the day after it's on Instagram."}
+        </p>
+      )}
+      {permalink ? (
+        <a
+          href={permalink}
+          target="_blank"
+          rel="noreferrer"
+          className="crayon-btn wax w-full bg-crayon-pink text-xl text-white"
+        >
+          <Icon name="link" size={26} /> See it on Instagram
+        </a>
+      ) : null}
+    </section>
+  );
+}
+
 function Step({
   n,
   title,
@@ -108,6 +180,9 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   // What James's phone saves it as: the stored file's own name.
   const file = (p: string) => p.split("/").pop()!;
   const posted = row.status === "posted";
+  const stats = posted
+    ? ((await latestInsights([row.id])).get(row.id) ?? null)
+    : null;
   const rewrote = new Set(row.rewrote);
   const lines: Line[] = showOrder(spec)
     .map((i) => ({
@@ -287,6 +362,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
             </Link>
             <PostedButton id={row.id} posted />
           </section>
+          <ReelNumbers stats={stats} permalink={row.igPermalink} />
           <Fold label="Everything for this reel">
             {watch}
             {check}

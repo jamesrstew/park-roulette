@@ -9,7 +9,8 @@ import { Cloud, Pines } from "@/components/Scribbles";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { plainTitle } from "@/lib/reels/spec";
-import { listReels, specOf } from "@/lib/reels/store";
+import { fmtCount } from "@/lib/reels/insights";
+import { latestInsights, listReels, specOf } from "@/lib/reels/store";
 
 export const metadata: Metadata = {
   title: "Reels",
@@ -62,6 +63,14 @@ async function Reels() {
   // The one to post now: the newest that isn't posted.
   const current = rows.find((r) => r.status !== "posted");
   const rest = rows.filter((r) => r !== current);
+  // Posted reels show their views (lib/reels/insights.ts), once read.
+  const stats = await latestInsights(
+    rest.filter((r) => r.status === "posted").map((r) => r.id),
+  );
+  const views = (id: string) => {
+    const n = stats.get(id)?.metrics.views;
+    return n == null ? null : ` · ${fmtCount(n)} ${n === 1 ? "view" : "views"}`;
+  };
 
   return (
     <div className="flex flex-col gap-8 pb-32">
@@ -121,6 +130,7 @@ async function Reels() {
                   </span>
                   <span className="text-sm text-ink-soft">
                     Week of {weekLabel(r.week)}
+                    {views(r.id)}
                   </span>
                 </span>
                 <StatusChip s={r.chip} />

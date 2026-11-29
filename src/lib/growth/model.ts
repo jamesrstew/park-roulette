@@ -672,6 +672,23 @@ export type Details = {
     comments: number | null;
   }[];
   postsByKind?: Record<string, number>;
+  /**
+   * Reels posted in the 5 weeks to this week's end, newest first, with
+   * their newest numbers (lifetime so far; null until matched and read).
+   */
+  reels?: {
+    id: string;
+    title: string;
+    kind: string;
+    postedDay: string | null;
+    asOf: string | null;
+    views: number | null;
+    reach: number | null;
+    saved: number | null;
+    shares: number | null;
+    comments: number | null;
+    avgWatchMs: number | null;
+  }[];
   /** Alert keys that emailed this week (key prefixes only, no details). */
   alertKeys?: string[];
   /** Gathered before the week ended. */

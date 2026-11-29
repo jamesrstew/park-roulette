@@ -102,6 +102,17 @@ function bullets(items: string[]): string {
     .join("")}</table>`;
 }
 
+/** Each recent reel: its title, when it went up, and its numbers so far. */
+function reelsHtml(v: DigestView): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;">${v.reels
+    .map(
+      (r) =>
+        `<tr><td style="padding:0 0 12px 0;"><div class="txt" style="${F}font-size:15px;line-height:21px;font-weight:bold;color:${C.ink};">${esc(r.title)} <span class="txt-soft" style="font-weight:normal;color:${C.soft};">&middot; ${esc(r.when)}</span></div>
+<div class="txt-soft" style="${F}font-size:14px;line-height:20px;color:${C.soft};padding-top:2px;">${esc(r.line)}</div></td></tr>`,
+    )
+    .join("")}</table>`;
+}
+
 function ideasHtml(v: DigestView): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">${v.ideas
     .map(
@@ -259,6 +270,7 @@ ${
 ${section("What moved and why", bullets(v.moved))}
 ${section("3 things to try this week", ideasHtml(v))}
 ${section("This week's funnels", funnelHtml(v))}
+${v.reels.length ? section("Reels", reelsHtml(v)) : ""}
 ${section("Key numbers", tableHtml(v))}
 ${section(
   "What we can't see yet",
@@ -302,6 +314,12 @@ export function renderText(v: DigestView, o: RenderOptions): string {
   for (const f of v.funnels)
     out.push(
       `${f.name}: ${f.steps.map((s) => `${s.label} ${fmtNum(s.n)}`).join(" > ")}`,
+    );
+  if (v.reels.length)
+    out.push(
+      "",
+      "REELS",
+      ...v.reels.map((r) => `* ${r.title} (${r.when}): ${r.line}`),
     );
   out.push("", "KEY NUMBERS (now / prior)");
   for (const g of GROUPS) {

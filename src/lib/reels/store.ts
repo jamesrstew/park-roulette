@@ -1,7 +1,17 @@
 import "server-only";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
-import { reels } from "@/db/schema";
+import { reelInsights, reels } from "@/db/schema";
+import { INSIGHT_DAYS, type ReelNumbers, type Unmatched } from "./insights";
 import { flagged, planRepublish, RepublishError, type Stored } from "./package";
 import type { UpsertInput } from "./publish";
 import { parseSpec, type ReelSpec } from "./spec";
@@ -170,5 +180,137 @@ export async function pendingReels() {
     return lines.length
       ? [{ id: r.id, version: r.version, week: r.week, lines }]
       : [];
+  });
+}
+
+// --- Instagram insights (scripts/reels/insights.mts) -------------------------
+
+/** Posted reels not yet matched to their Instagram media. */
+export async function unmatchedPosted(): Promise<Unmatched[]> {
+  const rows = await db
+    .select({
+      id: reels.id,
+      week: reels.week,
+      caption: reels.caption,
+      createdAt: reels.createdAt,
+      postedAt: reels.postedAt,
+    })
+    .from(reels)
+    .where(and(eq(reels.status, "posted"), isNull(reels.igMediaId)));
+  return rows;
+}
+
+/** Media ids already matched to a reel (never matched twice). */
+export async function matchedMedia(): Promise<Set<string>> {
+  const rows = await db
+    .select({ m: reels.igMediaId })
+    .from(reels)
+    .where(isNotNull(reels.igMediaId));
+  return new Set(rows.map((r) => r.m!));
+}
+
+/** Records a match, only while the reel has none (a second run is a no-op). */
+export async function setReelMedia(
+  id: string,
+  mediaId: string,
+  permalink: string | null,
+): Promise<boolean> {
+  const done = await db
+    .update(reels)
+    .set({ igMediaId: mediaId, igPermalink: permalink })
+    .where(and(eq(reels.id, id), isNull(reels.igMediaId)))
+    .returning({ id: reels.id });
+  return done.length > 0;
+}
+
+/** Matched, posted reels still worth reading (within INSIGHT_DAYS). */
+export async function reelsToMeasure(now = new Date()) {
+  const since = new Date(now.getTime() - INSIGHT_DAYS * 86_400_000);
+  return db
+    .select({ id: reels.id, igMediaId: reels.igMediaId })
+    .from(reels)
+    .where(
+      and(
+        eq(reels.status, "posted"),
+        isNotNull(reels.igMediaId),
+        sql`coalesce(${reels.postedAt}, ${reels.createdAt}) >= ${since.toISOString()}::timestamptz`,
+      ),
+    ) as Promise<{ id: string; igMediaId: string }[]>;
+}
+
+export async function saveReelInsights(
+  reelId: string,
+  igMediaId: string,
+  metrics: ReelNumbers,
+): Promise<void> {
+  await db.insert(reelInsights).values({ reelId, igMediaId, metrics });
+}
+
+export type ReelStats = { metrics: ReelNumbers; fetchedAt: Date };
+
+/** Each reel's newest snapshot. */
+export async function latestInsights(
+  ids: readonly string[],
+): Promise<Map<string, ReelStats>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .selectDistinctOn([reelInsights.reelId], {
+      reelId: reelInsights.reelId,
+      metrics: reelInsights.metrics,
+      fetchedAt: reelInsights.fetchedAt,
+    })
+    .from(reelInsights)
+    .where(inArray(reelInsights.reelId, [...ids]))
+    .orderBy(reelInsights.reelId, desc(reelInsights.fetchedAt));
+  return new Map(
+    rows.map((r) => [
+      r.reelId,
+      { metrics: r.metrics as ReelNumbers, fetchedAt: r.fetchedAt },
+    ]),
+  );
+}
+
+export type PostedReel = {
+  id: string;
+  week: string;
+  topic: string;
+  kind: string;
+  title: string;
+  postedAt: Date | null;
+  permalink: string | null;
+  stats: ReelStats | null;
+};
+
+/**
+ * The last posted reels with their newest numbers, newest first: the
+ * growth digest's Reels section and the weekly run's topic check.
+ */
+export async function postedReels(limit = 8): Promise<PostedReel[]> {
+  const rows = await db
+    .select({
+      id: reels.id,
+      week: reels.week,
+      topic: reels.topic,
+      spec: reels.spec,
+      postedAt: reels.postedAt,
+      permalink: reels.igPermalink,
+    })
+    .from(reels)
+    .where(eq(reels.status, "posted"))
+    .orderBy(desc(reels.week), desc(reels.postedAt))
+    .limit(limit);
+  const stats = await latestInsights(rows.map((r) => r.id));
+  return rows.map((r) => {
+    const spec = specOf(r);
+    return {
+      id: r.id,
+      week: r.week,
+      topic: r.topic,
+      kind: spec?.kind ?? "countdown",
+      title: spec ? spec.title.replace(/\*/g, "").replace(/\n/g, " ") : r.topic,
+      postedAt: r.postedAt,
+      permalink: r.permalink,
+      stats: stats.get(r.id) ?? null,
+    };
   });
 }

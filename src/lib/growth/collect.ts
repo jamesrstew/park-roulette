@@ -11,6 +11,7 @@ import {
 import { graphOpts, pageIdEnv } from "@/lib/social/settings";
 import { WEEKEND_PICK_CLICK, WEEKEND_PICK_TAP } from "@/lib/weekend-pick";
 import type { Details, Metrics, Snapshot } from "./model";
+import { postedReels } from "@/lib/reels/store";
 import { alertKind } from "./analyze";
 import { applyTraffic, readTraffic, vercelConfig } from "./vercel";
 import type { Week } from "./week";
@@ -45,6 +46,40 @@ const rows = async (q: SQL): Promise<Row[]> =>
   (await db.execute(q)) as unknown as Row[];
 const one = async (q: SQL): Promise<Row> => (await rows(q))[0] ?? {};
 const n = (v: unknown): number => Number(v ?? 0) || 0;
+
+/** Reels posted in the 5 weeks to the week's end, with their newest numbers. */
+async function recentReelNumbers(
+  week: Week,
+): Promise<NonNullable<Details["reels"]>> {
+  const since = week.to.getTime() - 35 * 86_400_000;
+  const day = (d: Date | null) =>
+    d
+      ? d
+          .toLocaleString("sv-SE", { timeZone: "America/Los_Angeles" })
+          .slice(0, 10)
+      : null;
+  return (await postedReels(8))
+    .filter((r) => {
+      const at = r.postedAt?.getTime();
+      return at == null || (at >= since && at < week.to.getTime());
+    })
+    .map((r) => {
+      const m = r.stats?.metrics ?? {};
+      return {
+        id: r.id,
+        title: r.title,
+        kind: r.kind,
+        postedDay: day(r.postedAt),
+        asOf: day(r.stats?.fetchedAt ?? null),
+        views: m.views ?? null,
+        reach: m.reach ?? null,
+        saved: m.saved ?? null,
+        shares: m.shares ?? null,
+        comments: m.comments ?? null,
+        avgWatchMs: m.ig_reels_avg_watch_time ?? null,
+      };
+    });
+}
 
 export type CollectOptions = {
   /** Read live-only sources (followers, sitemap). False for a backfill. */
@@ -417,6 +452,16 @@ export async function collectWeek(
       }),
     );
   } else details.posts = [];
+
+  // Reels: their newest stored numbers (the daily reels run reads Meta;
+  // lifetime so far, so live only, like the posts above).
+  details.reels = o.live
+    ? await recentReelNumbers(week).catch((e) => {
+        console.error("[growth] reels failed", (e as Error)?.message);
+        missing.push("Reels: couldn't be read this run");
+        return [];
+      })
+    : [];
 
   // --- Live-only content ------------------------------------------------------
   if (o.live) {
