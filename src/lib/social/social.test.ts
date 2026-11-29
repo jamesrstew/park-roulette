@@ -16,7 +16,9 @@ import {
   containerParams,
   createContainer,
   GraphError,
+  graphWhy,
   mediaComments,
+  objectGone,
   privateReply,
   publishContainer,
   retryableError,
@@ -1280,6 +1282,36 @@ describe("Graph API", () => {
         ),
       ),
     ).rejects.toMatchObject({ code: 10, subcode: 2534022 });
+  });
+  it("tells a deleted post from other refusals, and keeps Meta's code and trace", async () => {
+    const meta = (error: Record<string, unknown>, status = 400) =>
+      mediaComments(
+        "18156452803540356",
+        opts(async () => Response.json({ error }, { status })),
+      ).catch((e) => e);
+    const gone = await meta({
+      message:
+        "Unsupported get request. Object with ID '18156452803540356' does not exist, cannot be loaded due to missing permissions, or does not support this operation.",
+      code: 100,
+      error_subcode: 33,
+      fbtrace_id: "AbC123",
+    });
+    expect(objectGone(gone)).toBe(true);
+    expect(graphWhy(gone)).toMatch(
+      /^\[code 100\/33, trace AbC123\] Meta said 400: Unsupported get request/,
+    );
+    expect(
+      objectGone(await meta({ message: "Invalid parameter", code: 100 })),
+    ).toBe(false);
+    expect(objectGone(await meta({ message: "rate", code: 4 }))).toBe(false);
+    expect(
+      objectGone(await meta({ message: "does not exist", code: 100 }, 500)),
+    ).toBe(false);
+    expect(objectGone(new Error("does not exist"))).toBe(false);
+    expect(graphWhy(new Error("plain"))).toBe("plain");
+    expect(graphWhy(new GraphError("Meta said 400: x", 400, null, false))).toBe(
+      "Meta said 400: x",
+    );
   });
   it("a Story-reply DM goes from the Page with messaging_type RESPONSE", async () => {
     const seen: [string, RequestInit][] = [];

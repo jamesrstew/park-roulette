@@ -22,10 +22,15 @@ export async function GET(req: Request) {
     return Response.json({ ...r, daily });
   } catch (e) {
     console.error("[social] dms failed", (e as Error)?.message);
+    // The error itself goes in the mail (Vercel keeps runtime logs only
+    // briefly). It is our code's or the database's words: ids, never a
+    // name or a message.
+    const err = e as Error;
+    const why = `${err?.name ?? "Error"}: ${String(err?.message ?? e).slice(0, 300)}`;
     alertLater({
       key: "error:cron-social-comments",
       subject: "Instagram keyword DMs failed",
-      text: "The comment poller threw an error. It runs again in 15 minutes and never DMs anyone twice. Check the Vercel logs for [social].",
+      text: `The comment poller threw an error. It runs again in 15 minutes and never DMs anyone twice. The error: ${why}`,
     });
     return new Response("Failed", { status: 500 });
   }

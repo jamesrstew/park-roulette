@@ -86,7 +86,12 @@ vi.mock("@vercel/blob", () => ({
 }));
 
 /** Meta's stand-in. */
-type Call = { method: string; path: string; body: URLSearchParams };
+type Call = {
+  method: string;
+  path: string;
+  body: URLSearchParams;
+  query?: URLSearchParams;
+};
 const calls: Call[] = [];
 let containerState = "FINISHED";
 /** The container's status once a publish was tried (null: containerState). */
@@ -105,13 +110,24 @@ let quota = 1;
 /** Meta's publishing limit can't be read. */
 let quotaFails = false;
 let comments: { id: string; text: string; from: { id: string } }[] = [];
+/** Media Meta says no longer exist (deleted on Instagram). */
+const goneMedia = new Set<string>();
+/** The inbox's latest messages (Story replies), one conversation. */
+let inbox: Record<string, unknown>[] = [];
+/** A reply from the Page fails with Meta's outside-the-window error. */
+let pageSendFails = false;
 /** Business Discovery's answers by handle (missing: Meta's error). */
 let discovered: Record<string, Record<string, unknown>> = {};
 const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(u));
   const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
   const body = new URLSearchParams(String(init?.body ?? ""));
-  calls.push({ method: init?.method ?? "GET", path, body });
+  calls.push({
+    method: init?.method ?? "GET",
+    path,
+    body,
+    query: url.searchParams,
+  });
   const bd = /^business_discovery\.username\(([^)]+)\)/.exec(
     url.searchParams.get("fields") ?? "",
   );
@@ -178,8 +194,49 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
   if (path.endsWith("/photos"))
     return Response.json({ id: `P${calls.length}` });
   if (path.endsWith("/feed")) return Response.json({ id: "FBPOST1" });
+  if (path.endsWith("/comments") && goneMedia.has(path.split("/")[0]))
+    return Response.json(
+      {
+        error: {
+          message: `Unsupported get request. Object with ID '${path.split("/")[0]}' does not exist, cannot be loaded due to missing permissions, or does not support this operation.`,
+          code: 100,
+          error_subcode: 33,
+          fbtrace_id: "TRACE1",
+        },
+      },
+      { status: 400 },
+    );
   if (path.endsWith("/comments")) return Response.json({ data: comments });
-  if (path.endsWith("/conversations")) return Response.json({ data: [] });
+  if (path.endsWith("/conversations"))
+    return Response.json({
+      data:
+        inbox.length && !url.searchParams.get("user_id")
+          ? [{ messages: { data: inbox } }]
+          : [],
+    });
+  if (
+    pageSendFails &&
+    path === "1234567890/messages" &&
+    init?.method === "POST"
+  )
+    return Response.json(
+      {
+        error: {
+          message: "(#10) This message is sent outside of allowed window.",
+          code: 10,
+          error_subcode: 2534022,
+          fbtrace_id: "TRACE2",
+        },
+      },
+      { status: 400 },
+    );
+  if (path === "aWdfSTORY1")
+    return Response.json({
+      id: "aWdfSTORY1",
+      message: "PICK",
+      from: { id: "IGSID7", username: "someone" },
+      story: { reply_to: { id: "STORY1" } },
+    });
   if (path.endsWith("/messages"))
     return Response.json({ recipient_id: "IGSID1", message_id: "aWdfMSG1" });
   if (path === "c1")
@@ -264,9 +321,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     quota = 1;
     quotaFails = false;
     comments = [];
+    goneMedia.clear();
+    inbox = [];
+    pageSendFails = false;
     discovered = {};
     delete process.env.SOCIAL_PUBLISH;
     delete process.env.SOCIAL_KEYWORD_DMS;
+    delete process.env.SOCIAL_STORY_DMS;
     delete process.env.FB_PAGE_ID;
     process.env.VERCEL_ENV = "production";
     await q(
@@ -959,6 +1020,189 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       JSON.stringify(await q(`select * from social_dm_replies`)),
     ).not.toContain("someone");
   });
+
+  it("skips a post deleted on Instagram quietly, and still reads the rest", async () => {
+    process.env.SOCIAL_KEYWORD_DMS = "on";
+    process.env.FB_PAGE_ID = "1234567890";
+    await settings.setSocialSettings({ dryRun: false });
+    const id = await draftPost();
+    await q(
+      `update social_posts set status = 'published', ig_media_id = 'IGMEDIA1', published_at = '${MON_1215.toISOString()}' where id = ${id}`,
+    );
+    await q(`insert into social_posts (kind, slot_date, publish_at, origin, status, body, spec, ig_media_id, published_at)
+      values ('teaser', '2026-11-26', '${MON_1215.toISOString()}', 'code', 'published', '{}', '{}'::jsonb, 'GONE1', '${MON_1215.toISOString()}')`);
+    goneMedia.add("GONE1");
+    comments = [{ id: "c1", text: "PARK", from: { id: "u1" } }];
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const later = new Date("2026-11-23T21:00:00Z");
+    const r = await dm.runKeywordDms(later, { fetchImpl });
+    info.mockRestore();
+    expect(r.notes).toEqual([]);
+    expect(r.replies).toBe(1);
+    expect(alerts.filter((a) => a.key === "social:dm-errors")).toEqual([]);
+    // James hears once per post (alertLater throttles by key), in words
+    // that don't claim more than Meta said.
+    const gone = alerts.filter((a) => a.key.startsWith("social:dm-gone:"));
+    expect(gone).toHaveLength(1);
+    expect(gone[0].key).toMatch(/^social:dm-gone:\d+$/);
+    expect(gone[0].text).toContain("GONE1");
+    expect(gone[0].text).toContain("[code 100/33, trace TRACE1]");
+    expect(gone[0].text).toMatch(
+      /deleted or archived on Instagram, or we lost access/,
+    );
+    // Any other Meta refusal on comments is still news.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r2 = await dm.runKeywordDms(later, {
+      fetchImpl: (async (u: RequestInfo | URL, init?: RequestInit) =>
+        String(u).includes("/comments")
+          ? Response.json(
+              { error: { message: "rate", code: 4 } },
+              { status: 400 },
+            )
+          : meta(u, init)) as typeof fetch,
+    });
+    warn.mockRestore();
+    expect(r2.notes[0]).toMatch(
+      /^comments \d+: \[code 4\] Meta said 400: rate$/,
+    );
+  });
+
+  it("keeps who, how old and Meta's code when a PICK answer fails", async () => {
+    process.env.SOCIAL_KEYWORD_DMS = "on";
+    process.env.SOCIAL_STORY_DMS = "on";
+    process.env.FB_PAGE_ID = "1234567890";
+    await settings.setSocialSettings({ dryRun: false });
+    const now = new Date("2026-11-28T01:15:00Z");
+    inbox = [
+      {
+        id: "aWdfSTORY1",
+        message: "PICK",
+        created_time: "2026-11-28T01:03:00+0000",
+        from: { id: "IGSID7", username: "someone" },
+        story: { reply_to: { id: "STORY1" } },
+      },
+    ];
+    pageSendFails = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await dm.runKeywordDms(now, { fetchImpl });
+    warn.mockRestore();
+    expect(r.replies).toBe(0);
+    const sent = calls.filter((c) => c.method === "POST");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].path).toBe("1234567890/messages");
+    expect(JSON.parse(sent[0].body.get("recipient")!)).toEqual({
+      id: "IGSID7",
+    });
+    const why =
+      "reply 12 min old, [code 10/2534022, trace TRACE2] Meta said 400: (#10) This message is sent outside of allowed window.";
+    expect(r.notes).toEqual([`dm aWdfSTORY1: ${why}`]);
+    expect(
+      await q(
+        `select kind, ext_id, status, reason, message_id, recipient_id from social_dm_replies`,
+      ),
+    ).toEqual([
+      {
+        kind: "story_reply",
+        ext_id: "aWdfSTORY1",
+        status: "failed",
+        reason: why,
+        message_id: null,
+        recipient_id: "IGSID7",
+      },
+    ]);
+    const alert = alerts.find((a) => a.key === "social:dm-errors")!;
+    expect(alert.text).toContain(`1 problem: dm aWdfSTORY1: ${why}`);
+    expect(alert.text).toContain("by hand in Instagram");
+    // Tried once: the next poll never sends again.
+    calls.length = 0;
+    await dm.runKeywordDms(now, { fetchImpl });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+
+    // The diagnostic shows the Story reply and looks up the conversation.
+    calls.length = 0;
+    const d = await dm.dmDebug(5, { fetchImpl });
+    const item = d.items![0] as Record<string, unknown>;
+    expect(item.storyReply).toMatchObject({
+      from: { id: "IGSID7" },
+      story: { reply_to: { id: "STORY1" } },
+    });
+    expect(item.conversation).toEqual([]);
+    const conv = calls.find((c) => c.path === "1234567890/conversations")!;
+    expect(conv.query!.get("user_id")).toBe("IGSID7");
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+    expect(
+      JSON.stringify(await q(`select * from social_dm_replies`)),
+    ).not.toContain("someone");
+  });
+
+  it("traces a Story reply failed before senders were kept (the Nov 27 row)", async () => {
+    process.env.FB_PAGE_ID = "1234567890";
+    await q(`insert into social_dm_replies (kind, ext_id, status, reason)
+      values ('story_reply', 'aWdfSTORY1', 'failed', 'Meta said 400: (#10) This message is sent outside of allowed window.')`);
+    const d = await dm.dmDebug(5, { fetchImpl });
+    const item = d.items![0] as Record<string, unknown>;
+    expect(item.storyReply).toMatchObject({ from: { id: "IGSID7" } });
+    // The sender comes from Meta's copy of the reply, not the row.
+    const conv = calls.find((c) => c.path === "1234567890/conversations")!;
+    expect(conv.query!.get("user_id")).toBe("IGSID7");
+    expect(
+      JSON.stringify(await q(`select * from social_dm_replies`)),
+    ).not.toContain("IGSID7");
+  });
+
+  it("leaves Story replies alone (and the Story says Link in bio) without SOCIAL_STORY_DMS", async () => {
+    process.env.SOCIAL_KEYWORD_DMS = "on";
+    process.env.FB_PAGE_ID = "1234567890";
+    await settings.setSocialSettings({ dryRun: false });
+    inbox = [
+      {
+        id: "aWdfSTORY1",
+        message: "PICK",
+        created_time: "2026-11-28T01:03:00+0000",
+        from: { id: "IGSID7" },
+        story: { reply_to: { id: "STORY1" } },
+      },
+    ];
+    const r = await dm.runKeywordDms(new Date("2026-11-28T01:15:00Z"), {
+      fetchImpl,
+    });
+    expect(r.action).toBe("ran");
+    expect(calls.some((c) => c.path.endsWith("/conversations"))).toBe(false);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect(await q(`select * from social_dm_replies`)).toEqual([]);
+    expect(settings.storyDmsOn()).toBe(false);
+    process.env.SOCIAL_STORY_DMS = "on";
+    expect(settings.storyDmsOn()).toBe(true);
+    delete process.env.SOCIAL_KEYWORD_DMS;
+    expect(settings.storyDmsOn()).toBe(false);
+  });
+
+  it("the daily check runs once a day and never reads a Story's comments", async () => {
+    process.env.FB_PAGE_ID = "1234567890";
+    const now = new Date("2026-11-28T15:00:00Z");
+    const at = new Date("2026-11-27T15:00:00Z").toISOString();
+    await q(`insert into social_posts (kind, slot_date, publish_at, origin, status, body, spec, ig_media_id, published_at)
+      values ('story', '2026-11-27', '${at}', 'code', 'published', '{}', '{}'::jsonb, 'STORYMEDIA', '${at}'),
+             ('teaser', '2026-11-26', '${at}', 'code', 'published', '{}', '{}'::jsonb, 'TEASERMEDIA', '${at}')`);
+    comments = [
+      {
+        id: "c9",
+        text: "nice",
+        from: { id: "u9" },
+        timestamp: "2026-11-28T10:00:00+0000",
+      } as (typeof comments)[number],
+    ];
+    expect(await dm.dailySocialCheck(now, { fetchImpl })).toBe("checked");
+    const read = calls.filter((c) => c.path.endsWith("/comments"));
+    expect(read.map((c) => c.path)).toEqual(["TEASERMEDIA/comments"]);
+    const digest = alerts.find((a) => a.key.startsWith("social:digest:"))!;
+    expect(digest.text).toContain("1 new comments");
+    // Once a day: a second run the same day does nothing.
+    calls.length = 0;
+    expect(await dm.dailySocialCheck(now, { fetchImpl })).toBe("done today");
+    expect(calls).toEqual([]);
+  });
+
   // --- Batch 7: Tuesday's events roundup and Saturday's "at home" ---------
 
   /** Tuesday, November 24, 2026 (PST): 6:45 am, 7:15 am and 7:30 am Pacific. */

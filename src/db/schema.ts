@@ -1219,6 +1219,8 @@ export const socialDmReplies = pgTable(
     /**
      * What Meta answered for a sent DM: its message id and the recipient's
      * Instagram-scoped id (ids only, for tracing a DM that never arrived).
+     * A Story reply's sender id is kept from the claim on, so a failed or
+     * dry-run answer can be traced too.
      */
     messageId: text("message_id"),
     recipientId: text("recipient_id"),

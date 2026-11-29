@@ -6,10 +6,12 @@ import { alertLater } from "@/lib/alerts";
 import {
   GraphError,
   commentDetail,
+  graphWhy,
   conversationWith,
   type IgComment,
   mediaComments,
   messageDetail,
+  objectGone,
   privateReply,
   recentMessages,
   type SentDm,
@@ -22,6 +24,7 @@ import { wantsLink, wantsPick } from "./dm-rules";
 import {
   dmsOn,
   envKilled,
+  storyDmsOn,
   getSocialSettings,
   graphOpts,
   pageIdEnv,
@@ -48,10 +51,11 @@ async function claim(
   extId: string,
   postId: number | null,
   status: "sending" | "dry_run",
+  recipientId: string | null = null,
 ): Promise<boolean> {
   const got = await db
     .insert(socialDmReplies)
-    .values({ kind, extId, postId, status })
+    .values({ kind, extId, postId, status, recipientId })
     .onConflictDoNothing()
     .returning({ id: socialDmReplies.id });
   return got.length > 0;
@@ -69,7 +73,9 @@ async function settle(
       status,
       reason: reason?.slice(0, 200) ?? null,
       messageId: sent?.messageId ?? null,
-      recipientId: sent?.recipientId ?? null,
+      // Meta's recipient id when it gave one; else the one claimed with
+      // (a Story reply's sender), kept on a failure too.
+      ...(sent?.recipientId ? { recipientId: sent.recipientId } : {}),
     })
     .where(eq(socialDmReplies.extId, extId));
 }
@@ -100,6 +106,7 @@ export async function runKeywordDms(
   // from the Page, and we never guess which one.
   const page = pageIdEnv();
   if (!dmsOn() || !o || !page) return { action: "off", ...empty };
+  const story = storyDmsOn();
   const live = !settings.dryRun && process.env.VERCEL_ENV === "production";
   const notes: string[] = [];
   let comments = 0;
@@ -131,7 +138,24 @@ export async function runKeywordDms(
     try {
       list = await mediaComments(p.mediaId!, o);
     } catch (e) {
-      notes.push(`comments ${p.id}: ${(e as Error).message}`);
+      // Meta's 100/33: the media can't be read. Usually the post was
+      // deleted (or archived) on Instagram, but Meta says the same for
+      // missing permissions, so it isn't silent: James hears once per
+      // post (not every poll), and the poll goes on with the rest.
+      if (objectGone(e)) {
+        console.info(
+          `[social] dms: post ${p.id}'s media can't be read, skipped`,
+        );
+        alertLater({
+          key: `social:dm-gone:${p.id}`,
+          subject: "An Instagram post can't be read",
+          text: `Instagram says post ${p.id}'s media (${p.mediaId}) can't be read: deleted or archived on Instagram, or we lost access to it (${graphWhy(e)}). Keyword DMs skip it. If the post is still up on Instagram, check the token's instagram_manage_comments permission.`,
+          // Longer than the 7 days a post is polled: once per post.
+          everyMinutes: 8 * 24 * 60,
+        });
+        continue;
+      }
+      notes.push(`comments ${p.id}: ${graphWhy(e)}`);
       continue;
     }
     comments += list.length;
@@ -142,40 +166,67 @@ export async function runKeywordDms(
         replies++;
         continue;
       }
+      let sent: SentDm;
       try {
         // The comment's media is this post: the DM links to where it leads.
-        const sent = await privateReply(c.id, dmText(dmLink(p)), o);
-        // Meta said yes; a missing message_id is kept as a note to look at.
-        await settle(
-          c.id,
-          "sent",
-          sent.messageId ? undefined : "Meta gave no message_id",
-          sent,
-        );
-        replies++;
+        sent = await privateReply(c.id, dmText(dmLink(p)), o);
       } catch (e) {
         // Never retried: a second try could send a second DM.
-        await settle(c.id, "failed", (e as Error).message);
-        notes.push(`reply ${c.id}: ${(e as Error).message}`);
+        await settle(c.id, "failed", graphWhy(e));
+        notes.push(`reply ${c.id}: ${graphWhy(e)}`);
+        continue;
       }
+      // Meta said yes (settled outside the try: a database hiccup here
+      // must never read as a failed DM). A missing message_id is a note.
+      await settle(
+        c.id,
+        "sent",
+        sent.messageId ? undefined : "Meta gave no message_id",
+        sent,
+      );
+      replies++;
     }
   }
 
-  try {
-    const pid = page;
-    const msgs = await recentMessages(pid, o);
-    const own = new Set([o.igUserId, pid]);
-    for (const m of msgs.filter((m) => wantsPick(m, own, now))) {
-      if (
-        !(await claim("story_reply", m.id, null, live ? "sending" : "dry_run"))
-      )
-        continue;
-      if (!live) {
-        replies++;
-        continue;
-      }
-      try {
-        const sent = await sendMessage(pid, m.from!.id!, COPY.dm, o);
+  // The Story's PICK has its own switch (settings.ts storyDmsOn).
+  if (story)
+    try {
+      const pid = page;
+      const msgs = await recentMessages(pid, o);
+      const own = new Set([o.igUserId, pid]);
+      for (const m of msgs.filter((m) => wantsPick(m, own, now))) {
+        // The sender's Instagram-scoped id is kept from the claim on, so a
+        // failed answer can still be traced (/api/social/dm-debug).
+        if (
+          !(await claim(
+            "story_reply",
+            m.id,
+            null,
+            live ? "sending" : "dry_run",
+            m.from!.id!,
+          ))
+        )
+          continue;
+        if (!live) {
+          replies++;
+          continue;
+        }
+        let sent: SentDm;
+        try {
+          sent = await sendMessage(pid, m.from!.id!, COPY.dm, o);
+        } catch (e) {
+          // How old the reply was when we answered (always under the 24
+          // hours wantsPick allows): with Meta's code, it shows whether a
+          // window error came hours in or minutes in. First, so the
+          // 200-character reason never cuts it off.
+          const age = Math.round(
+            (now.getTime() - Date.parse(m.created_time!)) / 60_000,
+          );
+          const why = `reply ${age} min old, ${graphWhy(e)}`;
+          await settle(m.id, "failed", why);
+          notes.push(`dm ${m.id}: ${why}`);
+          continue;
+        }
         await settle(
           m.id,
           "sent",
@@ -183,22 +234,22 @@ export async function runKeywordDms(
           sent,
         );
         replies++;
-      } catch (e) {
-        await settle(m.id, "failed", (e as Error).message);
-        notes.push(`dm ${m.id}: ${(e as Error).message}`);
       }
+    } catch (e) {
+      notes.push(`inbox: ${graphWhy(e)}`);
     }
-  } catch (e) {
-    notes.push(`inbox: ${(e as Error).message}`);
-  }
 
-  if (notes.length)
+  if (notes.length) {
+    // Ids and Meta's words only (never a name or a message).
+    console.warn(`[social] dms trouble: ${notes.join(" | ").slice(0, 2000)}`);
+    const more = notes.length > 3 ? ` (and ${notes.length - 3} more)` : "";
     alertLater({
       key: "social:dm-errors",
       subject: "Instagram keyword DMs had trouble",
-      text: `Some comments or Story replies couldn't be read or answered (each is tried once). First problem: ${notes[0]}`,
+      text: `Some comments or Story replies couldn't be read or answered (each is tried once, so anyone who didn't get the DM needs an answer by hand in Instagram). ${notes.length} problem${notes.length === 1 ? "" : "s"}: ${notes.slice(0, 3).join(" | ")}${more}`,
       everyMinutes: 6 * 60,
     });
+  }
   return { action: "ran", comments, replies, notes };
 }
 
@@ -255,6 +306,8 @@ export async function dailySocialCheck(
       and(
         eq(socialPosts.status, "published"),
         isNotNull(socialPosts.igMediaId),
+        // Stories have no comments (and are gone after a day).
+        sql`${socialPosts.kind} <> 'story'`,
         gte(socialPosts.publishedAt, new Date(now.getTime() - 7 * 86_400_000)),
       ),
     );
@@ -305,7 +358,7 @@ export async function dmDebug(
     vercelEnv: process.env.VERCEL_ENV ?? null,
   };
   if (!o) return { env, rows, note: "No IG_ACCESS_TOKEN or IG_USER_ID." };
-  const err = (e: unknown) => (e as Error)?.message ?? String(e);
+  const err = (e: unknown) => graphWhy(e);
   const out = [];
   for (const row of rows) {
     const item: Record<string, unknown> = { row };
@@ -317,6 +370,17 @@ export async function dmDebug(
         igsid ??= c.from?.id ?? null;
       } catch (e) {
         item.comment = { error: err(e) };
+      }
+    }
+    if (row.kind === "story_reply") {
+      // The Story reply as Meta has it now: who, when, which Story.
+      try {
+        const m = await messageDetail(row.extId, o, { story: true });
+        item.storyReply = m;
+        const from = (m.from as { id?: unknown } | undefined)?.id;
+        if (typeof from === "string") igsid ??= from;
+      } catch (e) {
+        item.storyReply = { error: err(e) };
       }
     }
     if (row.messageId) {
