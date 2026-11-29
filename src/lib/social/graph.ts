@@ -47,9 +47,36 @@ export class GraphError extends Error {
     /** True when trying again later may work (rate limits, fetch hiccups). */
     readonly retryable: boolean = ambiguous,
     readonly subcode: number | null = null,
+    /** Meta's fbtrace_id: what Meta's support asks for. */
+    readonly fbtraceId: string | null = null,
   ) {
     super(message);
   }
+}
+
+/**
+ * Meta's answer for an object that is gone: "(#100) Unsupported get
+ * request. Object with ID ... does not exist" (code 100, subcode 33). For
+ * a post's comments it means the post was deleted (or archived or taken
+ * down) on Instagram: nothing to answer there any more.
+ */
+export function objectGone(e: unknown): boolean {
+  return (
+    e instanceof GraphError &&
+    e.status === 400 &&
+    e.code === 100 &&
+    (e.subcode === 33 || /does not exist/i.test(e.message))
+  );
+}
+
+/** A Meta error with its code, subcode and trace, for a note or a reason. */
+export function graphWhy(e: unknown): string {
+  const msg = (e as Error)?.message ?? String(e);
+  if (!(e instanceof GraphError)) return msg;
+  const code = [e.code, e.subcode].filter((x) => x != null).join("/");
+  const bits = [code && `code ${code}`, e.fbtraceId && `trace ${e.fbtraceId}`];
+  const tail = bits.filter(Boolean).join(", ");
+  return tail ? `${msg} [${tail}]` : msg;
 }
 
 /** Is this Meta error worth another try (until the post is 2 hours late)? */
@@ -109,6 +136,7 @@ async function call<T>(
           code?: number;
           error_subcode?: number;
           is_transient?: boolean;
+          fbtrace_id?: string;
         };
       })
     | null;
@@ -122,6 +150,7 @@ async function call<T>(
       ambiguous,
       ambiguous || retryableError(err),
       err.error_subcode ?? null,
+      typeof err.fbtrace_id === "string" ? err.fbtrace_id.slice(0, 64) : null,
     );
   }
   return json;
@@ -566,15 +595,19 @@ export async function conversationWith(
   return r.data ?? [];
 }
 
-/** One message by its id (the message_id a send returned). */
+/**
+ * One message by its id: the message_id a send returned, or (`story`) a
+ * Story reply we received, with the Story it answered.
+ */
 export async function messageDetail(
   messageId: string,
   o: GraphOpts,
+  { story = false }: { story?: boolean } = {},
 ): Promise<Record<string, unknown>> {
   return call<Record<string, unknown>>(
     "GET",
     messageId,
-    { fields: "id,created_time,message,from,to" },
+    { fields: `id,created_time,message,from,to${story ? ",story" : ""}` },
     o,
   );
 }

@@ -6,10 +6,12 @@ import { alertLater } from "@/lib/alerts";
 import {
   GraphError,
   commentDetail,
+  graphWhy,
   conversationWith,
   type IgComment,
   mediaComments,
   messageDetail,
+  objectGone,
   privateReply,
   recentMessages,
   type SentDm,
@@ -48,10 +50,11 @@ async function claim(
   extId: string,
   postId: number | null,
   status: "sending" | "dry_run",
+  recipientId: string | null = null,
 ): Promise<boolean> {
   const got = await db
     .insert(socialDmReplies)
-    .values({ kind, extId, postId, status })
+    .values({ kind, extId, postId, status, recipientId })
     .onConflictDoNothing()
     .returning({ id: socialDmReplies.id });
   return got.length > 0;
@@ -69,7 +72,8 @@ async function settle(
       status,
       reason: reason?.slice(0, 200) ?? null,
       messageId: sent?.messageId ?? null,
-      recipientId: sent?.recipientId ?? null,
+      // A failed send keeps the recipient it was claimed with (Story replies).
+      ...(sent ? { recipientId: sent.recipientId } : {}),
     })
     .where(eq(socialDmReplies.extId, extId));
 }
@@ -131,7 +135,13 @@ export async function runKeywordDms(
     try {
       list = await mediaComments(p.mediaId!, o);
     } catch (e) {
-      notes.push(`comments ${p.id}: ${(e as Error).message}`);
+      // Deleted (or archived, or taken down) on Instagram: nothing to
+      // answer there, and nothing for James to do. Skipped quietly.
+      if (objectGone(e)) {
+        console.info(`[social] dms: post ${p.id}'s media is gone, skipped`);
+        continue;
+      }
+      notes.push(`comments ${p.id}: ${graphWhy(e)}`);
       continue;
     }
     comments += list.length;
@@ -155,8 +165,8 @@ export async function runKeywordDms(
         replies++;
       } catch (e) {
         // Never retried: a second try could send a second DM.
-        await settle(c.id, "failed", (e as Error).message);
-        notes.push(`reply ${c.id}: ${(e as Error).message}`);
+        await settle(c.id, "failed", graphWhy(e));
+        notes.push(`reply ${c.id}: ${graphWhy(e)}`);
       }
     }
   }
@@ -166,8 +176,16 @@ export async function runKeywordDms(
     const msgs = await recentMessages(pid, o);
     const own = new Set([o.igUserId, pid]);
     for (const m of msgs.filter((m) => wantsPick(m, own, now))) {
+      // The sender's Instagram-scoped id is kept from the claim on, so a
+      // failed answer can still be traced (/api/social/dm-debug).
       if (
-        !(await claim("story_reply", m.id, null, live ? "sending" : "dry_run"))
+        !(await claim(
+          "story_reply",
+          m.id,
+          null,
+          live ? "sending" : "dry_run",
+          m.from!.id!,
+        ))
       )
         continue;
       if (!live) {
@@ -184,21 +202,32 @@ export async function runKeywordDms(
         );
         replies++;
       } catch (e) {
-        await settle(m.id, "failed", (e as Error).message);
-        notes.push(`dm ${m.id}: ${(e as Error).message}`);
+        // How old the reply was when we answered: Meta's 24-hour window
+        // starts at the person's message, so this tells a late poll from
+        // a window Meta never opened.
+        const age = Math.round(
+          (now.getTime() - Date.parse(m.created_time!)) / 60_000,
+        );
+        const why = `${graphWhy(e)} (reply ${age} min old)`;
+        await settle(m.id, "failed", why);
+        notes.push(`dm ${m.id}: ${why}`);
       }
     }
   } catch (e) {
-    notes.push(`inbox: ${(e as Error).message}`);
+    notes.push(`inbox: ${graphWhy(e)}`);
   }
 
-  if (notes.length)
+  if (notes.length) {
+    // Ids and Meta's words only (never a name or a message): the alert
+    // shows the first, the log keeps them all.
+    console.warn(`[social] dms trouble: ${notes.join(" | ").slice(0, 2000)}`);
     alertLater({
       key: "social:dm-errors",
       subject: "Instagram keyword DMs had trouble",
       text: `Some comments or Story replies couldn't be read or answered (each is tried once). First problem: ${notes[0]}`,
       everyMinutes: 6 * 60,
     });
+  }
   return { action: "ran", comments, replies, notes };
 }
 
@@ -255,6 +284,8 @@ export async function dailySocialCheck(
       and(
         eq(socialPosts.status, "published"),
         isNotNull(socialPosts.igMediaId),
+        // Stories have no comments (and are gone after a day).
+        sql`${socialPosts.kind} <> 'story'`,
         gte(socialPosts.publishedAt, new Date(now.getTime() - 7 * 86_400_000)),
       ),
     );
@@ -305,7 +336,7 @@ export async function dmDebug(
     vercelEnv: process.env.VERCEL_ENV ?? null,
   };
   if (!o) return { env, rows, note: "No IG_ACCESS_TOKEN or IG_USER_ID." };
-  const err = (e: unknown) => (e as Error)?.message ?? String(e);
+  const err = (e: unknown) => graphWhy(e);
   const out = [];
   for (const row of rows) {
     const item: Record<string, unknown> = { row };
@@ -317,6 +348,17 @@ export async function dmDebug(
         igsid ??= c.from?.id ?? null;
       } catch (e) {
         item.comment = { error: err(e) };
+      }
+    }
+    if (row.kind === "story_reply") {
+      // The Story reply as Meta has it now: who, when, which Story.
+      try {
+        const m = await messageDetail(row.extId, o, { story: true });
+        item.storyReply = m;
+        const from = (m.from as { id?: unknown } | undefined)?.id;
+        if (typeof from === "string") igsid ??= from;
+      } catch (e) {
+        item.storyReply = { error: err(e) };
       }
     }
     if (row.messageId) {

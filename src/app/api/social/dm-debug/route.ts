@@ -4,8 +4,8 @@ import { dmDebug } from "@/lib/social/dm";
 /**
  * Read-only keyword-DM diagnostic for James (CRON_SECRET bearer, like the
  * cron routes; SOCIAL_TOKEN is not enough). For the latest
- * social_dm_replies rows it asks Meta for the comment and our conversation
- * with its author. Usernames and words are in the answer only: never
+ * social_dm_replies rows it asks Meta for the comment (or the Story reply)
+ * and our conversation with its author. Usernames and words are in the answer only: never
  * stored, never logged. ?limit=1..20 (default 5).
  */
 export const maxDuration = 60;
