@@ -1804,3 +1804,85 @@ describe("an outing borrowing its event's evidence: edge cases", () => {
     ).toMatch(/isn't a kids' event/);
   });
 });
+
+describe("the friend voice (James, November 2026)", () => {
+  it("every issue opens with a greeting, never straight into the weather", async () => {
+    const bad = good();
+    bad.hello.text = bad.hello.text.replace("Hi there, James here. ", "");
+    const red = await validateIssue(bad, ctx());
+    expect(rules(red.errors)).toContain("hello:style");
+    bad.hello.text = `Good morning, Central Oregon. ${bad.hello.text}`;
+    expect((await validateIssue(bad, ctx())).ok).toBe(true);
+  });
+
+  it("at send time the new voice rules only warn, so an older draft still goes", async () => {
+    const old = good();
+    old.hello.text = old.hello.text.replace("Hi there, James here. ", "");
+    old.preview = "Rain is forecast Saturday, so Friday is the park day.";
+    const r = await validateIssue(old, ctx({ stage: "send" }));
+    expect(r.ok).toBe(true);
+    expect(r.warnings.map((w) => w.path)).toEqual(
+      expect.arrayContaining(["hello", "preview"]),
+    );
+  });
+
+  it("draft and send cut the same optional items", async () => {
+    const i = good();
+    i.weekend![0].what = "A lights tour that families in Bend love every year.";
+    const draft = await validateIssue(structuredClone(i), ctx());
+    const send = await validateIssue(
+      structuredClone(i),
+      ctx({ stage: "send" }),
+    );
+    expect(rules(draft.dropped)).toContain("weekend.0:style");
+    expect(rules(send.dropped)).toEqual(rules(draft.dropped));
+  });
+
+  it('"live in Bend" is eligibility, not voice', async () => {
+    const i = good();
+    i.weekend![0].what = "Free for families who live in Bend.";
+    expect(rules((await validateIssue(i, ctx())).dropped)).not.toContain(
+      "weekend.0:style",
+    );
+  });
+
+  it('names and places may say "Bend"; only our sentences are checked', async () => {
+    const i = good();
+    i.weekend![0].name = "Christmas in Bend Lights Tour";
+    const r = await validateIssue(i, ctx());
+    expect(rules(r.dropped)).not.toContain("weekend.0:style");
+  });
+
+  it("the preview leads with the plan, not the rain", async () => {
+    const bad = good();
+    bad.preview = "Rain is forecast Saturday, so Friday is the park day.";
+    const red = await validateIssue(bad, ctx());
+    expect(rules(red.errors)).toContain("preview:style");
+    bad.preview = "Friday is the park day, with a covered skate for Saturday.";
+    expect((await validateIssue(bad, ctx())).ok).toBe(true);
+  });
+
+  it('"in Bend" is cut unless the line compares another town', async () => {
+    const bad = good();
+    bad.wheel_pick.who_for = "Every family in Bend with a toddler.";
+    const red = await validateIssue(bad, ctx());
+    expect(rules(red.errors)).toContain("wheel_pick:style");
+    bad.wheel_pick.who_for =
+      "Families in Bend and Redmond who want a short drive.";
+    expect((await validateIssue(bad, ctx())).ok).toBe(true);
+  });
+
+  it("warns when a section repeats the opener's forecast numbers", async () => {
+    const i = good();
+    i.hello.text =
+      "Good morning! Friday is the park day, with a high of 44 in the forecast.";
+    i.wheel_pick.why_now =
+      "Friday is the dry window, with a high of 44, and the swings are a good warmup.";
+    const r = await validateIssue(i, ctx());
+    expect(
+      r.warnings.some(
+        (w) => w.path === "wheel_pick" && /Repeats the opener/.test(w.message),
+      ),
+    ).toBe(true);
+  });
+});

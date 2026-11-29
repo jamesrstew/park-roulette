@@ -1134,7 +1134,6 @@ describe("the Indoor pick in the email (weather-season v1)", () => {
     expect(html).toContain("15 minutes from downtown.");
     for (const line of [
       "<b>Why it works for kids:</b> Live river otters",
-      "<b>Ages:</b> All ages.",
       "<b>Open:</b> 10 am to 4 pm.",
       "<b>Cost:</b> $12 for ages 3 to 12",
       "<b>How long:</b> about 2 and a half hours.",
@@ -1146,7 +1145,9 @@ describe("the Indoor pick in the email (weather-season v1)", () => {
     expect(html).not.toContain("Indoor backup");
     const text = renderText(issue, opts);
     expect(text).toContain("INDOOR PICK, FOR SATURDAY");
-    expect(text).toContain("Ages: All ages.");
+    // "All ages" says nothing a parent needs, so it's left out.
+    expect(html).not.toContain("<b>Ages:</b>");
+    expect(text).not.toContain("Ages: All ages.");
     expect(text).toContain("Dress for it: Mittens beat gloves");
   });
   it("shortens the third Indoor pick in a row to one line", () => {

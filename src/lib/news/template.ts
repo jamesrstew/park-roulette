@@ -321,7 +321,10 @@ export function indoorView(
   const mins = venue.drive_minutes_from_downtown;
   const lines: [string, string][] = [
     ["Why it works for kids", pb.why_kids ?? ""],
-    ["Ages", venue.ages_label],
+    // "All ages" says nothing a parent needs.
+    ...(/^all ages\.?$/i.test(venue.ages_label.trim())
+      ? []
+      : [["Ages", venue.ages_label] as [string, string]]),
     ...(pb.hours ? [["Open", pb.hours] as [string, string]] : []),
     ...(pb.cost ? [["Cost", pb.cost] as [string, string]] : []),
     ["How long", visitLength(venue.visit_minutes)],
@@ -335,10 +338,10 @@ export function indoorView(
     href,
     day,
     short: !!pb.short,
-    where: venue.address ?? venue.town,
+    where: homeAddress(venue.address ?? venue.town, venue.town),
     drive:
       mins <= 5
-        ? "In downtown Bend."
+        ? "Minutes from downtown."
         : `${mins} minutes from downtown${venue.town === "Bend" ? "" : " Bend"}.`,
     // End each line with a period, unless it already ends a sentence.
     lines: lines.map(
@@ -349,6 +352,45 @@ export function indoorView(
         ],
     ),
   };
+}
+
+/**
+ * The mailing address without the company's name: the footer prints
+ * "True Craft Ventures LLC" itself, and NEWS_POSTAL_ADDRESS may start
+ * with it too (the November 26, 2026 issue said it twice).
+ */
+export function postalOnly(p: string | null | undefined): string | null {
+  const s = (p ?? "")
+    .replace(/^\s*True Craft Ventures,? LLC\s*[,·-]?\s*/i, "")
+    .trim();
+  return s || null;
+}
+
+/**
+ * Bend is home (docs/voice.md): a Bend address drops its town, state and
+ * ZIP ("800 NE 6th St"); other towns keep theirs. A bare "Bend" is
+ * nothing, so it goes.
+ */
+export function homeAddress(address: string, town: string): string {
+  if (town !== "Bend") return address;
+  if (
+    /^\s*Bend(?:,?\s*(?:OR|Oregon))?(?:,?\s*\d{5}(?:-\d{4})?)?\s*$/i.test(
+      address,
+    )
+  )
+    return "";
+  // Only a comma-separated town: "Farewell Bend" and "Downtown Bend" stay.
+  return address
+    .replace(
+      /,\s*Bend(?:,?\s*(?:OR|Oregon))?(?:,?\s*\d{5}(?:-\d{4})?)?\s*$/i,
+      "",
+    )
+    .trim();
+}
+
+/** The Featured park's button, short enough for one line on a phone. */
+export function pickButton(name: string): string {
+  return name.length > 22 ? "See the park" : `See ${name}`;
 }
 
 /** The issue in the shape the template draws. */
@@ -417,7 +459,12 @@ function view(issue: Issue, o: RenderOptions) {
             label:
               issue.plan_b.kind === "venue" ? SECTIONS.backup : SECTIONS.window,
             place: venue
-              ? [venue.name, venue.address ?? venue.town].join(", ")
+              ? [
+                  venue.name,
+                  homeAddress(venue.address ?? venue.town, venue.town),
+                ]
+                  .filter(Boolean)
+                  .join(", ")
               : null,
             href: venue ? link("plan-b", venue.url) : null,
           }
@@ -441,7 +488,10 @@ function view(issue: Issue, o: RenderOptions) {
       line: [shortDay(w.day), w.time, outingAges(w), w.cost]
         .filter(Boolean)
         .join(" · "),
-      place: `${w.place}, ${w.town}`,
+      place:
+        w.town === "Bend"
+          ? homeAddress(w.place, "Bend")
+          : `${w.place}, ${w.town}`,
       what: w.what,
     })),
     challenge: o.catalog.challenges.find(
@@ -477,7 +527,7 @@ function view(issue: Issue, o: RenderOptions) {
       : null,
     site: o.site,
     unsubscribeUrl: o.unsubscribeUrl,
-    postal: o.postalAddress,
+    postal: postalOnly(o.postalAddress),
     dryRun: !!o.dryRun,
     landing: o.landing ?? null,
   };
@@ -612,7 +662,7 @@ export function renderCard(v: View): string {
     );
     parts.push(
       row(
-        button(v.pick.href, `See ${v.pick.name}`, C.buttonGreen),
+        button(v.pick.href, pickButton(v.pick.name), C.buttonGreen),
         "4px 32px 0 32px",
       ),
     );
@@ -681,7 +731,7 @@ export function renderCard(v: View): string {
               para(
                 `<b>${a(w.href, w.name)}</b><br>` +
                   `<span class="txt-soft" style="color:${C.soft}; font-size:14px;">${esc(w.line)}</span><br>` +
-                  `${esc(w.place)}<br>${esc(w.what)}`,
+                  `${w.place ? `${esc(w.place)}<br>` : ""}${esc(w.what)}`,
                 " margin-bottom:14px;",
               ),
             )
@@ -874,7 +924,7 @@ export function renderText(issue: Issue, o: RenderOptions): string {
       out.push(
         `* ${w.name}`,
         `  ${w.line}`,
-        `  ${w.place}`,
+        ...(w.place ? [`  ${w.place}`] : []),
         `  ${w.what}`,
         `  ${w.href}`,
       );
@@ -959,7 +1009,7 @@ function shortMail(o: {
       ? [`${o.smallLink.lead} ${o.smallLink.text}: ${o.smallLink.href}`, ""]
       : []),
     "James, Park Roulette",
-    `True Craft Ventures LLC${o.postalAddress ? `, ${o.postalAddress}` : ""}`,
+    `True Craft Ventures LLC${postalOnly(o.postalAddress) ? `, ${postalOnly(o.postalAddress)}` : ""}`,
   ].join("\n");
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(o.subject)}</title></head>
 <body style="margin:0; padding:0; background-color:${C.page};">
@@ -975,7 +1025,7 @@ ${o.quietLink ? para(`${esc(o.quietLink.lead)} ${a(o.quietLink.href, o.quietLink
 ${o.smallLink ? para(`${esc(o.smallLink.lead)} ${a(o.smallLink.href, o.smallLink.text)}`, ` color:${C.soft}; font-size:14px;`) : ""}
 ${para(`James, ${a(o.site, "Park Roulette")}`)}
 </td></tr>
-<tr><td style="padding:14px 8px; font-family:${BODY}; font-size:12px; line-height:18px; color:${C.soft}; text-align:center;">True Craft Ventures LLC${o.postalAddress ? ` &middot; ${esc(o.postalAddress)}` : ""}</td></tr>
+<tr><td style="padding:14px 8px; font-family:${BODY}; font-size:12px; line-height:18px; color:${C.soft}; text-align:center;">True Craft Ventures LLC${postalOnly(o.postalAddress) ? ` &middot; ${esc(postalOnly(o.postalAddress) ?? "")}` : ""}</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject: o.subject, html, text };
 }
