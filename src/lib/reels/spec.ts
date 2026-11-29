@@ -75,6 +75,11 @@ export const ReelItem = z.strictObject({
   /** Weekend events: when and where, filled from data, never typed. */
   when: z.string().optional(),
   where: z.string().optional(),
+  /**
+   * Weekend events: the title exactly as stored. The card's name may cut
+   * it, but only with its own words (never retitled by hand).
+   */
+  asListed: z.string().optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
 });
@@ -121,6 +126,23 @@ export function parseSpec(json: unknown): ParseResult {
       (i) => `${i.path.join(".") || "spec"}: ${i.message}`,
     ),
   };
+}
+
+/** Words of a name, for checking a cut name against its title. */
+export const nameWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .split(/[^a-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+
+/** A card name uses only words its stored title has ("&" for "and" too). */
+export function nameFromTitle(name: string, asListed: string): boolean {
+  const have = new Set(nameWords(asListed));
+  if (/&/.test(asListed)) have.add("and");
+  if (have.has("and")) have.add("&");
+  return nameWords(name).every((w) => have.has(w));
 }
 
 export const linesOf = (s: string) => s.split("\n");
@@ -229,10 +251,26 @@ export function renderProblems(
     if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);
     if (it.icon2 !== undefined && !isIcon(it.icon2))
       out.push(`${at}: icon2 "${it.icon2}" isn't in the kit`);
-    if (spec.kind === "weekend" && !it.when?.trim())
-      out.push(
-        `${at}: a weekend event needs "when" (from the events data, never typed)`,
-      );
+    if (spec.kind === "weekend") {
+      if (!it.when?.trim())
+        out.push(
+          `${at}: a weekend event needs "when" (from the events data, never typed)`,
+        );
+      if (!it.where?.trim())
+        out.push(
+          `${at}: a weekend event needs "where" (from the events data, never typed)`,
+        );
+      if (it.kind !== "event")
+        out.push(`${at}: a weekend reel's items are events (kind "event")`);
+      if (it.asListed === undefined)
+        out.push(
+          `${at}: a weekend event needs "asListed" (its stored title; draft it with --source events)`,
+        );
+      else if (it.name.trim() && !nameFromTitle(it.name, it.asListed))
+        out.push(
+          `${at}: name "${it.name}" uses words that aren't in its title ("${it.asListed}"). Cut the title; never retitle an event`,
+        );
+    }
     for (const k of ["when", "where"] as const) {
       const v = it[k];
       if (v !== undefined)

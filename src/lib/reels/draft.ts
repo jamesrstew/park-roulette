@@ -5,7 +5,10 @@ import {
   type TraitKind,
 } from "@/lib/park-profiles";
 import type { Tier } from "@/lib/familiarity";
+import type { WeekendEvent } from "./events";
 import type { ReelItem, ReelSpecInput } from "./spec";
+
+export type { WeekendEvent };
 
 /**
  * The reel drafter's choices (scripts/reels/draft.mts): which places, in
@@ -232,21 +235,8 @@ export function rank(
   return [...fav, ...rest].slice(0, o.count);
 }
 
-/**
- * A weekend event, as the events source will hand it over: when and where
- * are formatted from data, never typed. (TODO: read this weekend's picks
- * from kid_events and the Thursday plan, src/lib/news/plan.ts.)
- */
-export type WeekendEvent = {
-  slug: string;
-  name: string;
-  /** "SAT 10 AM" */
-  when: string;
-  /** "Downtown library" */
-  where: string;
-  facts: string[];
-  icon: string;
-};
+/** The weekend reel's end card, always (.claude/commands/reel-week.md). */
+export const WEEKEND_END = "Full list in\nThursday's email.\nLink in bio.";
 
 /**
  * A draft spec: the picks and their facts, every line left to the writer.
@@ -259,6 +249,8 @@ export function draftSpec(o: {
   topic: string;
   source: Source;
   kind: "countdown" | "weekend";
+  /** The hook card's sub, when it comes from data (the weekend's dates). */
+  sub?: string;
   picks: readonly Candidate[] | readonly WeekendEvent[];
 }): ReelSpecInput {
   const items: ReelItem[] = o.picks.map((p, i) => {
@@ -271,7 +263,13 @@ export function draftSpec(o: {
       facts: p.facts,
     };
     if ("when" in p)
-      return { ...base, kind: "event", when: p.when, where: p.where };
+      return {
+        ...base,
+        kind: "event",
+        when: p.when,
+        where: p.where,
+        asListed: p.asListed,
+      };
     return { ...base, kind: p.kind };
   });
   return {
@@ -282,10 +280,11 @@ export function draftSpec(o: {
     topic: o.topic,
     source: o.source,
     title: "",
-    sub: "",
+    sub: o.sub ?? "",
     hook: "",
     ...(o.kind === "countdown" ? { drum: "And #1 is..." } : {}),
-    end: "",
+    // The weekend reel always ends on the email (docs/reels.md).
+    end: o.kind === "weekend" ? WEEKEND_END : "",
     items,
     caption: "",
     songMood: "",

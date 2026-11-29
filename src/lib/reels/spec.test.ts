@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { isIconName } from "@/components/icons";
 import {
   isMonday,
+  nameFromTitle,
   parseSpec,
   renderProblems,
   type ReelSpec,
@@ -16,6 +17,10 @@ const approved = JSON.parse(
     join(__dirname, "../../../scripts/reels/specs/2026-11-favorites.json"),
     "utf8",
   ),
+);
+/** A weekend reel drafted with --source events (December 4 to 6, 2026). */
+const weekendSample = JSON.parse(
+  readFileSync(join(__dirname, "__fixtures__/weekend.json"), "utf8"),
 );
 
 function spec(edit: (s: ReelSpec) => void = () => {}): ReelSpec {
@@ -82,18 +87,79 @@ describe("reel specs", () => {
     );
   });
 
-  it("a weekend event needs its time from data", () => {
+  it("a weekend event needs its time and place from data", () => {
     const weekend = spec((s) => {
       s.kind = "weekend";
-      s.items = s.items
-        .slice(0, 3)
-        .map((i, k) => ({ ...i, n: k + 1, kind: "event" }));
+      s.items = s.items.slice(0, 3).map((i, k) => ({
+        ...i,
+        n: k + 1,
+        kind: "event",
+        where: "Central Library",
+        asListed: i.name,
+      }));
       s.items[0].when = "SAT 10 AM";
       s.items[1].when = "SAT 2 PM";
+      delete s.items[1].where;
     });
     expect(problems(weekend)).toEqual([
+      '#2 Pine Nursery: a weekend event needs "where" (from the events data, never typed)',
       '#3 Larkspur Park: a weekend event needs "when" (from the events data, never typed)',
     ]);
+  });
+
+  it("the sample weekend reel (drafted from events) is ready to render", () => {
+    const r = parseSpec(weekendSample);
+    if (!r.ok) throw new Error(r.problems.join("; "));
+    expect(r.spec.kind).toBe("weekend");
+    expect(problems(r.spec)).toEqual([]);
+    expect(r.spec.end).toBe("Full list in\nThursday's email.\nLink in bio.");
+  });
+
+  it("a weekend reel has 3 or 4 events, each an event drafted from data", () => {
+    const w = (edit: (s: ReelSpec) => void) => {
+      const r = parseSpec(structuredClone(weekendSample));
+      if (!r.ok) throw new Error(r.problems.join("; "));
+      edit(r.spec);
+      return problems(r.spec);
+    };
+    expect(w((s) => (s.items = s.items.slice(0, 2)))).toContain(
+      "a weekend reel has 3 or 4 events (this has 2)",
+    );
+    expect(w((s) => (s.items = s.items.slice(0, 3)))).toEqual([]);
+    expect(w((s) => (s.items[0].kind = "park"))).toEqual([
+      `#1 Sticker Creation 101: a weekend reel's items are events (kind "event")`,
+    ]);
+    expect(w((s) => delete s.items[0].asListed)).toEqual([
+      '#1 Sticker Creation 101: a weekend event needs "asListed" (its stored title; draft it with --source events)',
+    ]);
+  });
+
+  it("a weekend event's name may cut its title, never retitle it", () => {
+    const w = (name: string) => {
+      const r = parseSpec(structuredClone(weekendSample));
+      if (!r.ok) throw new Error(r.problems.join("; "));
+      r.spec.items[2].name = name;
+      return problems(r.spec);
+    };
+    // Listed as "Community Christmas Tree Lighting".
+    expect(w("Community Christmas Tree Lighting").join(" ")).toMatch(
+      /too long/,
+    );
+    expect(w("Tree Lighting")).toEqual([]);
+    expect(w("Christmas Tree")).toEqual([]);
+    expect(w("Tree Lights").join(" ")).toMatch(
+      /uses words that aren't in its title/,
+    );
+    expect(w("Santa Parade").join(" ")).toMatch(/never retitle/);
+  });
+
+  it("names match their titles word for word, ignoring case and quotes", () => {
+    expect(nameFromTitle("Scrooge's Show", "Ebenezer Scrooge’s Big Show")).toBe(
+      true,
+    );
+    expect(nameFromTitle("LEGO hour", "LEGO Hour")).toBe(true);
+    expect(nameFromTitle("Art & Tea", "Art and Tea Party")).toBe(true);
+    expect(nameFromTitle("Art Party!", "Art and Tea")).toBe(false);
   });
 
   it("checks a kid line like any other", () => {

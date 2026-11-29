@@ -277,6 +277,16 @@
         border-width: 7px;
         padding: 10px 40px 16px;
       }
+      /* a numeral inside a Gochi name or title: Shantell Sans */
+      .nf {
+        font-family: "Shantell Sans";
+        font-weight: 800;
+        font-size: 0.82em;
+      }
+      /* weekend: event titles run longer than park names */
+      .wk .pname {
+        font-size: 120px;
+      }
       /* weekend: the hook card's doodles, the end card's list */
       .doodles {
         position: absolute;
@@ -362,7 +372,15 @@
         );
       const br = (s) => esc(s).split("\n").join("<br/>");
       const titled = (s) =>
-        br(s).replace(/\*([^*]+)\*/g, '<span class="hl">$1</span>');
+        nums(br(s)).replace(/\*([^*]+)\*/g, '<span class="hl">$1</span>');
+      // Gochi Hand for names and titles, but never its numerals (its 1
+      // reads as a 7): digits are Shantell Sans (docs/reels.md).
+      // (Escaped entities like &#39; keep their digits.)
+      const nums = (html) =>
+        html.replace(/&#?\w+;|\d+/g, (m) =>
+          m.startsWith("&") ? m : `<span class="nf">${m}</span>`,
+        );
+      const named = (s) => nums(esc(s));
 
       const jit = (n) => {
         const x = Math.sin(n * 12.9898) * 43758.5453;
@@ -396,7 +414,7 @@
               const ring = r.ring
                 ? `<svg class="ov" style="left:-46px;top:-40px;width:calc(100% + 92px);height:180px" viewBox="0 0 600 180" preserveAspectRatio="none">${draw("M60 86 C 40 14, 560 4, 584 72 C 604 148, 70 168, 30 98 C 18 46, 140 6, 300 8", 2100, r.ring)}</svg>`
                 : "";
-              body = `<div style="position:relative"><div class="name ${r.hl ? "hl" : ""}" data-fit="0.75" data-w="${n >= 4 ? 730 : 790}" style="--hl:#f7c933;clip-path:inset(-80px ${100 - r.wipe * 100}% -80px -80px)">${esc(ITEMS[n].name)}</div>${ring}</div>`;
+              body = `<div style="position:relative"><div class="name ${r.hl ? "hl" : ""}" data-fit="0.75" data-w="${n >= 4 ? 730 : 790}" style="--hl:#f7c933;clip-path:inset(-80px ${100 - r.wipe * 100}% -80px -80px)">${named(ITEMS[n].name)}</div>${ring}</div>`;
             }
             return `<div class="row" style="transform:translate(${jit(n) * 8}px,0) rotate(${jit(n + 9) * 1.4}deg)"><div class="num" style="color:${C[n]}">${n}.</div>${body}</div>`;
           })
@@ -437,9 +455,9 @@
             ? sayBox(k, k.sayKid, "Kid", pop(at(0.7), 20), true) +
               sayBox(k, k.say, "Me", pop(at(1.6), 20), false)
             : sayBox(k, k.say, "", pop(at(0.7), 20), true);
-        return `<div class="cardcol" style="--c:${C[k.n]}">
+        return `<div class="cardcol${weekend ? " wk" : ""}" style="--c:${C[k.n]}">
     <div class="big">${rank}${crown}${doodle2}<div class="doodle" style="${pop(at(0.3))}">${icon(k.icon)}</div></div>
-    <div class="pname" data-fit="0.7" data-w="936">${esc(k.name)}</div>${chip}
+    <div class="pname" data-fit="0.7" data-w="936">${named(k.name)}</div>${chip}
     ${says}</div>`;
       }
 
@@ -463,7 +481,7 @@
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.4).toFixed(2)}deg)"><div class="name" data-fit="0.75" data-w="936">${esc(k.name)}</div><div class="chip" data-fit="0.8" data-w="930">${esc(k.when)}</div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.4).toFixed(2)}deg)"><div class="name" data-fit="0.75" data-w="936">${named(k.name)}</div><div class="chip" data-fit="0.8" data-w="930">${esc(k.when)}</div></div>`,
           )
           .join("");
         return `${head()}<div class="wrows">${rows}</div>${callEl(S.end, 1000, at(0))}`;
