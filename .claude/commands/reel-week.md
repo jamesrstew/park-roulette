@@ -12,12 +12,15 @@ Read first: `docs/reels.md` (the rules for reels; they win over everything else 
 
 **What you never do:** push to git, deploy, post to Instagram, type an event's time, place or price by hand, put a star rating, a review count or a familiarity tier on screen or in a caption, or print or keep the production env.
 
-**The production env, every time you need it:** pull it to a temp file, use it, delete it in the same command:
+**The production env, every time you need it:** pull it into a fresh temp folder inside a subshell whose trap deletes the folder however the run ends (a new file name, so `vercel env pull` never stops to ask about overwriting; `--yes` skips any other prompt):
 
 ```
-ENV=$(mktemp) && vercel env pull --environment=production "$ENV" >/dev/null && \
-  pnpm exec tsx --conditions react-server --env-file="$ENV" scripts/reels/<script>.mts <args>; \
-  rm -f "$ENV"
+(
+  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT INT TERM
+  vercel env pull "$D/.env" --environment=production --yes >/dev/null &&
+    pnpm exec tsx --conditions react-server --env-file="$D/.env" \
+      scripts/reels/<script>.mts <args>
+)
 ```
 
 Below, "with the prod env" means that wrapper.
@@ -25,6 +28,8 @@ Below, "with the prod env" means that wrapper.
 ## 0. First: reels waiting on a fix
 
 Run `scripts/reels/pending.mts` with the prod env. For every unposted reel with a line James flagged, do section 7 before anything new. If there are none, go on.
+
+**Phase 2 requirement:** James's page promises the fixed version "usually within a day". So the Phase 2 scheduler must run this pending check **daily** (not just with the weekly run), and do section 7 for every reel it lists that same day: rewrite, re-render, re-publish, email. Until that scheduler exists, a flagged line waits for the next run started by hand.
 
 ## 1. The cadence
 

@@ -9,13 +9,15 @@ import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
 export type Feedback = Record<string, { ok: boolean; note: string }>;
 
 /**
- * Blob pathnames. The file name is what James's phone saves it as, and
- * the version keeps a re-render from ever being served from a cache.
+ * Blob pathnames. The file name is what James's phone saves it as; the
+ * version keeps a re-render from ever being served from a cache, and the
+ * tag (random per publish) means two publishes racing never share a file,
+ * so the loser's cleanup can't delete the winner's.
  */
-export function blobPaths(id: string, version: number) {
+export function blobPaths(id: string, version: number, tag: string) {
   return {
-    video: `reels/${id}/park-roulette-${id}-v${version}.mp4`,
-    cover: `reels/${id}/park-roulette-${id}-cover-v${version}.png`,
+    video: `reels/${id}/park-roulette-${id}-v${version}-${tag}.mp4`,
+    cover: `reels/${id}/park-roulette-${id}-cover-v${version}-${tag}.png`,
   };
 }
 

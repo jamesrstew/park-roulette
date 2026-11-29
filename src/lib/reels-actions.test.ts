@@ -11,9 +11,15 @@ const me = vi.hoisted(() => ({
 const store = vi.hoisted(() => ({
   setLineFeedback: vi.fn(async (): Promise<FeedbackResult> => "ok"),
   setPosted: vi.fn(async () => true),
-  getReel: vi.fn(async () => ({
-    spec: { items: [1, 2, 3, 4, 5].map((n) => ({ n })) },
-  })),
+  getReel: vi.fn(
+    async (): Promise<{
+      spec: unknown;
+      feedback: Record<string, { ok: boolean; note: string }>;
+    }> => ({
+      spec: { items: [1, 2, 3, 4, 5].map((n) => ({ n })) },
+      feedback: {},
+    }),
+  ),
   specOf: (r: { spec: unknown }) => r.spec,
 }));
 
@@ -109,6 +115,19 @@ describe("reel feedback actions", () => {
       ok: false,
       error: "There's a newer version. Reload to see it.",
     });
+  });
+
+  it("They're all true! won't wipe a note James left", async () => {
+    me.current = admin;
+    store.getReel.mockResolvedValueOnce({
+      spec: { items: [1, 2, 3, 4, 5].map((n) => ({ n })) },
+      feedback: { "2": { ok: false, note: "Tree house" } },
+    });
+    expect(await markAllTrue({ id: ID, version: 2 })).toEqual({
+      ok: false,
+      error: "One of the lines has your note on it. Change that one by itself.",
+    });
+    expect(store.setLineFeedback).not.toHaveBeenCalled();
   });
 
   it("marks a reel posted", async () => {

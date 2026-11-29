@@ -87,12 +87,16 @@ function useCanShareFiles() {
   );
 }
 
+/** Give up on getting the file ready after this long: the link still works. */
+const READY_MS = 20_000;
+
 /**
- * "Save video to Photos": fetches the file as soon as the page loads, so
- * the tap can open the share sheet right away (iOS only allows that
- * straight from a tap), where Save Video puts it in Photos. Without file
- * sharing, or if the fetch is refused, it's a link to the file and a line
- * on how to save it.
+ * "Save video to Photos": once the button is on screen it fetches the
+ * file, so the tap can open the share sheet right away (iOS only allows
+ * that straight from a tap), where Save Video puts it in Photos. Nothing
+ * downloads until the step is visible (a posted reel's folded steps fetch
+ * nothing). Without file sharing, if the fetch is refused, or if it takes
+ * longer than 20 s, it's a link to the file and a line on how to save it.
  */
 export function SaveFile({
   src,
@@ -112,13 +116,31 @@ export function SaveFile({
   help: string;
 }) {
   const canShare = useCanShareFiles();
+  const spot = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
   const [got, setGot] = useState<
     { src: string; file: File } | { src: string; failed: true } | null
   >(null);
+
   useEffect(() => {
-    if (!canShare) return;
+    const el = spot.current;
+    if (!canShare || seen || !el) return;
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) {
+        setSeen(true);
+        io.disconnect();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [canShare, seen]);
+
+  useEffect(() => {
+    if (!canShare || !seen) return;
     let live = true;
-    fetch(src)
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), READY_MS);
+    fetch(src, { signal: stop.signal })
       .then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.blob();
@@ -132,49 +154,54 @@ export function SaveFile({
             : { src, failed: true },
         );
       })
-      .catch(() => live && setGot({ src, failed: true }));
+      .catch(() => live && setGot({ src, failed: true }))
+      .finally(() => clearTimeout(timer));
     return () => {
       live = false;
+      clearTimeout(timer);
+      stop.abort();
     };
-  }, [canShare, src, filename, type]);
+  }, [canShare, seen, src, filename, type]);
 
   const ready = got?.src === src && "file" in got ? got.file : null;
   const failed = !canShare || (got?.src === src && "failed" in got);
-  const look = `crayon-btn wax w-full justify-start text-xl ${color === "blue" ? "bg-crayon-blue text-white" : "bg-crayon-purple text-white"}`;
+  const look = `crayon-btn wax relative w-full text-xl text-white ${thumb ? "min-h-16 pl-20" : ""} ${color === "blue" ? "bg-crayon-blue" : "bg-crayon-purple"}`;
   const art = thumb ? (
     // eslint-disable-next-line @next/next/no-img-element -- a signed private-store redirect
     <img
       src={thumb}
       alt=""
-      className="h-14 w-auto shrink-0 rounded-md border-2 border-ink bg-paper"
+      className="absolute top-1/2 left-3 h-14 w-auto -translate-y-1/2 rounded-md border-2 border-ink bg-paper"
     />
   ) : (
     <Icon name="video" size={28} />
   );
 
-  if (failed)
-    return (
-      <div className="flex flex-col gap-1.5">
-        <a href={src} target="_blank" rel="noreferrer" className={look}>
-          {art}
-          {label}
-        </a>
-        <p className="text-sm leading-snug text-ink-soft">{help}</p>
-      </div>
-    );
   return (
-    <button
-      type="button"
-      className={look}
-      disabled={!ready}
-      onClick={() => {
-        // Straight from the tap: iOS refuses a share sheet opened later.
-        if (ready) navigator.share({ files: [ready] }).catch(() => {});
-      }}
-    >
-      {art}
-      {ready ? `${label} to Photos` : "Getting it ready…"}
-    </button>
+    <div ref={spot} className="flex flex-col gap-1.5">
+      {failed ? (
+        <>
+          <a href={src} target="_blank" rel="noreferrer" className={look}>
+            {art}
+            {label}
+          </a>
+          <p className="text-sm leading-snug text-ink-soft">{help}</p>
+        </>
+      ) : (
+        <button
+          type="button"
+          className={look}
+          disabled={!ready}
+          onClick={() => {
+            // Straight from the tap: iOS refuses a share sheet opened later.
+            if (ready) navigator.share({ files: [ready] }).catch(() => {});
+          }}
+        >
+          {art}
+          {ready ? `${label} to Photos` : "Getting it ready…"}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -189,25 +216,32 @@ export type Line = {
   verdict: { ok: boolean; note: string } | null;
 };
 
-/** Step 2: every line, "They're all true!", and the all-true summary. */
+/**
+ * Step 2: every line, "They're all true!", and the all-true summary.
+ * readOnly (a posted reel): the verdicts, no buttons.
+ */
 export function LineChecks({
   id,
   version,
   lines,
+  readOnly = false,
 }: {
   id: string;
   version: number;
   lines: Line[];
+  readOnly?: boolean;
 }) {
   const allTrue = lines.length > 0 && lines.every((l) => l.verdict?.ok);
   const [open, setOpen] = useState(false);
+  /** The line whose note is open (one at a time). */
+  const [editingN, setEditingN] = useState<number | null>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   if (!lines.length)
     return (
       <p className="text-ink-soft">No lines in this one. Nothing to check!</p>
     );
-  if (allTrue && !open)
+  if (allTrue && !open && !readOnly)
     return (
       <div className="doodle-box flex items-center gap-3 p-3">
         <Icon name="check" size={30} />
@@ -224,18 +258,26 @@ export function LineChecks({
   const flagged = lines.some((l) => l.verdict?.ok === false);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-ink-soft">
-        {flagged
-          ? "Got it. I'll rewrite what's flagged."
-          : "Tap True, or Fix it and say what we actually do."}
-      </p>
+      {!flagged && !readOnly ? (
+        <p className="text-ink-soft">
+          Tap True, or Fix it and say what we actually do.
+        </p>
+      ) : null}
       <ol className="flex flex-col gap-3">
         {lines.map((l) => (
-          <LineCheck key={l.n} id={id} version={version} line={l} />
+          <LineCheck
+            key={l.n}
+            id={id}
+            version={version}
+            line={l}
+            readOnly={readOnly}
+            editing={editingN === l.n}
+            onEdit={(on) => setEditingN(on ? l.n : null)}
+          />
         ))}
       </ol>
-      {/* Not while a line is flagged: it would wipe James's note. */}
-      {!allTrue && !flagged ? (
+      {/* Not while a line is flagged (it would wipe James's note) or a note is open. */}
+      {!allTrue && !flagged && editingN === null && !readOnly ? (
         <button
           type="button"
           className="crayon-btn wax w-full bg-crayon-green text-xl text-white"
@@ -266,12 +308,17 @@ function LineCheck({
   id,
   version,
   line,
+  readOnly,
+  editing,
+  onEdit: setEditing,
 }: {
   id: string;
   version: number;
   line: Line;
+  readOnly: boolean;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(line.verdict?.note ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -345,7 +392,13 @@ function LineCheck({
         </p>
       ) : null}
 
-      {editing ? (
+      {readOnly ? (
+        v?.ok ? (
+          <p className="flex items-center gap-1.5 text-sm text-ink-soft">
+            <Icon name="check" size={18} /> True
+          </p>
+        ) : null
+      ) : editing ? (
         <div className="flex flex-col gap-2">
           <label className="text-sm font-bold" htmlFor={`note-${line.n}`}>
             What&apos;s not right?
@@ -413,14 +466,41 @@ function LineCheck({
 }
 
 /**
+ * A posted reel's steps, folded. They aren't rendered until opened, so a
+ * posted page loads no video, cover or file.
+ */
+export function Fold({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="min-h-11 cursor-pointer content-center text-center font-hand text-2xl underline">
+        {label}
+      </summary>
+      {open ? (
+        <div className="mt-6 flex flex-col gap-10">{children}</div>
+      ) : null}
+    </details>
+  );
+}
+
+/**
  * While a line is flagged: the grab-and-post steps wait for the fixed
  * version, unless James wants to post this one anyway.
  */
 export function HangTight({
   nextVersion,
+  fixes,
   children,
 }: {
   nextVersion: number;
+  /** How many lines James flagged. */
+  fixes: number;
   children: ReactNode;
 }) {
   const [anyway, setAnyway] = useState(false);
@@ -430,8 +510,9 @@ export function HangTight({
       <Icon name="pencil" size={56} className="animate-float" />
       <h2 className="font-hand text-4xl">Hang tight!</h2>
       <p className="max-w-xs leading-snug">
-        Version {nextVersion} is coming with your fix. We&apos;ll email you when
-        it&apos;s ready.
+        Version {nextVersion} is coming with your{" "}
+        {fixes === 1 ? "fix" : "fixes"}, usually within a day. We&apos;ll email
+        you.
       </p>
       <button
         type="button"

@@ -143,6 +143,12 @@ describe.skipIf(!local)("reels, against Postgres", () => {
   it("a posted reel stays posted unless it's forced", async () => {
     await store.upsertReel(input());
     expect(await store.setPosted(ID, true)).toBe(true);
+    const first = (await store.getReel(ID))?.postedAt;
+    expect(first).toBeInstanceOf(Date);
+    await q("select pg_sleep(0.05)");
+    // Marking it posted again keeps the first time.
+    expect(await store.setPosted(ID, true)).toBe(true);
+    expect((await store.getReel(ID))?.postedAt).toEqual(first);
     expect(await store.pendingReels()).toEqual([]);
     await expect(
       store.upsertReel(input({ expectedVersion: 1 })),

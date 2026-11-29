@@ -81,7 +81,12 @@ export async function markAllTrue(input: {
       .parse(input);
     const row = await getReel(id);
     const spec = row && specOf(row);
-    if (!spec) throw new UserError(SAID.missing);
+    if (!row || !spec) throw new UserError(SAID.missing);
+    // It would wipe a note James left: those lines are changed one at a time.
+    if (Object.values(row.feedback).some((f) => !f.ok))
+      throw new UserError(
+        "One of the lines has your note on it. Change that one by itself.",
+      );
     check(
       await setLineFeedback(
         id,

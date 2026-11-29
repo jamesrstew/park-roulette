@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import {
   CopyButton,
+  Fold,
   HangTight,
   type Line,
   LineChecks,
@@ -15,7 +16,6 @@ import { CrayonLoading } from "@/components/Loading";
 import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
-import { blobPaths } from "@/lib/reels/package";
 import { plainTitle, showOrder } from "@/lib/reels/spec";
 import { getReel, specOf } from "@/lib/reels/store";
 
@@ -105,7 +105,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   const v = `?v=${row.version}`;
   const video = `/admin/reels/${row.id}/video${v}`;
   const cover = `/admin/reels/${row.id}/cover${v}`;
-  const names = blobPaths(row.id, row.version);
+  // What James's phone saves it as: the stored file's own name.
   const file = (p: string) => p.split("/").pop()!;
   const posted = row.status === "posted";
   const rewrote = new Set(row.rewrote);
@@ -143,16 +143,21 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
     </Step>
   );
   const check = (
-    <Step n={2} title="Is every line true?">
-      <LineChecks id={row.id} version={row.version} lines={lines} />
+    <Step n={2} title={posted ? "The lines" : "Is every line true?"}>
+      <LineChecks
+        id={row.id}
+        version={row.version}
+        lines={lines}
+        readOnly={posted}
+      />
     </Step>
   );
-  const grabAndPost = (
+  const grab = (
     <>
       <Step n={3} title="Grab it">
         <SaveFile
           src={video}
-          filename={file(names.video)}
+          filename={file(row.videoPath)}
           type="video/mp4"
           label="Save video"
           color="blue"
@@ -160,7 +165,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         />
         <SaveFile
           src={cover}
-          filename={file(names.cover)}
+          filename={file(row.coverPath)}
           type="image/png"
           label="Save cover"
           color="purple"
@@ -172,7 +177,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           label="Copy caption"
           copied="Copied! Paste it in Instagram"
           ms={2500}
-          className="crayon-btn wax w-full justify-start bg-crayon-yellow text-xl"
+          className="crayon-btn wax w-full bg-crayon-yellow text-xl"
         />
         <details className="doodle-box-alt p-3">
           <summary className="min-h-11 cursor-pointer content-center font-hand text-xl">
@@ -205,7 +210,10 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           </>
         ) : null}
       </Step>
-
+    </>
+  );
+  const post = (
+    <>
       <Step n={5} title="Post it">
         <ul className="doodle-box flex flex-col gap-3 p-4">
           {CHECKLIST.map((c) => (
@@ -216,7 +224,9 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           ))}
         </ul>
         <a
-          href="instagram://library"
+          // The camera opens Instagram's composer (Reel, then the camera
+          // roll); "library" wants an asset path we don't have.
+          href="instagram://camera"
           className="crayon-btn wax w-full bg-crayon-pink text-xl text-white"
         >
           <Icon name="camera" size={26} />
@@ -277,25 +287,29 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
             </Link>
             <PostedButton id={row.id} posted />
           </section>
-          <details className="flex flex-col gap-10">
-            <summary className="min-h-11 cursor-pointer content-center text-center font-hand text-2xl underline">
-              Everything for this reel
-            </summary>
-            <div className="mt-6 flex flex-col gap-10">
-              {watch}
-              {check}
-              {grabAndPost}
-            </div>
-          </details>
+          <Fold label="Everything for this reel">
+            {watch}
+            {check}
+            {grab}
+          </Fold>
         </>
       ) : (
         <>
           {watch}
           {check}
           {flagged ? (
-            <HangTight nextVersion={row.version + 1}>{grabAndPost}</HangTight>
+            <HangTight
+              nextVersion={row.version + 1}
+              fixes={lines.filter((l) => l.verdict?.ok === false).length}
+            >
+              {grab}
+              {post}
+            </HangTight>
           ) : (
-            grabAndPost
+            <>
+              {grab}
+              {post}
+            </>
           )}
         </>
       )}

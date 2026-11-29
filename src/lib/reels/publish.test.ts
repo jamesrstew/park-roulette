@@ -23,14 +23,17 @@ if (!parsed.ok) throw new Error("approved spec doesn't parse");
 const SPEC = parsed.spec;
 const VIDEO = new Uint8Array([1, 2, 3]);
 const COVER = new Uint8Array([4, 5]);
-const V1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-v1.mp4`;
-const C1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v1.png`;
+const TAG = "0a1b2c3d";
+const V1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-v1-${TAG}.mp4`;
+const C1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v1-${TAG}.png`;
 
 function deps(
   o: {
     stored?: Stored | null;
     summary?: Partial<RenderSummary>;
     upsertFails?: boolean;
+    /** What the locked upsert decided was rewritten. */
+    rewrote?: number[];
   } = {},
 ) {
   const logs: string[] = [];
@@ -48,7 +51,11 @@ function deps(
     remove: vi.fn(async () => {}),
     upsert: vi.fn(async () => {
       if (o.upsertFails) throw new RepublishError("changed while publishing");
-      return { replaced: o.stored ? [V1, C1] : [] };
+      return {
+        replaced: o.stored ? [V1, C1] : [],
+        version: (o.stored?.version ?? 0) + 1,
+        rewrote: o.rewrote ?? [],
+      };
     }),
     send: vi.fn(async () => true),
     log: (l: string) => logs.push(l),
@@ -62,6 +69,7 @@ const base = {
   site: "https://parkroulette.quest",
   isIcon: () => true,
   now: new Date("2026-11-29T12:00:00Z"),
+  tag: TAG,
 };
 const real = { ...base, dryRun: false, writeDb: false };
 const stored = (o: Partial<Stored> = {}): Stored => ({
@@ -123,6 +131,7 @@ describe("publishing a reel", () => {
     const old: ReelSpec = structuredClone(SPEC);
     old.items.find((i) => i.n === 2)!.say = "Old line\nabout trains.";
     const { d } = deps({
+      rewrote: [2],
       stored: stored({
         spec: old,
         feedback: {
@@ -133,7 +142,7 @@ describe("publishing a reel", () => {
     });
     const r = await publishReel(real, d);
     expect(r.version).toBe(2);
-    expect(r.paths.video).toMatch(/-v2\.mp4$/);
+    expect(r.paths.video).toMatch(/-v2-0a1b2c3d\.mp4$/);
     expect(d.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ expectedVersion: 1 }),
     );
@@ -148,8 +157,8 @@ describe("publishing a reel", () => {
     const { d } = deps({ stored: stored(), upsertFails: true });
     await expect(publishReel(real, d)).rejects.toThrow(/changed while/);
     const v2 = [
-      `reels/${SPEC.id}/park-roulette-${SPEC.id}-v2.mp4`,
-      `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v2.png`,
+      `reels/${SPEC.id}/park-roulette-${SPEC.id}-v2-${TAG}.mp4`,
+      `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v2-${TAG}.png`,
     ];
     expect(d.remove).toHaveBeenCalledWith(v2);
     expect(d.send).not.toHaveBeenCalled();
@@ -278,5 +287,23 @@ describe("planRepublish", () => {
       feedback: { "1": { ok: true, note: "" } },
       rewrote: [3],
     });
+  });
+});
+
+describe("blob paths", () => {
+  it("every publish gets its own files, so racing publishes never share one", async () => {
+    const a = deps();
+    const b = deps();
+    const one = await publishReel({ ...real, tag: undefined }, a.d);
+    const two = await publishReel({ ...real, tag: undefined }, b.d);
+    expect(one.paths.video).toMatch(/-v1-[0-9a-f]{8}\.mp4$/);
+    expect(one.paths.video).not.toBe(two.paths.video);
+    expect(one.paths.cover).not.toBe(two.paths.cover);
+  });
+
+  it("the email's fixes come from the locked upsert, not the early read", async () => {
+    const { d } = deps({ stored: stored(), rewrote: [4] });
+    const r = await publishReel(real, d);
+    expect(r.email.text).toContain("I fixed the lines you flagged (#4)");
   });
 });

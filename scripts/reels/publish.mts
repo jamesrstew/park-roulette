@@ -1,12 +1,15 @@
 /**
  * Publishes a rendered reel to James (docs/reels.md, "Making and handing
- * off"). For real, with the production env pulled to a temp file that's
- * deleted right after (never printed, never kept):
+ * off"). For real, with the production env pulled into a fresh temp
+ * folder that a trap deletes however the run ends (never printed, never
+ * kept):
  *
- *   ENV=$(mktemp) && vercel env pull --environment=production "$ENV" &&
- *   pnpm exec tsx --conditions react-server --env-file="$ENV" \
- *     scripts/reels/publish.mts .reels/<id> scripts/reels/specs/<id>.json;
- *   rm -f "$ENV"
+ *   (
+ *     D=$(mktemp -d); trap 'rm -rf "$D"' EXIT INT TERM
+ *     vercel env pull "$D/.env" --environment=production --yes >/dev/null &&
+ *       pnpm exec tsx --conditions react-server --env-file="$D/.env" \
+ *         scripts/reels/publish.mts .reels/<id> scripts/reels/specs/<id>.json
+ *   )
  *
  * Locally, to look at the page in pnpm dev:
  *

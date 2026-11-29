@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { isLocalDb } from "@/lib/local-db";
 import {
   blobPaths,
@@ -55,7 +55,9 @@ export type PublishDeps = {
     contentType: string,
   ) => Promise<void>;
   remove: (pathnames: string[]) => Promise<void>;
-  upsert: (o: UpsertInput) => Promise<{ replaced: string[] }>;
+  upsert: (
+    o: UpsertInput,
+  ) => Promise<{ replaced: string[]; version: number; rewrote: number[] }>;
   send: (email: {
     subject: string;
     text: string;
@@ -110,6 +112,8 @@ export async function publishReel(
     /** Replace a reel that's already posted. */
     forcePosted?: boolean;
     now?: Date;
+    /** This publish's random path tag (tests pass their own). */
+    tag?: string;
   },
   d: PublishDeps,
 ): Promise<PublishResult> {
@@ -153,13 +157,11 @@ export async function publishReel(
   const before = await d.state(spec.id);
   const opts = { keepFlagged: !!o.keepFlagged, forcePosted: !!o.forcePosted };
   const plan = planRepublish(before, spec, opts);
-  const paths = blobPaths(spec.id, plan.version);
-  const email = reelEmail({
-    spec,
-    site: o.site,
-    updated: !!before,
-    rewrote: plan.rewrote,
-  });
+  const paths = blobPaths(
+    spec.id,
+    plan.version,
+    o.tag ?? randomBytes(4).toString("hex"),
+  );
 
   if (!o.dryRun) {
     await d.upload(paths.video, video, "video/mp4");
@@ -170,10 +172,12 @@ export async function publishReel(
     );
 
   let replaced: string[] = [];
+  // What the locked upsert decided wins over the early check.
+  let rewrote = plan.rewrote;
   const writeDb = !o.dryRun || o.writeDb;
   if (writeDb) {
     try {
-      ({ replaced } = await d.upsert({
+      ({ replaced, rewrote } = await d.upsert({
         spec,
         week,
         videoPath: paths.video,
@@ -193,6 +197,7 @@ export async function publishReel(
     else d.log(`(dry run) would delete ${replaced.join(", ")}`);
   }
 
+  const email = reelEmail({ spec, site: o.site, updated: !!before, rewrote });
   let emailed = false;
   if (o.dryRun)
     d.log(

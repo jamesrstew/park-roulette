@@ -97,8 +97,8 @@ async function Reels() {
             href={`/admin/reels/${current.id}`}
             className="crayon-btn wax w-full bg-crayon-yellow text-xl"
           >
-            <Icon name="stamp" size={26} />
-            {current.fixes ? "See what's changing" : "Let's post it!"}
+            <Icon name={current.fixes ? "pencil" : "stamp"} size={26} />
+            {current.fixes ? "See your notes" : "Let's post it!"}
           </Link>
         </section>
       ) : null}

@@ -148,7 +148,8 @@ export async function setPosted(id: string, posted: boolean): Promise<boolean> {
     .update(reels)
     .set({
       status: posted ? "posted" : "ready",
-      postedAt: posted ? sql`now()` : null,
+      // Marking it posted twice keeps the first time.
+      postedAt: posted ? sql`coalesce(${reels.postedAt}, now())` : null,
       updatedAt: sql`now()`,
     })
     .where(eq(reels.id, id))
