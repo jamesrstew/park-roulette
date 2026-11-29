@@ -9,7 +9,7 @@ import { Cloud, Pines } from "@/components/Scribbles";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { plainTitle } from "@/lib/reels/spec";
-import { fmtCount } from "@/lib/reels/insights";
+import { fmtCount, keepScore } from "@/lib/reels/insights";
 import { latestInsights, listReels, specOf } from "@/lib/reels/store";
 
 export const metadata: Metadata = {
@@ -55,7 +55,12 @@ async function Reels() {
         : Object.values(r.feedback).filter((f) => !f.ok).length;
     return {
       ...r,
-      title: spec ? plainTitle(spec.title).replace(/\n/g, " ") : r.topic,
+      // A weekend reel's title is the same every week: its dates say which.
+      title: !spec
+        ? r.topic
+        : spec.kind === "weekend"
+          ? `Weekend · ${spec.sub.replace(/ to /, "–")}`
+          : plainTitle(spec.title).replace(/\n/g, " "),
       fixes,
       chip: fixes ? FIX : STATUS[r.status],
     };
@@ -63,13 +68,26 @@ async function Reels() {
   // The one to post now: the newest that isn't posted.
   const current = rows.find((r) => r.status !== "posted");
   const rest = rows.filter((r) => r !== current);
-  // Posted reels show their views (lib/reels/insights.ts), once read.
+  // Posted reels show their saves and shares (lib/reels/insights.ts),
+  // and the best of them gets a star.
   const stats = await latestInsights(
     rest.filter((r) => r.status === "posted").map((r) => r.id),
   );
-  const views = (id: string) => {
-    const n = stats.get(id)?.metrics.views;
-    return n == null ? null : ` · ${fmtCount(n)} ${n === 1 ? "view" : "views"}`;
+  const scores = [...stats.entries()].map(([id, s]) => ({
+    id,
+    score: keepScore(s.metrics),
+  }));
+  const best =
+    scores.length >= 2
+      ? scores.reduce((a, b) => (b.score > a.score ? b : a))
+      : null;
+  const bestId = best && best.score > 0 ? best.id : null;
+  const kept = (id: string) => {
+    const n = stats.get(id)?.metrics;
+    if (!n) return "No numbers yet";
+    const one = (v: number | null | undefined, word: string) =>
+      `${fmtCount(v)} ${v === 1 ? word : `${word}s`}`;
+    return `${one(n.saved, "save")} · ${one(n.shares, "share")}`;
   };
 
   return (
@@ -130,8 +148,13 @@ async function Reels() {
                   </span>
                   <span className="text-sm text-ink-soft">
                     Week of {weekLabel(r.week)}
-                    {views(r.id)}
                   </span>
+                  {r.status === "posted" ? (
+                    <span className="flex items-center gap-1 text-sm font-bold text-ink">
+                      {r.id === bestId ? <Icon name="star" size={18} /> : null}
+                      {kept(r.id)}
+                    </span>
+                  ) : null}
                 </span>
                 <StatusChip s={r.chip} />
               </Link>

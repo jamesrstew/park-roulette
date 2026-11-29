@@ -10,6 +10,7 @@ import {
   type IgMedia,
   matchReels,
   REEL_METRICS,
+  reelSummary,
   shownNumbers,
   type Unmatched,
 } from "./insights";
@@ -232,6 +233,39 @@ describe("reading a Reel's numbers", () => {
         "1789",
       ),
     ).rejects.toBeInstanceOf(GraphError);
+  });
+});
+
+describe("the reel page's hero", () => {
+  const n = {
+    reach: 1290,
+    views: 1834,
+    saved: 27,
+    shares: 14,
+    ig_reels_avg_watch_time: 8420,
+  };
+  it("says who watched and for how long", () => {
+    expect(reelSummary(n, 37.4, []).sentence).toBe(
+      "1,290 people saw it and watched 8 of 37 seconds on average.",
+    );
+    expect(reelSummary({ views: 1 }, 24, []).sentence).toBe(
+      "It played 1 time.",
+    );
+    expect(reelSummary({}, 24, []).sentence).toBeNull();
+  });
+  it("compares saves and shares with our other reels (two or more)", () => {
+    const past = (...s: number[]) => s.map((saved) => ({ saved }));
+    expect(reelSummary(n, 30, past(10)).context).toBeNull();
+    expect(reelSummary(n, 30, past(10, 20, 30)).context).toBe("Best yet!");
+    expect(reelSummary(n, 30, past(10, 20, 60)).context).toBe(
+      "Better than most of ours.",
+    );
+    expect(reelSummary(n, 30, past(30, 40, 60)).context).toBe(
+      "About average for us.",
+    );
+    expect(reelSummary(n, 30, past(60, 80, 90)).context).toBe(
+      "Quieter than usual for us.",
+    );
   });
 });
 

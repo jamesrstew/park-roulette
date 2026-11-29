@@ -217,6 +217,52 @@ export function fmtWatch(ms: number | null | undefined): string {
   return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
+/** Saves and shares: what parents kept and sent (the numbers that matter). */
+export const keepScore = (n: ReelNumbers) => (n.saved ?? 0) + (n.shares ?? 0);
+
+/**
+ * The reel page's hero, in words: who watched and for how long ("1,290
+ * people saw it and watched 8 of 37 seconds on average"), and how its
+ * saves and shares compare with our other reels (two or more needed).
+ */
+export function reelSummary(
+  n: ReelNumbers,
+  lengthSeconds: number,
+  past: readonly ReelNumbers[],
+): { sentence: string | null; context: string | null } {
+  const who =
+    n.reach != null
+      ? `${fmtCount(n.reach)} ${n.reach === 1 ? "person" : "people"} saw it`
+      : n.views != null
+        ? `It played ${fmtCount(n.views)} ${n.views === 1 ? "time" : "times"}`
+        : null;
+  const avg = n.ig_reels_avg_watch_time;
+  const watch =
+    avg != null
+      ? `watched ${Math.max(1, Math.round(avg / 1000))} of ${Math.round(lengthSeconds)} seconds on average`
+      : null;
+  const sentence = who
+    ? `${who}${watch ? ` and ${watch}` : ""}.`
+    : watch
+      ? `People ${watch}.`
+      : null;
+  const scores = past.map(keepScore).sort((a, b) => a - b);
+  let context: string | null = null;
+  if (scores.length >= 2) {
+    const me = keepScore(n);
+    const mid = scores[Math.floor(scores.length / 2)];
+    context =
+      me > scores[scores.length - 1]
+        ? "Best yet!"
+        : me >= mid * 1.25 && me > mid
+          ? "Better than most of ours."
+          : me <= mid * 0.75
+            ? "Quieter than usual for us."
+            : "About average for us.";
+  }
+  return { sentence, context };
+}
+
 /** The numbers James reads first, in order, with their labels. */
 export const SHOWN: { key: ReelMetric; label: string; watch?: true }[] = [
   { key: "views", label: "Views" },
