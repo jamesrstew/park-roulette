@@ -1,4 +1,4 @@
-import { plainTitle, type ReelSpec, showOrder } from "./spec";
+import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
 
 /**
  * The delivery package (scripts/reels/publish.mts): where a reel's files
@@ -105,6 +105,51 @@ export function carryFeedback(
       out[String(item.n)] = f;
   }
   return out;
+}
+
+/** What's stored for a reel, as a re-publish sees it. */
+export type Stored = {
+  version: number;
+  status: "draft" | "ready" | "posted";
+  feedback: Feedback;
+  spec: unknown;
+};
+
+export class RepublishError extends Error {}
+
+/**
+ * Whether a new version may replace the stored one, and what carries
+ * over: James's verdicts on unchanged lines, and which flagged lines it
+ * rewrote. Refuses a posted reel (unless forcePosted) and a flagged line
+ * that hasn't changed (unless keepFlagged). Run before uploading and
+ * again inside the upsert's transaction, on the locked row.
+ */
+export function planRepublish(
+  before: Stored | null,
+  spec: ReelSpec,
+  o: { keepFlagged?: boolean; forcePosted?: boolean } = {},
+): { version: number; feedback: Feedback; rewrote: number[] } {
+  if (!before) return { version: 1, feedback: {}, rewrote: [] };
+  if (before.status === "posted" && !o.forcePosted)
+    throw new RepublishError(
+      `${spec.id} is already posted. Make a new reel, or pass --force-posted to replace it anyway`,
+    );
+  const old = parseSpec(before.spec);
+  const feedback = carryFeedback(
+    old.ok ? old.spec : null,
+    spec,
+    before.feedback,
+  );
+  const still = Object.entries(feedback).filter(([, f]) => !f.ok);
+  if (still.length && !o.keepFlagged)
+    throw new RepublishError(
+      `James flagged ${still.map(([n, f]) => `#${n} ("${f.note}")`).join(", ")} and it hasn't changed: rewrite it first, or pass --keep-flagged`,
+    );
+  const rewrote = Object.entries(before.feedback)
+    .filter(([n, f]) => !f.ok && !(n in feedback))
+    .map(([n]) => Number(n))
+    .sort((a, b) => a - b);
+  return { version: before.version + 1, feedback, rewrote };
 }
 
 /** Flagged lines, for the rewrite (pnpm reel:revise). */

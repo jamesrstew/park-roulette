@@ -1,5 +1,5 @@
 {
-  "id": "2839bfa2-b331-4042-a45f-d56debe70a3e",
+  "id": "cbce7354-226c-417d-9d84-a30b65f91b5e",
   "prevId": "ad06ee93-0986-4e7b-9b92-7c2710329d44",
   "version": "7",
   "dialect": "postgresql",
@@ -3259,6 +3259,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
+        },
+        "rewrote": {
+          "name": "rewrote",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "posted_at": {
           "name": "posted_at",

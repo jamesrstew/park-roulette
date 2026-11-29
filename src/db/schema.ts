@@ -1508,6 +1508,8 @@ export const reels = pgTable(
       .default({}),
     /** Bumped on every re-render, so James can tell it's the new one. */
     version: integer("version").notNull().default(1),
+    /** Item numbers this version rewrote from James's notes ("New line"). */
+    rewrote: jsonb("rewrote").$type<number[]>().notNull().default([]),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

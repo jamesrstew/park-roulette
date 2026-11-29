@@ -44,6 +44,8 @@ export type Topic = {
   restroom: boolean;
   /** "Worth leaving Bend for": outside Bend; otherwise Bend only. */
   outsideBend: boolean;
+  /** "Central Oregon": any town. Otherwise a topic stays in Bend. */
+  anywhere: boolean;
 };
 
 const TOPIC_WORDS: [RegExp, TraitKind[]][] = [
@@ -69,6 +71,7 @@ export function readTopic(text: string): Topic {
       /driven past|never stopped|hidden|secret|discover|never been/.test(t),
     restroom: /bathroom|restroom|potty/.test(t),
     outsideBend: /leaving bend|leave bend|road trip|worth the drive/.test(t),
+    anywhere: /central oregon|around bend|nearby towns/.test(t),
   };
 }
 
@@ -177,7 +180,7 @@ const matches = (c: Candidate, topic: Topic) =>
 /** Does this place belong in a reel on this topic at all? */
 export function fits(c: Candidate, topic: Topic): boolean {
   const bend = c.town.toLowerCase() === "bend";
-  if (topic.outsideBend ? bend : !bend && c.kind === "park") return false;
+  if (topic.outsideBend ? bend : !bend && !topic.anywhere) return false;
   if (topic.kinds.length && c.kind === "park" && !matches(c, topic))
     return false;
   if (topic.restroom && !c.restroom) return false;

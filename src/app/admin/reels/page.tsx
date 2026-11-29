@@ -17,10 +17,11 @@ export const metadata: Metadata = {
 };
 
 const STATUS = {
-  draft: { label: "Draft", color: CRAYONS.purple },
-  ready: { label: "Ready to post", color: CRAYONS.orange },
+  draft: { label: "Being made", color: CRAYONS.purple },
+  ready: { label: "Ready to post", color: CRAYONS.blue },
   posted: { label: "Posted", color: CRAYONS.green },
 } as const;
+const FIX = { label: "Needs a fix", color: CRAYONS.orange };
 
 /** "November 30" (a Monday, YYYY-MM-DD). */
 const weekLabel = (day: string) =>
@@ -30,14 +31,46 @@ const weekLabel = (day: string) =>
     timeZone: "UTC",
   });
 
+function StatusChip({ s }: { s: { label: string; color: string } }) {
+  return (
+    <span
+      className="shrink-0 rounded-full border-2 px-2.5 py-0.5 font-hand text-sm"
+      style={{ borderColor: s.color, color: s.color }}
+    >
+      {s.label}
+    </span>
+  );
+}
+
 /** Every reel made for @park_roulette, newest first (admins only). */
 async function Reels() {
   const me = await getMe();
   if (!me?.isAdmin || !me.trusted) notFound();
-  const rows = await listReels();
+  const rows = (await listReels()).map((r) => {
+    const spec = specOf(r);
+    const fixes =
+      r.status === "posted"
+        ? 0
+        : Object.values(r.feedback).filter((f) => !f.ok).length;
+    return {
+      ...r,
+      title: spec ? plainTitle(spec.title).replace(/\n/g, " ") : r.topic,
+      fixes,
+      chip: fixes ? FIX : STATUS[r.status],
+    };
+  });
+  // The one to post now: the newest that isn't posted.
+  const current = rows.find((r) => r.status !== "posted");
+  const rest = rows.filter((r) => r !== current);
 
   return (
     <div className="flex flex-col gap-8 pb-32">
+      <Link
+        href="/admin"
+        className="-mb-6 flex min-h-11 items-center gap-1 self-start text-sm underline"
+      >
+        <Icon name="arrow_left" size={18} /> Admin
+      </Link>
       <PageTitle
         lead="Our"
         accent="reels"
@@ -45,45 +78,59 @@ async function Reels() {
         underline="pink"
         subtitle="One a week, ready to post"
       />
-      {rows.length ? (
+
+      {current ? (
+        <section className="doodle-box flex rotate-[-0.6deg] flex-col gap-3 p-4">
+          <div className="flex items-start gap-3">
+            <Icon name="video" size={44} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <p className="font-hand text-3xl leading-tight text-balance">
+                {current.title}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                Week of {weekLabel(current.week)}
+                <StatusChip s={current.chip} />
+              </p>
+            </div>
+          </div>
+          <Link
+            href={`/admin/reels/${current.id}`}
+            className="crayon-btn wax w-full bg-crayon-yellow text-xl"
+          >
+            <Icon name="stamp" size={26} />
+            {current.fixes ? "See what's changing" : "Let's post it!"}
+          </Link>
+        </section>
+      ) : null}
+
+      {rest.length ? (
         <ul className="flex flex-col gap-3">
-          {rows.map((r, i) => {
-            const spec = specOf(r);
-            const fixes = Object.values(r.feedback).filter((f) => !f.ok).length;
-            const s = STATUS[r.status];
-            return (
-              <li key={r.id}>
-                <Link
-                  href={`/admin/reels/${r.id}`}
-                  className={`doodle-box flex min-h-16 items-center gap-3 p-3 ${i % 2 ? "rotate-[0.6deg]" : "rotate-[-0.6deg]"}`}
-                >
-                  <Icon
-                    name={r.status === "posted" ? "stamp" : "video"}
-                    size={34}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-hand text-2xl leading-tight text-balance">
-                      {spec
-                        ? plainTitle(spec.title).replace(/\n/g, " ")
-                        : r.topic}
-                    </span>
-                    <span className="text-sm text-ink-soft">
-                      Week of {weekLabel(r.week)} · v{r.version}
-                      {fixes ? ` · ${fixes} to fix` : ""}
-                    </span>
+          {rest.map((r, i) => (
+            <li key={r.id}>
+              <Link
+                href={`/admin/reels/${r.id}`}
+                className={`doodle-box flex min-h-16 items-center gap-3 p-3 ${i % 2 ? "rotate-[0.6deg]" : "rotate-[-0.6deg]"}`}
+              >
+                <Icon
+                  name={r.status === "posted" ? "stamp" : "video"}
+                  size={34}
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-hand text-2xl leading-tight text-balance">
+                    {r.title}
                   </span>
-                  <span
-                    className="shrink-0 rounded-full border-2 px-2 py-0.5 text-xs font-bold"
-                    style={{ borderColor: s.color, color: s.color }}
-                  >
-                    {s.label}
+                  <span className="text-sm text-ink-soft">
+                    Week of {weekLabel(r.week)}
                   </span>
-                </Link>
-              </li>
-            );
-          })}
+                </span>
+                <StatusChip s={r.chip} />
+              </Link>
+            </li>
+          ))}
         </ul>
-      ) : (
+      ) : null}
+
+      {!rows.length ? (
         <div className="flex flex-col items-center gap-4 pt-4 text-center">
           <div className="relative h-36 w-60">
             <Cloud className="absolute top-0 left-4 w-24 animate-float" />
@@ -96,14 +143,14 @@ async function Reels() {
           </div>
           <h2 className="font-hand text-3xl">No reels yet!</h2>
           <p className="max-w-xs text-ink-soft">
-            The weekly run drafts one, renders it and emails you the link. To
-            make one now, run <code>/reel-week</code> in Claude Code.
+            A new one shows up every week. We&apos;ll email you when it&apos;s
+            ready.
           </p>
           <Link href="/admin" className="crayon-btn wax bg-crayon-yellow">
             <Icon name="home" size={26} /> Back to admin
           </Link>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

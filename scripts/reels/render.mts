@@ -20,6 +20,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -41,7 +42,7 @@ import {
   settled,
 } from "../../src/lib/reels/timeline";
 import { inkInZones, ZONES } from "../../src/lib/reels/zones";
-import { specHash } from "../../src/lib/reels/publish";
+import { fileHash, specHash } from "../../src/lib/reels/publish";
 import { iconMarkup, iconNames, isIconName } from "./icons";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -95,6 +96,10 @@ async function main() {
     outAt >= 0 ? args[outAt + 1] : join(ROOT, ".reels", spec.id),
   );
   const dir = join(out, "frames");
+  // Nothing from an older render survives a failed one: publish only
+  // trusts a render.json written after a clean, finished encode.
+  for (const old of ["render.json", "reel.mp4", "cover.png", "sheet.png"])
+    rmSync(join(out, old), { force: true });
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
 
@@ -187,21 +192,6 @@ async function main() {
     join(out, "sheet.png"),
   ]);
 
-  const summary = {
-    id: spec.id,
-    specHash: specHash(spec),
-    seconds: all.length / FPS,
-    frames: all.length,
-    unique: unique.length,
-    zones: bad.length ? bad : "clean",
-    beats: settled(spec).map(
-      (s) => `${s.beat.kind}${"n" in s.beat ? s.beat.n : ""}:${s.frame}`,
-    ),
-  };
-  writeFileSync(
-    join(out, "render.json"),
-    JSON.stringify(summary, null, 2) + "\n",
-  );
   if (bad.length)
     fail(
       `ink under Instagram's overlays (see ${join(out, "sheet.png")}):\n  ${bad.slice(0, 12).join("\n  ")}`,
@@ -225,6 +215,27 @@ async function main() {
     "+faststart",
     join(out, "reel.mp4"),
   ]);
+
+  // Last, and only now: publish trusts these exact bytes.
+  const summary = {
+    id: spec.id,
+    specHash: specHash(spec),
+    seconds: all.length / FPS,
+    frames: all.length,
+    unique: unique.length,
+    zones: "clean",
+    files: {
+      "reel.mp4": fileHash(readFileSync(join(out, "reel.mp4"))),
+      "cover.png": fileHash(readFileSync(join(out, "cover.png"))),
+    },
+    beats: settled(spec).map(
+      (s) => `${s.beat.kind}${"n" in s.beat ? s.beat.n : ""}:${s.frame}`,
+    ),
+  };
+  writeFileSync(
+    join(out, "render.json"),
+    JSON.stringify(summary, null, 2) + "\n",
+  );
   console.log(
     `${spec.id}: ${summary.seconds} s, ${summary.unique} distinct frames, zones clean\n` +
       `  ${join(out, "reel.mp4")}\n  ${join(out, "cover.png")}\n  ${join(out, "sheet.png")}\n` +

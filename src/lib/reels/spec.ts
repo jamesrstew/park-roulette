@@ -39,7 +39,21 @@ export const LIMITS = {
   subChars: 40,
   /** A chip: "SAT 10 AM", "Downtown library". */
   chipChars: 24,
+  /** Instagram's own caps. */
+  captionChars: 2200,
+  hashtags: 30,
 } as const;
+
+/** A real calendar date (YYYY-MM-DD) that falls on a Monday. */
+export function isMonday(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const d = new Date(`${day}T00:00:00Z`);
+  return (
+    !Number.isNaN(d.getTime()) &&
+    d.toISOString().slice(0, 10) === day &&
+    d.getUTCDay() === 1
+  );
+}
 
 const Text = z.string();
 
@@ -74,7 +88,7 @@ export const ReelSpec = z.strictObject({
   /** The Monday of the week it's for (YYYY-MM-DD). */
   week: z
     .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine(isMonday, "week must be a real date that's a Monday (YYYY-MM-DD)")
     .optional(),
   /** What it's about, from data/reels-backlog.json ("favorites"). */
   topic: z.string().optional(),
@@ -173,6 +187,15 @@ export function renderProblems(
   text("end", spec.end, call);
   if (spec.kind === "countdown") text("drum", spec.drum, call);
   if (!spec.caption.trim()) out.push("caption is empty");
+  if (spec.caption.length > LIMITS.captionChars)
+    out.push(
+      `caption is ${spec.caption.length} characters (Instagram takes ${LIMITS.captionChars})`,
+    );
+  const tags = spec.caption.match(/#[\p{L}_][\p{L}\p{N}_]*/gu) ?? [];
+  if (tags.length > LIMITS.hashtags)
+    out.push(
+      `caption has ${tags.length} hashtags (Instagram takes ${LIMITS.hashtags})`,
+    );
   if (!spec.songMood.trim()) out.push("songMood is empty");
 
   const ns = spec.items.map((i) => i.n).sort((a, b) => a - b);

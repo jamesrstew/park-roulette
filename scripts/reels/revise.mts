@@ -67,7 +67,7 @@ if (process.argv.includes("--json")) {
   console.log(
     `\nRewrite the flagged lines in scripts/reels/specs/${id}.json, then:\n` +
       `  pnpm reel:render scripts/reels/specs/${id}.json\n` +
-      `  pnpm reel:publish .reels/${id} scripts/reels/specs/${id}.json`,
+      `  then publish to the same id with the prod env (.claude/commands/reel-week.md, section 6)`,
   );
 }
 process.exit(0);

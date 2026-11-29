@@ -1,24 +1,29 @@
 /**
  * Publishes a rendered reel to James (docs/reels.md, "Making and handing
- * off"):
+ * off"). For real, with the production env pulled to a temp file that's
+ * deleted right after (never printed, never kept):
  *
- *   pnpm reel:publish <outdir> <spec.json> [--dry-run]
+ *   ENV=$(mktemp) && vercel env pull --environment=production "$ENV" &&
+ *   pnpm exec tsx --conditions react-server --env-file="$ENV" \
+ *     scripts/reels/publish.mts .reels/<id> scripts/reels/specs/<id>.json;
+ *   rm -f "$ENV"
+ *
+ * Locally, to look at the page in pnpm dev:
+ *
+ *   pnpm reel:publish .reels/<id> scripts/reels/specs/<id>.json --dry-run
  *
  * Uploads reel.mp4 and cover.png to the private Blob store under
- * reels/<id>/ (BLOB_READ_WRITE_TOKEN), upserts the reels row
- * (DATABASE_URL), deletes the files a re-publish replaced, and emails
- * James the /admin/reels/<id> link through Resend (RESEND_API_KEY, from
- * the alerts sender to ALERT_EMAIL, like the Monday growth digest). A
- * re-publish to the same id bumps the version and says "Updated".
+ * reels/<id>/, upserts the reels row, deletes the files a re-publish
+ * replaced, and emails James the /admin/reels/<id> link through Resend
+ * (from the alerts sender to ALERT_EMAIL, like the Monday growth digest).
+ * A re-publish to the same id bumps the version and says what it fixed.
  *
- * --keep-flagged re-publishes even when a line James flagged is unchanged
- * (otherwise it stops). --dry-run uploads, deletes and emails nothing: it prints the email. It
- * writes the row only to a local database (so /admin/reels can be looked
- * at in pnpm dev), never to production. The spec must be the one that was
- * rendered (render.json carries its hash) with a clean zone check.
- *
- * Production: pnpm reel:publish with the production env (vercel env pull
- * --environment=production <file>, then --env-file=<file>); never print it.
+ * It refuses: a real publish against a local database; a render that
+ * isn't finished, clean and byte-for-byte this spec's; a posted reel
+ * (--force-posted replaces it anyway); a line James flagged that hasn't
+ * changed (--keep-flagged sends it anyway). --dry-run uploads, deletes and
+ * emails nothing (it prints the email) and writes the row only to a local
+ * database.
  */
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -26,7 +31,11 @@ import { del, put } from "@vercel/blob";
 import { isIconName } from "../../src/components/icons/index";
 import { isLocalDb } from "../../src/lib/local-db";
 import { sendOne } from "../../src/lib/news/resend";
-import { publishReel, type RenderSummary } from "../../src/lib/reels/publish";
+import {
+  publishGuard,
+  publishReel,
+  type RenderSummary,
+} from "../../src/lib/reels/publish";
 import { SITE_URL } from "../../src/lib/site";
 
 /** The alerts sender and inbox (lib/alerts.ts), without its Next imports. */
@@ -43,17 +52,20 @@ async function main() {
   const dryRun = args.includes("--dry-run");
   const [outArg, specArg] = args.filter((a) => !a.startsWith("--"));
   if (!outArg || !specArg)
-    fail("usage: pnpm reel:publish <outdir> <spec.json> [--dry-run]");
+    fail(
+      "usage: reel:publish <outdir> <spec.json> [--dry-run] [--keep-flagged] [--force-posted]",
+    );
+  const url = process.env.DATABASE_URL ?? "";
+  const guard = publishGuard({
+    dryRun,
+    databaseUrl: url,
+    blobToken: process.env.BLOB_READ_WRITE_TOKEN,
+    resendKey: process.env.RESEND_API_KEY,
+  });
+  if (guard) fail(guard);
   const outDir = resolve(outArg);
   const spec: unknown = JSON.parse(await readFile(specArg, "utf8"));
-
-  const url = process.env.DATABASE_URL ?? "";
   const local = !!url && isLocalDb(url);
-  if (!url && !dryRun) fail("DATABASE_URL isn't set");
-  if (!dryRun && !process.env.BLOB_READ_WRITE_TOKEN)
-    fail("BLOB_READ_WRITE_TOKEN isn't set");
-  if (!dryRun && !process.env.RESEND_API_KEY)
-    fail("RESEND_API_KEY isn't set (James would never hear about it)");
   const store = url ? await import("../../src/lib/reels/store") : null;
 
   const result = await publishReel(
@@ -65,6 +77,7 @@ async function main() {
       writeDb: local,
       isIcon: isIconName,
       keepFlagged: args.includes("--keep-flagged"),
+      forcePosted: args.includes("--force-posted"),
     },
     {
       readFile: (p) => readFile(p),
@@ -89,7 +102,9 @@ async function main() {
       remove: async (paths) => {
         // Pathnames in our private store; a failure leaves an orphan, not a break.
         await del(paths).catch((e) =>
-          console.error(`couldn't delete old files: ${(e as Error).message}`),
+          console.error(
+            `couldn't delete ${paths.join(", ")}: ${(e as Error).message}`,
+          ),
         );
       },
       upsert: async (o) => {

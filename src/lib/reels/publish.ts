@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
+import { isLocalDb } from "@/lib/local-db";
 import {
   blobPaths,
-  carryFeedback,
-  type Feedback,
   mondayOf,
+  planRepublish,
   reelEmail,
+  type Stored,
 } from "./package";
 import { parseSpec, renderProblems, type ReelSpec } from "./spec";
 
@@ -21,28 +22,40 @@ import { parseSpec, renderProblems, type ReelSpec } from "./spec";
 export const specHash = (spec: ReelSpec) =>
   createHash("sha256").update(JSON.stringify(spec)).digest("hex").slice(0, 16);
 
-export type RenderSummary = { id: string; specHash?: string; zones: unknown };
+export const fileHash = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** render.json, written last by a render that finished clean. */
+export type RenderSummary = {
+  id: string;
+  specHash?: string;
+  zones: unknown;
+  /** sha256 of reel.mp4 and cover.png as encoded. */
+  files?: { "reel.mp4"?: string; "cover.png"?: string };
+};
+
+export type UpsertInput = {
+  spec: ReelSpec;
+  week: string;
+  videoPath: string;
+  coverPath: string;
+  /** The version this publish read (null: new). The upsert aborts if it moved. */
+  expectedVersion: number | null;
+  keepFlagged: boolean;
+  forcePosted: boolean;
+};
 
 export type PublishDeps = {
   readFile: (path: string) => Promise<Uint8Array>;
   readSummary: (outDir: string) => Promise<RenderSummary | null>;
-  state: (
-    id: string,
-  ) => Promise<{ version: number; feedback: Feedback; spec: unknown } | null>;
+  state: (id: string) => Promise<Stored | null>;
   upload: (
     pathname: string,
     body: Uint8Array,
     contentType: string,
   ) => Promise<void>;
   remove: (pathnames: string[]) => Promise<void>;
-  upsert: (o: {
-    spec: ReelSpec;
-    week: string;
-    videoPath: string;
-    coverPath: string;
-    version: number;
-    feedback: Feedback;
-  }) => Promise<{ replaced: string[] }>;
+  upsert: (o: UpsertInput) => Promise<{ replaced: string[] }>;
   send: (email: {
     subject: string;
     text: string;
@@ -62,6 +75,27 @@ export type PublishResult = {
   email: { subject: string; text: string; html: string };
 };
 
+/**
+ * Why the script must not run as asked, or null. A real publish needs the
+ * production database (never a local one: James would get a link to a
+ * reel that isn't there), the Blob store and Resend.
+ */
+export function publishGuard(o: {
+  dryRun: boolean;
+  databaseUrl: string | undefined;
+  blobToken: string | undefined;
+  resendKey: string | undefined;
+}): string | null {
+  if (o.dryRun) return null;
+  if (!o.databaseUrl) return "DATABASE_URL isn't set";
+  if (isLocalDb(o.databaseUrl))
+    return "DATABASE_URL is a local database: a real publish goes to production (or use --dry-run)";
+  if (!o.blobToken) return "BLOB_READ_WRITE_TOKEN isn't set";
+  if (!o.resendKey)
+    return "RESEND_API_KEY isn't set (James would never hear about it)";
+  return null;
+}
+
 export async function publishReel(
   o: {
     spec: unknown;
@@ -73,10 +107,13 @@ export async function publishReel(
     isIcon: (name: string) => boolean;
     /** Re-publish even with a flagged line unchanged. */
     keepFlagged?: boolean;
+    /** Replace a reel that's already posted. */
+    forcePosted?: boolean;
     now?: Date;
   },
   d: PublishDeps,
 ): Promise<PublishResult> {
+  // The spec, checked before anything leaves this machine (the week too).
   const parsed = parseSpec(o.spec);
   if (!parsed.ok)
     throw new Error(`Not a reel spec: ${parsed.problems.join("; ")}`);
@@ -84,11 +121,13 @@ export async function publishReel(
   const problems = renderProblems(spec, o.isIcon);
   if (problems.length)
     throw new Error(`The spec isn't finished: ${problems.join("; ")}`);
+  const week = spec.week ?? mondayOf(o.now ?? new Date());
 
+  // The render: this spec, clean, finished, and these exact bytes.
   const summary = await d.readSummary(o.outDir);
   if (!summary || summary.id !== spec.id)
     throw new Error(
-      `No render of ${spec.id} in ${o.outDir} (run pnpm reel:render first)`,
+      `No finished render of ${spec.id} in ${o.outDir} (run pnpm reel:render first)`,
     );
   if (summary.zones !== "clean")
     throw new Error(
@@ -98,32 +137,30 @@ export async function publishReel(
     throw new Error(
       "The spec changed since it was rendered (a line was edited?): re-render it first, so the video says what the page says",
     );
-
-  const before = await d.state(spec.id);
-  const oldSpec = before ? parseSpec(before.spec) : null;
-  const updated = !!before;
-  const version = (before?.version ?? 0) + 1;
-  const paths = blobPaths(spec.id, version);
-  const feedback = carryFeedback(
-    oldSpec?.ok ? oldSpec.spec : null,
-    spec,
-    before?.feedback ?? {},
-  );
-  // A line James flagged goes out again only rewritten (or on purpose).
-  const stillFlagged = Object.entries(feedback).filter(([, f]) => !f.ok);
-  if (stillFlagged.length && !o.keepFlagged)
-    throw new Error(
-      `James flagged ${stillFlagged.map(([n, f]) => `#${n} ("${f.note}")`).join(", ")} and it hasn't changed: rewrite it first (pnpm reel:revise ${spec.id}), or pass --keep-flagged`,
-    );
-  const rewrote = Object.entries(before?.feedback ?? {})
-    .filter(([n, f]) => !f.ok && !(n in feedback))
-    .map(([n]) => Number(n));
-  const email = reelEmail({ spec, site: o.site, updated, rewrote });
-
   const [video, cover] = await Promise.all([
     d.readFile(`${o.outDir}/reel.mp4`),
     d.readFile(`${o.outDir}/cover.png`),
   ]);
+  if (
+    summary.files?.["reel.mp4"] !== fileHash(video) ||
+    summary.files?.["cover.png"] !== fileHash(cover)
+  )
+    throw new Error(
+      "reel.mp4 or cover.png isn't the file that render made (a render stopped partway, or a file was swapped): re-render it",
+    );
+
+  // What's there now: the upsert checks it again, under a lock.
+  const before = await d.state(spec.id);
+  const opts = { keepFlagged: !!o.keepFlagged, forcePosted: !!o.forcePosted };
+  const plan = planRepublish(before, spec, opts);
+  const paths = blobPaths(spec.id, plan.version);
+  const email = reelEmail({
+    spec,
+    site: o.site,
+    updated: !!before,
+    rewrote: plan.rewrote,
+  });
+
   if (!o.dryRun) {
     await d.upload(paths.video, video, "video/mp4");
     await d.upload(paths.cover, cover, "image/png");
@@ -135,14 +172,20 @@ export async function publishReel(
   let replaced: string[] = [];
   const writeDb = !o.dryRun || o.writeDb;
   if (writeDb) {
-    ({ replaced } = await d.upsert({
-      spec,
-      week: spec.week ?? mondayOf(o.now ?? new Date()),
-      videoPath: paths.video,
-      coverPath: paths.cover,
-      version,
-      feedback,
-    }));
+    try {
+      ({ replaced } = await d.upsert({
+        spec,
+        week,
+        videoPath: paths.video,
+        coverPath: paths.cover,
+        expectedVersion: before?.version ?? null,
+        ...opts,
+      }));
+    } catch (e) {
+      // Nothing points at the new files: take them back out.
+      if (!o.dryRun) await d.remove([paths.video, paths.cover]);
+      throw e;
+    }
   } else d.log("(dry run) not writing the row (not a local database)");
 
   if (replaced.length) {
@@ -159,8 +202,8 @@ export async function publishReel(
 
   return {
     id: spec.id,
-    version,
-    updated,
+    version: plan.version,
+    updated: !!before,
     paths,
     replaced,
     wroteDb: writeDb,

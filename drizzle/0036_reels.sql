@@ -9,6 +9,7 @@ CREATE TABLE "reels" (
 	"status" text DEFAULT 'ready' NOT NULL,
 	"feedback" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
+	"rewrote" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"posted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

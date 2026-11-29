@@ -114,6 +114,9 @@ async function main() {
     );
 
   const count = Number(arg("count") ?? 5);
+  // A countdown is always 5; a weekend reel (3 or 4) waits on --source events.
+  if (count !== 5)
+    fail(`--count must be 5 for a countdown (got "${arg("count")}")`);
   const now = new Date();
   const month = now.getMonth() + 1;
   const week = arg("week") ?? nextMonday(now);

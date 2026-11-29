@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isIconName } from "@/components/icons";
-import { parseSpec, renderProblems, type ReelSpec, showOrder } from "./spec";
+import {
+  isMonday,
+  parseSpec,
+  renderProblems,
+  type ReelSpec,
+  showOrder,
+} from "./spec";
 import { frames, plan, settled } from "./timeline";
 
 const approved = JSON.parse(
@@ -153,5 +159,36 @@ describe("reel timeline", () => {
     ]);
     expect(frames(w).every((f) => f.screen !== "list")).toBe(true);
     expect(settled(w)).toHaveLength(6);
+  });
+});
+
+describe("reel spec limits", () => {
+  it("week is a real date that's a Monday", () => {
+    expect(isMonday("2026-11-30")).toBe(true);
+    for (const d of [
+      "2026-12-01",
+      "2026-02-30",
+      "2026-13-02",
+      "30-11-2026",
+      "",
+    ])
+      expect(isMonday(d)).toBe(false);
+    const r = parseSpec({ ...approved, week: "2026-12-02" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problems.join(" ")).toMatch(/Monday/);
+  });
+
+  it("the caption fits Instagram: 2,200 characters, 30 hashtags", () => {
+    const long = spec((s) => (s.caption = "a".repeat(2201)));
+    expect(problems(long).join(" ")).toMatch(/2201 characters/);
+    const tags = spec(
+      (s) =>
+        (s.caption = Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(
+          " ",
+        )),
+    );
+    expect(problems(tags).join(" ")).toMatch(/31 hashtags/);
+    // "#1" isn't a hashtag.
+    expect(problems(spec())).toEqual([]);
   });
 });

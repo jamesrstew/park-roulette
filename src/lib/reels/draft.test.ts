@@ -92,6 +92,37 @@ describe("the reel drafter's picks", () => {
     expect(hidden.map((p) => p.slug)).toEqual(["a", "c", "b"]);
   });
 
+  it("a topic stays in Bend unless it says otherwise", () => {
+    const venues = indoorCandidates(indoor);
+    const inBend = rank(venues, {
+      topic: readTopic("places our kids burn energy when it's freezing"),
+      favorites: [],
+      count: 5,
+    });
+    expect(inBend.length).toBeGreaterThan(0);
+    expect(inBend.every((v) => v.town === "Bend")).toBe(true);
+    const anywhere = rank(venues, {
+      topic: readTopic(
+        "places in Central Oregon our kids burn energy when it's freezing",
+      ),
+      favorites: [],
+      count: 5,
+    });
+    expect(anywhere).toHaveLength(5);
+    const away = rank(cands, {
+      topic: readTopic("parks worth leaving Bend for"),
+      favorites: favorites.parks,
+      count: 5,
+    });
+    expect(away.every((p) => p.town !== "Bend")).toBe(true);
+    const parksInBend = rank(cands, {
+      topic: readTopic("favorites"),
+      favorites: [],
+      count: 30,
+    });
+    expect(parksInBend.every((p) => p.town === "Bend")).toBe(true);
+  });
+
   it("indoor places carry their one verified line", () => {
     const venues = indoorCandidates(indoor);
     expect(venues.length).toBe(indoor.length);

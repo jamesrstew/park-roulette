@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { Feedback } from "./package";
-import { type PublishDeps, publishReel, specHash } from "./publish";
+import { planRepublish, RepublishError, type Stored } from "./package";
+import {
+  fileHash,
+  type PublishDeps,
+  publishGuard,
+  publishReel,
+  type RenderSummary,
+  specHash,
+} from "./publish";
 import { parseSpec, type ReelSpec } from "./spec";
 
 const raw = JSON.parse(
@@ -14,33 +21,35 @@ const raw = JSON.parse(
 const parsed = parseSpec(raw);
 if (!parsed.ok) throw new Error("approved spec doesn't parse");
 const SPEC = parsed.spec;
+const VIDEO = new Uint8Array([1, 2, 3]);
+const COVER = new Uint8Array([4, 5]);
+const V1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-v1.mp4`;
+const C1 = `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v1.png`;
 
 function deps(
   o: {
-    stored?: { version: number; feedback: Feedback; spec: unknown } | null;
-    summary?: Partial<{ id: string; specHash: string; zones: unknown }>;
+    stored?: Stored | null;
+    summary?: Partial<RenderSummary>;
+    upsertFails?: boolean;
   } = {},
 ) {
   const logs: string[] = [];
   const d = {
-    readFile: vi.fn(async () => new Uint8Array([1, 2, 3])),
-    readSummary: vi.fn(async () => ({
+    readFile: vi.fn(async (p: string) => (p.endsWith(".mp4") ? VIDEO : COVER)),
+    readSummary: vi.fn(async (): Promise<RenderSummary> => ({
       id: SPEC.id,
       specHash: specHash(SPEC),
       zones: "clean",
+      files: { "reel.mp4": fileHash(VIDEO), "cover.png": fileHash(COVER) },
       ...o.summary,
     })),
     state: vi.fn(async () => o.stored ?? null),
     upload: vi.fn(async () => {}),
     remove: vi.fn(async () => {}),
-    upsert: vi.fn(async () => ({
-      replaced: o.stored
-        ? [
-            `reels/${SPEC.id}/park-roulette-${SPEC.id}-v1.mp4`,
-            `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v1.png`,
-          ]
-        : [],
-    })),
+    upsert: vi.fn(async () => {
+      if (o.upsertFails) throw new RepublishError("changed while publishing");
+      return { replaced: o.stored ? [V1, C1] : [] };
+    }),
     send: vi.fn(async () => true),
     log: (l: string) => logs.push(l),
   } satisfies PublishDeps;
@@ -54,6 +63,14 @@ const base = {
   isIcon: () => true,
   now: new Date("2026-11-29T12:00:00Z"),
 };
+const real = { ...base, dryRun: false, writeDb: false };
+const stored = (o: Partial<Stored> = {}): Stored => ({
+  version: 1,
+  status: "ready",
+  spec: SPEC,
+  feedback: {},
+  ...o,
+});
 
 describe("publishing a reel", () => {
   it("a dry run uploads, deletes and emails nothing, and prints the email", async () => {
@@ -63,12 +80,7 @@ describe("publishing a reel", () => {
     expect(d.remove).not.toHaveBeenCalled();
     expect(d.send).not.toHaveBeenCalled();
     expect(d.upsert).not.toHaveBeenCalled();
-    expect(r).toMatchObject({
-      emailed: false,
-      wroteDb: false,
-      version: 1,
-      updated: false,
-    });
+    expect(r).toMatchObject({ emailed: false, wroteDb: false, version: 1 });
     const printed = logs.join("\n");
     expect(printed).toContain(
       "Subject: Your reel is ready: Our family's favorite parks in Bend",
@@ -79,6 +91,8 @@ describe("publishing a reel", () => {
     expect(printed).toContain(
       "#1 Quail Park: Half the park is still wild forest. Don't tell everyone.",
     );
+    // James never runs a command: none in his email.
+    expect(printed).not.toMatch(/pnpm|tsx|vercel/);
   });
 
   it("a dry run against a local database writes the row (to look at in dev)", async () => {
@@ -87,107 +101,182 @@ describe("publishing a reel", () => {
     expect(d.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         week: "2026-11-30",
-        version: 1,
-        videoPath:
-          "reels/2026-11-favorites/park-roulette-2026-11-favorites-v1.mp4",
-        coverPath:
-          "reels/2026-11-favorites/park-roulette-2026-11-favorites-cover-v1.png",
+        expectedVersion: null,
+        videoPath: V1,
+        coverPath: C1,
       }),
     );
     expect(d.upload).not.toHaveBeenCalled();
     expect(d.send).not.toHaveBeenCalled();
   });
 
-  it("publishes: uploads both files privately, then emails James", async () => {
+  it("publishes: uploads the rendered bytes privately, then emails James", async () => {
     const { d } = deps();
-    const r = await publishReel({ ...base, dryRun: false, writeDb: false }, d);
-    expect(d.upload).toHaveBeenCalledWith(
-      r.paths.video,
-      expect.any(Uint8Array),
-      "video/mp4",
-    );
-    expect(d.upload).toHaveBeenCalledWith(
-      r.paths.cover,
-      expect.any(Uint8Array),
-      "image/png",
-    );
+    const r = await publishReel(real, d);
+    expect(d.upload).toHaveBeenCalledWith(r.paths.video, VIDEO, "video/mp4");
+    expect(d.upload).toHaveBeenCalledWith(r.paths.cover, COVER, "image/png");
     expect(d.send).toHaveBeenCalledOnce();
     expect(r.emailed).toBe(true);
   });
 
-  it("a re-publish bumps the version, replaces the old files and says Updated", async () => {
+  it("a re-publish bumps the version, replaces the old files and says what it fixed", async () => {
     const old: ReelSpec = structuredClone(SPEC);
     old.items.find((i) => i.n === 2)!.say = "Old line\nabout trains.";
     const { d } = deps({
-      stored: {
-        version: 1,
+      stored: stored({
         spec: old,
         feedback: {
           "1": { ok: true, note: "" },
           "2": { ok: false, note: "Our kids love the tree house more" },
         },
-      },
+      }),
     });
-    const r = await publishReel({ ...base, dryRun: false, writeDb: false }, d);
+    const r = await publishReel(real, d);
     expect(r.version).toBe(2);
     expect(r.paths.video).toMatch(/-v2\.mp4$/);
-    expect(d.remove).toHaveBeenCalledWith([
-      "reels/2026-11-favorites/park-roulette-2026-11-favorites-v1.mp4",
-      "reels/2026-11-favorites/park-roulette-2026-11-favorites-cover-v1.png",
-    ]);
-    // The unchanged #1 keeps its check; the rewritten #2 starts fresh.
     expect(d.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ feedback: { "1": { ok: true, note: "" } } }),
+      expect.objectContaining({ expectedVersion: 1 }),
     );
+    expect(d.remove).toHaveBeenCalledWith([V1, C1]);
     expect(r.email.subject).toBe(
       "Updated reel: Our family's favorite parks in Bend",
     );
     expect(r.email.text).toContain("I fixed the lines you flagged (#2)");
   });
 
-  it("won't re-send a line James flagged until it's rewritten", async () => {
-    const stored = {
-      version: 1,
-      spec: SPEC,
-      feedback: { "2": { ok: false, note: "We go for the tree house" } },
-    };
-    await expect(
-      publishReel(
-        { ...base, dryRun: false, writeDb: false },
-        deps({ stored }).d,
-      ),
-    ).rejects.toThrow(/#2 \("We go for the tree house"\).*rewrite it first/);
-    const { d } = deps({ stored });
-    const r = await publishReel(
-      { ...base, dryRun: false, writeDb: false, keepFlagged: true },
-      d,
-    );
-    expect(r.email.text).toContain("Here's a new version.");
-    expect(d.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ feedback: stored.feedback }),
-    );
+  it("if the row can't be written, the new files come back out", async () => {
+    const { d } = deps({ stored: stored(), upsertFails: true });
+    await expect(publishReel(real, d)).rejects.toThrow(/changed while/);
+    const v2 = [
+      `reels/${SPEC.id}/park-roulette-${SPEC.id}-v2.mp4`,
+      `reels/${SPEC.id}/park-roulette-${SPEC.id}-cover-v2.png`,
+    ];
+    expect(d.remove).toHaveBeenCalledWith(v2);
+    expect(d.send).not.toHaveBeenCalled();
   });
 
-  it("refuses a spec that isn't the one rendered, or a dirty render", async () => {
+  it("refuses a posted reel, or an unchanged flagged line, before uploading", async () => {
+    const posted = deps({ stored: stored({ status: "posted" }) });
+    await expect(publishReel(real, posted.d)).rejects.toThrow(
+      /already posted.*--force-posted/,
+    );
+    expect(posted.d.upload).not.toHaveBeenCalled();
+    const forced = deps({ stored: stored({ status: "posted" }) });
+    await publishReel({ ...real, forcePosted: true }, forced.d);
+    expect(forced.d.upload).toHaveBeenCalled();
+
+    const flag = { "2": { ok: false, note: "We go for the tree house" } };
+    const f = deps({ stored: stored({ feedback: flag }) });
+    await expect(publishReel(real, f.d)).rejects.toThrow(
+      /#2 \("We go for the tree house"\).*rewrite it first/,
+    );
+    expect(f.d.upload).not.toHaveBeenCalled();
+    const kept = deps({ stored: stored({ feedback: flag }) });
+    const r = await publishReel({ ...real, keepFlagged: true }, kept.d);
+    expect(r.email.text).toContain("Here's a new version.");
+  });
+
+  it("refuses a render that isn't this spec's, isn't clean, or isn't these bytes", async () => {
+    const dry = { ...base, dryRun: true, writeDb: false };
     await expect(
-      publishReel(
-        { ...base, dryRun: true, writeDb: false },
-        deps({ summary: { specHash: "0000" } }).d,
-      ),
+      publishReel(dry, deps({ summary: { specHash: "0000" } }).d),
     ).rejects.toThrow(/re-render/);
     await expect(
-      publishReel(
-        { ...base, dryRun: true, writeDb: false },
-        deps({ summary: { zones: ["top"] } }).d,
-      ),
+      publishReel(dry, deps({ summary: { zones: ["top"] } }).d),
     ).rejects.toThrow(/overlays/);
+    await expect(
+      publishReel(
+        dry,
+        deps({ summary: { files: { "reel.mp4": "x", "cover.png": "y" } } }).d,
+      ),
+    ).rejects.toThrow(/isn't the file that render made/);
+    await expect(
+      publishReel(dry, deps({ summary: { files: undefined } }).d),
+    ).rejects.toThrow(/isn't the file/);
     const unfinished = structuredClone(raw);
     unfinished.items[0].say = "";
     await expect(
-      publishReel(
-        { ...base, spec: unfinished, dryRun: true, writeDb: false },
-        deps().d,
-      ),
+      publishReel({ ...dry, spec: unfinished }, deps().d),
     ).rejects.toThrow(/say is empty/);
+  });
+
+  it("refuses a week that isn't a real Monday, before anything", async () => {
+    for (const week of ["2026-12-01", "2026-02-30", "next week"]) {
+      const { d } = deps();
+      await expect(
+        publishReel({ ...real, spec: { ...raw, week } }, d),
+      ).rejects.toThrow(/Monday/);
+      expect(d.upload).not.toHaveBeenCalled();
+      expect(d.readSummary).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe("the publish guard", () => {
+  const env = {
+    databaseUrl: "postgres://u:p@db.railway.app:5432/railway",
+    blobToken: "vercel_blob_rw_x_y",
+    resendKey: "re_x",
+  };
+  it("a real publish never goes to a local database", () => {
+    expect(publishGuard({ ...env, dryRun: false })).toBeNull();
+    for (const url of [
+      "postgres://postgres@localhost:5544/park_roulette",
+      "postgresql://postgres@127.0.0.1/db",
+      "postgres://[::1]/db",
+    ])
+      expect(publishGuard({ ...env, dryRun: false, databaseUrl: url })).toMatch(
+        /local database/,
+      );
+    expect(
+      publishGuard({
+        dryRun: true,
+        databaseUrl: "postgres://localhost/x",
+        blobToken: undefined,
+        resendKey: undefined,
+      }),
+    ).toBeNull();
+  });
+  it("needs the store and Resend", () => {
+    expect(
+      publishGuard({ ...env, dryRun: false, blobToken: undefined }),
+    ).toMatch(/BLOB/);
+    expect(
+      publishGuard({ ...env, dryRun: false, resendKey: undefined }),
+    ).toMatch(/RESEND/);
+    expect(
+      publishGuard({ ...env, dryRun: false, databaseUrl: undefined }),
+    ).toMatch(/DATABASE_URL/);
+  });
+});
+
+describe("planRepublish", () => {
+  it("a new reel is version 1 with nothing carried over", () => {
+    expect(planRepublish(null, SPEC)).toEqual({
+      version: 1,
+      feedback: {},
+      rewrote: [],
+    });
+  });
+  it("keeps verdicts on unchanged lines and names the rewritten ones", () => {
+    const old: ReelSpec = structuredClone(SPEC);
+    old.items.find((i) => i.n === 3)!.say = "Old\nline.";
+    expect(
+      planRepublish(
+        stored({
+          version: 4,
+          spec: old,
+          feedback: {
+            "1": { ok: true, note: "" },
+            "3": { ok: false, note: "Nope" },
+          },
+        }),
+        SPEC,
+      ),
+    ).toEqual({
+      version: 5,
+      feedback: { "1": { ok: true, note: "" } },
+      rewrote: [3],
+    });
   });
 });

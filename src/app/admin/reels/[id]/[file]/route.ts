@@ -11,59 +11,59 @@ import { getReel } from "@/lib/reels/store";
  * reaches a page. Anyone else gets "not found".
  */
 
-const FILES = { video: "videoPath", cover: "coverPath" } as const;
+const FILES = {
+  video: { column: "videoPath", local: "reel.mp4", type: "video/mp4" },
+  cover: { column: "coverPath", local: "cover.png", type: "image/png" },
+} as const;
+
+const noStore = { "cache-control": "private, no-store" };
+
+/**
+ * pnpm dev only: the local render (.reels/<id>/), so a dry-run publish can
+ * be looked at. Used when it's there, or always with REELS_LOCAL=1.
+ */
+async function localFile(id: string, name: string) {
+  if (process.env.NODE_ENV !== "development") return undefined;
+  const body = await readFile(join(process.cwd(), ".reels", id, name)).catch(
+    () => null,
+  );
+  if (body) return body;
+  return process.env.REELS_LOCAL === "1" ? null : undefined;
+}
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string; file: string }> },
 ) {
-  const { id, file } = await params;
   const missing = () =>
-    new Response("Not found", {
-      status: 404,
-      headers: { "cache-control": "private, no-store" },
-    });
-  if (!Object.hasOwn(FILES, file) || !/^[a-z0-9-]{3,61}$/.test(id))
-    return missing();
-  const me = await getMe();
-  if (!me?.isAdmin || !me.trusted) return missing();
-  const row = await getReel(id);
-  if (!row) return missing();
-  const kind = file as keyof typeof FILES;
-
-  // pnpm dev with no Blob token: the local render (.reels/<id>/), so a
-  // dry-run publish can be looked at. Never in production.
-  if (
-    process.env.NODE_ENV === "development" &&
-    !process.env.BLOB_READ_WRITE_TOKEN
-  ) {
-    const name = kind === "video" ? "reel.mp4" : "cover.png";
-    const body = await readFile(join(process.cwd(), ".reels", id, name)).catch(
-      () => null,
-    );
-    if (!body) return missing();
-    return new Response(body, {
-      headers: {
-        "content-type": kind === "video" ? "video/mp4" : "image/png",
-        "cache-control": "private, no-store",
-      },
-    });
-  }
-
+    new Response("Not found", { status: 404, headers: noStore });
   try {
+    const { id, file } = await params;
+    if (!Object.hasOwn(FILES, file) || !/^[a-z0-9-]{3,61}$/.test(id))
+      return missing();
+    const me = await getMe();
+    if (!me?.isAdmin || !me.trusted) return missing();
+    const row = await getReel(id);
+    if (!row) return missing();
+    const f = FILES[file as keyof typeof FILES];
+
+    const local = await localFile(id, f.local);
+    if (local === null) return missing();
+    if (local)
+      return new Response(new Uint8Array(local), {
+        headers: { "content-type": f.type, ...noStore },
+      });
+
     return new Response(null, {
       status: 302,
       headers: {
-        location: await privateLink(row[FILES[kind]]),
+        location: await privateLink(row[f.column]),
         "cache-control": "private, max-age=600",
         "referrer-policy": "no-referrer",
       },
     });
   } catch (e) {
-    console.error("[reels] link failed", (e as Error)?.name);
-    return new Response("Try again", {
-      status: 503,
-      headers: { "cache-control": "no-store" },
-    });
+    console.error("[reels] file failed", (e as Error)?.name);
+    return new Response("Try again", { status: 503, headers: noStore });
   }
 }
