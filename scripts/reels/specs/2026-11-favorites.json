@@ -1,0 +1,58 @@
+{
+  "id": "2026-11-favorites",
+  "kind": "countdown",
+  "theme": "crayon",
+  "week": "2026-11-30",
+  "topic": "favorites",
+  "source": "parks",
+  "title": "Our family's *favorite*\nparks in Bend",
+  "sub": "the ones we actually go back to.",
+  "hook": "#1? You've probably\nnever been.",
+  "drum": "And #1 is...",
+  "end": "Your family's #1?\nTell us. We'll go.",
+  "items": [
+    {
+      "n": 5,
+      "kind": "park",
+      "slug": "juniper-park-bend",
+      "name": "Juniper Park",
+      "icon": "spinny",
+      "say": "Spinny pods, then\nthe pool next door.\nThat's our winter."
+    },
+    {
+      "n": 4,
+      "kind": "park",
+      "slug": "pine-nursery-park-bend",
+      "name": "Pine Nursery",
+      "icon": "nature",
+      "say": "Our kids build forts\nin the Wildside zone.\nWe never leave\non time."
+    },
+    {
+      "n": 3,
+      "kind": "park",
+      "slug": "larkspur-park-bend",
+      "name": "Larkspur Park",
+      "icon": "accessible",
+      "say": "Three zones, and\nevery kid we bring\nfinds theirs."
+    },
+    {
+      "n": 2,
+      "kind": "park",
+      "slug": "al-moody-park-bend",
+      "name": "Al Moody Park",
+      "icon": "train",
+      "say": "Straight to the\ntrain engine.\nEveryone wants\nto drive."
+    },
+    {
+      "n": 1,
+      "kind": "park",
+      "slug": "quail-park-bend",
+      "name": "Quail Park",
+      "icon": "tree",
+      "say": "Half the park is\nstill wild forest.\nDon't tell everyone."
+    }
+  ],
+  "caption": "#1 is one you've probably never been to.\n\nOur family's favorite parks in Bend, the ones we actually go back to:\n\n5. Juniper Park\n4. Pine Nursery\n3. Larkspur Park\n2. Al Moody Park\n1. Quail Park\n\nWhat's your family's #1? Tell us and we'll go try it.\n\n#bendoregon #bendparents #centraloregon #bendkids #playground",
+  "songMood": "Upbeat and a little smug, quiet enough that it doesn't feel like an ad.",
+  "songIdeas": ["playful whistle", "upbeat ukulele", "feel good acoustic"]
+}

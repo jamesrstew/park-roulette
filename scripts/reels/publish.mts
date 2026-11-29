@@ -1,0 +1,142 @@
+/**
+ * Publishes a rendered reel to James (docs/reels.md, "Making and handing
+ * off"). For real, with the production env pulled into a fresh temp
+ * folder that a trap deletes however the run ends (never printed, never
+ * kept):
+ *
+ *   (
+ *     D=$(mktemp -d); trap 'rm -rf "$D"' EXIT INT TERM
+ *     vercel env pull "$D/.env" --environment=production --yes >/dev/null &&
+ *       pnpm exec tsx --conditions react-server --env-file="$D/.env" \
+ *         scripts/reels/publish.mts .reels/<id> scripts/reels/specs/<id>.json
+ *   )
+ *
+ * Locally, to look at the page in pnpm dev:
+ *
+ *   pnpm reel:publish .reels/<id> scripts/reels/specs/<id>.json --dry-run
+ *
+ * Uploads reel.mp4 and cover.png to the private Blob store under
+ * reels/<id>/, upserts the reels row, deletes the files a re-publish
+ * replaced, and emails James the /admin/reels/<id> link through Resend
+ * (from the alerts sender to ALERT_EMAIL, like the Monday growth digest).
+ * A re-publish to the same id bumps the version and says what it fixed.
+ *
+ * It refuses: a real publish against a local database; a render that
+ * isn't finished, clean and byte-for-byte this spec's; a posted reel
+ * (--force-posted replaces it anyway); a line James flagged that hasn't
+ * changed (--keep-flagged sends it anyway). --dry-run uploads, deletes and
+ * emails nothing (it prints the email) and writes the row only to a local
+ * database.
+ */
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { del, put } from "@vercel/blob";
+import { isIconName } from "../../src/components/icons/index";
+import { isLocalDb } from "../../src/lib/local-db";
+import { sendOne } from "../../src/lib/news/resend";
+import {
+  publishGuard,
+  publishReel,
+  type RenderSummary,
+} from "../../src/lib/reels/publish";
+import { SITE_URL } from "../../src/lib/site";
+
+/** The alerts sender and inbox (lib/alerts.ts), without its Next imports. */
+const FROM = "Park Roulette <alerts@parkroulette.quest>";
+const TO = process.env.ALERT_EMAIL || "hello@parkroulette.quest";
+
+function fail(msg: string): never {
+  console.error(`\nreel:publish: ${msg}`);
+  process.exit(1);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const dryRun = args.includes("--dry-run");
+  const [outArg, specArg] = args.filter((a) => !a.startsWith("--"));
+  if (!outArg || !specArg)
+    fail(
+      "usage: reel:publish <outdir> <spec.json> [--dry-run] [--keep-flagged] [--force-posted]",
+    );
+  const url = process.env.DATABASE_URL ?? "";
+  const guard = publishGuard({
+    dryRun,
+    databaseUrl: url,
+    blobToken: process.env.BLOB_READ_WRITE_TOKEN,
+    resendKey: process.env.RESEND_API_KEY,
+  });
+  if (guard) fail(guard);
+  const outDir = resolve(outArg);
+  const spec: unknown = JSON.parse(await readFile(specArg, "utf8"));
+  const local = !!url && isLocalDb(url);
+  const store = url ? await import("../../src/lib/reels/store") : null;
+
+  const result = await publishReel(
+    {
+      spec,
+      outDir,
+      site: SITE_URL,
+      dryRun,
+      writeDb: local,
+      isIcon: isIconName,
+      keepFlagged: args.includes("--keep-flagged"),
+      forcePosted: args.includes("--force-posted"),
+    },
+    {
+      readFile: (p) => readFile(p),
+      readSummary: async (dir) => {
+        try {
+          return JSON.parse(
+            await readFile(join(dir, "render.json"), "utf8"),
+          ) as RenderSummary;
+        } catch {
+          return null;
+        }
+      },
+      state: async (id) => (store ? store.reelState(id) : null),
+      upload: async (pathname, body, contentType) => {
+        await put(pathname, Buffer.from(body), {
+          access: "private",
+          contentType,
+          addRandomSuffix: false,
+          allowOverwrite: true,
+        });
+      },
+      remove: async (paths) => {
+        // Pathnames in our private store; a failure leaves an orphan, not a break.
+        await del(paths).catch((e) =>
+          console.error(
+            `couldn't delete ${paths.join(", ")}: ${(e as Error).message}`,
+          ),
+        );
+      },
+      upsert: async (o) => {
+        if (!store) throw new Error("no database");
+        return store.upsertReel(o);
+      },
+      send: async (email) => {
+        const r = await sendOne({
+          from: FROM,
+          to: [TO],
+          subject: email.subject,
+          text: email.text,
+          html: email.html,
+        });
+        if (!r.ok) console.error(`Resend said ${r.status} (${r.error})`);
+        return r.ok;
+      },
+      log: (line) => console.log(line),
+    },
+  );
+
+  console.log(
+    `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
+      `${result.wroteDb ? "" : " (row not written)"}` +
+      `${dryRun ? " [dry run]" : result.emailed ? `, emailed ${TO}` : ", EMAIL FAILED"}` +
+      `\n  ${SITE_URL}/admin/reels/${result.id}`,
+  );
+  if (!dryRun && !result.emailed) process.exit(1);
+  process.exit(0);
+}
+
+await main().catch((e: Error) => fail(e.message));

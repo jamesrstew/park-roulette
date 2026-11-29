@@ -1,0 +1,547 @@
+<!doctype html>
+<!--
+  The reel's frame template (approved November 2026; docs/reels.md). The
+  renderer (render.mts) opens it once, calls setup(spec, icons), then
+  draw(state) per distinct frame and screenshots it. 1080 x 1920.
+  Gochi Hand only for the title and names; Shantell Sans for every
+  sentence and numeral. Lines are broken by hand and never wrap: what
+  doesn't fit is shrunk a little (data-fit) or reported as a problem.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Shantell+Sans:wght@500;700;800&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      @font-face {
+        font-family: "Gochi";
+        src: url("../../public/fonts/GochiHand-Regular.ttf");
+      }
+      :root {
+        --ink: #2b2a33;
+        --paper: #fffaf0;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        background: var(--paper);
+        overflow: hidden;
+      }
+      body {
+        font-family: "Shantell Sans", sans-serif;
+        color: var(--ink);
+      }
+      #page {
+        position: absolute;
+        inset: 0;
+        filter: url(#wob);
+      }
+      /* Instagram covers the top ~220px, the bottom ~340px and, from y 1100
+     down, the right ~140px. Everything lives in the band y 260..1560. */
+      .band {
+        position: absolute;
+        left: 72px;
+        right: 72px;
+        top: 260px;
+        height: 1300px;
+      }
+      .hl {
+        position: relative;
+        z-index: 0;
+      }
+      .hl::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: -12px;
+        right: -14px;
+        top: 50%;
+        bottom: 0;
+        background: var(--hl, #f7c933);
+        border-radius: 30px 8px 26px 10px;
+        transform: rotate(-2deg);
+        opacity: 0.8;
+      }
+
+      /* ---- the list ---- */
+      .title {
+        font-family: Gochi;
+        font-size: 100px;
+        line-height: 0.98;
+        white-space: nowrap;
+        transform: rotate(-1.5deg);
+      }
+      .sub {
+        margin: 26px 0 0 6px;
+        font-size: 42px;
+        font-weight: 800;
+        color: #e5432f;
+        white-space: nowrap;
+        transform: rotate(-1.5deg);
+      }
+      .rows {
+        position: absolute;
+        top: 340px;
+        left: 0;
+        right: 0;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        height: 140px;
+        position: relative;
+      }
+      .num {
+        width: 128px;
+        font-family: "Shantell Sans";
+        font-weight: 800;
+        font-size: 92px;
+        line-height: 1;
+      }
+      .name {
+        font-family: Gochi;
+        font-size: 104px;
+        line-height: 1;
+        white-space: nowrap;
+        position: relative;
+      }
+      .blank {
+        width: 440px;
+        border-bottom: 7px solid #2b2a3340;
+        border-radius: 4px;
+        transform: rotate(-0.6deg);
+        margin-top: 46px;
+      }
+      .ov {
+        position: absolute;
+        overflow: visible;
+      }
+      .call {
+        transform-origin: left top;
+        position: absolute;
+        top: var(--top, 1172px);
+        left: 0;
+        right: 70px;
+        font-family: "Shantell Sans";
+        font-weight: 800;
+        font-size: 66px;
+        line-height: 1.12;
+        color: #e5432f;
+        white-space: nowrap;
+        transform: rotate(-2deg);
+      }
+
+      /* ---- a card: one point of view, nothing else ---- */
+      .cardcol {
+        height: 1300px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding-bottom: 40px;
+      }
+      .big {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        position: relative;
+        font-family: "Shantell Sans";
+        font-weight: 800;
+        letter-spacing: -6px;
+        font-size: 150px;
+        line-height: 0.9;
+        color: var(--c);
+        transform: rotate(-4deg);
+      }
+      .big svg {
+        width: 110px;
+        height: 110px;
+      }
+      .pname {
+        font-family: Gochi;
+        font-size: 150px;
+        line-height: 0.95;
+        margin-top: 34px;
+        white-space: nowrap;
+      }
+      .big .doodle {
+        margin: 0 10px 0 auto;
+        width: 270px;
+        height: 270px;
+        transform: rotate(9deg) translateY(40px);
+      }
+      .big .doodle svg {
+        width: 270px;
+        height: 270px;
+      }
+      .big .doodle2 {
+        margin: 0 -30px 0 auto;
+        width: 170px;
+        height: 170px;
+        transform: rotate(-8deg) translateY(90px);
+      }
+      .big .doodle2 + .doodle {
+        margin-left: 0;
+      }
+      .big .doodle2 svg {
+        width: 170px;
+        height: 170px;
+      }
+      .say {
+        position: relative;
+        width: fit-content;
+        max-width: 826px;
+        margin: 70px 0 0 -8px;
+        padding: 44px 50px 48px;
+        background: #fff;
+        border: 6px solid var(--c);
+        border-radius: 30px 14px 34px 16px;
+        transform: rotate(var(--r, -2deg));
+        font-family: "Shantell Sans";
+        font-weight: 700;
+        font-size: 62px;
+        line-height: 1.18;
+        white-space: nowrap;
+        box-shadow: 10px 12px 0 #2b2a3322;
+      }
+      .tape {
+        position: absolute;
+        top: -28px;
+        left: var(--tl, 40%);
+        width: 170px;
+        height: 50px;
+        background: color-mix(in srgb, var(--c) 50%, transparent);
+        transform: rotate(-4deg);
+      }
+      /* Kid vs. parent: two smaller boxes, each with who said it. */
+      .say.pair {
+        font-size: 54px;
+        margin-top: 64px;
+        padding: 40px 44px 42px;
+      }
+      .say.pair + .say.pair {
+        margin-top: 56px;
+        margin-left: 40px;
+      }
+      .who {
+        position: absolute;
+        top: -38px;
+        left: 30px;
+        padding: 0 16px;
+        background: var(--paper);
+        font-weight: 800;
+        font-size: 44px;
+        line-height: 1.3;
+        color: var(--c);
+      }
+      .say.pair .tape {
+        left: auto;
+        right: 40px;
+      }
+      /* when / where: a chip under the name, or in place of the rank. */
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        width: fit-content;
+        white-space: nowrap;
+        background: #fff;
+        border: 5px solid var(--c);
+        border-radius: 999px 40px 999px 60px;
+        font-family: "Shantell Sans";
+        font-weight: 700;
+        font-size: 46px;
+        line-height: 1.1;
+        letter-spacing: 0;
+        color: var(--ink);
+        padding: 8px 30px 12px 20px;
+      }
+      .chip svg {
+        width: 52px;
+        height: 52px;
+      }
+      .pname + .chip {
+        margin-top: 28px;
+        transform: rotate(-1.5deg);
+      }
+      .big .when {
+        font-size: 84px;
+        font-weight: 800;
+        color: var(--c);
+        border-width: 7px;
+        padding: 10px 40px 16px;
+      }
+      /* weekend: the hook card's doodles, the end card's list */
+      .doodles {
+        position: absolute;
+        top: 380px;
+        left: 0;
+        right: 0;
+        display: flex;
+        gap: 40px;
+        align-items: center;
+      }
+      .doodles svg {
+        width: 190px;
+        height: 190px;
+      }
+      .wrows {
+        position: absolute;
+        top: 340px;
+        left: 0;
+        right: 0;
+      }
+      .wrow {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        height: 150px;
+      }
+      .wrow .name {
+        font-size: 84px;
+      }
+      .wrow .chip {
+        font-size: 38px;
+        padding: 4px 24px 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <filter id="wob">
+          <feTurbulence
+            id="turb"
+            type="fractalNoise"
+            baseFrequency="0.028"
+            numOctaves="2"
+            seed="1"
+            result="w"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="w"
+            scale="5"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+    </svg>
+    <div id="page"></div>
+    <script>
+      // Crayon colors by rank or order (src/lib/crayons.ts).
+      const C = {
+        1: "#e5432f",
+        2: "#2f78d4",
+        3: "#3aa35b",
+        4: "#8a5cc6",
+        5: "#f58a2c",
+      };
+      let S = null;
+      let ICONS = {};
+      let ITEMS = {};
+
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const br = (s) => esc(s).split("\n").join("<br/>");
+      const titled = (s) =>
+        br(s).replace(/\*([^*]+)\*/g, '<span class="hl">$1</span>');
+
+      const jit = (n) => {
+        const x = Math.sin(n * 12.9898) * 43758.5453;
+        return x - Math.floor(x) - 0.5;
+      };
+      // in: 0..1 entrance (a quick pop, like it was slapped on)
+      const pop = (k, drop = 0) =>
+        k <= 0
+          ? "visibility:hidden;"
+          : k >= 1
+            ? ""
+            : `transform:translateY(${-drop * (1 - k)}px) scale(${1.12 - 0.12 * k}) rotate(${(1 - k) * -4}deg);`;
+      const draw = (d, len, p, w = 10) =>
+        `<path d="${d}" fill="none" stroke="#e5432f" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${len * (1 - p)}"/>`;
+      const icon = (name) => ICONS[name] || "";
+
+      const head = () =>
+        `<div class="title" data-fit="0.85" data-w="936">${titled(S.title)}</div>` +
+        (S.sub
+          ? `<div class="sub" data-fit="0.85" data-w="930">${br(S.sub)}</div>`
+          : "");
+      const callEl = (text, top, k) =>
+        `<div class="call" data-fit="0.85" data-w="866" style="--top:${top}px;${pop(k)}">${br(text)}</div>`;
+
+      function list(P) {
+        const rows = [1, 2, 3, 4, 5]
+          .map((n) => {
+            const r = P.rows[n];
+            let body = `<div class="blank"></div>`;
+            if (r) {
+              const ring = r.ring
+                ? `<svg class="ov" style="left:-46px;top:-40px;width:calc(100% + 92px);height:180px" viewBox="0 0 600 180" preserveAspectRatio="none">${draw("M60 86 C 40 14, 560 4, 584 72 C 604 148, 70 168, 30 98 C 18 46, 140 6, 300 8", 2100, r.ring)}</svg>`
+                : "";
+              body = `<div style="position:relative"><div class="name ${r.hl ? "hl" : ""}" data-fit="0.75" data-w="${n >= 4 ? 730 : 790}" style="--hl:#f7c933;clip-path:inset(-80px ${100 - r.wipe * 100}% -80px -80px)">${esc(ITEMS[n].name)}</div>${ring}</div>`;
+            }
+            return `<div class="row" style="transform:translate(${jit(n) * 8}px,0) rotate(${jit(n + 9) * 1.4}deg)"><div class="num" style="color:${C[n]}">${n}.</div>${body}</div>`;
+          })
+          .join("");
+        const text = P.call ? S[P.call] : "";
+        return `${head()}<div class="rows">${rows}</div>${
+          P.call ? callEl(text, P.callTop || 1172, P.callIn ?? 1) : ""
+        }`;
+      }
+
+      function sayBox(k, text, who, extra, tape) {
+        return `<div class="say${who ? " pair" : ""}" data-fit="0.85" data-w="826" style="--r:${(-2 + jit(k.n + (who === "Me" ? 7 : 0)) * 3).toFixed(2)}deg;--tl:${(45 + jit(k.n + 3) * 30).toFixed(0)}%;${extra}">${tape ? '<div class="tape"></div>' : ""}${who ? `<div class="who">${who}</div>` : ""}${br(text)}</div>`;
+      }
+
+      function card(P) {
+        const k = ITEMS[P.n];
+        const t = P.t;
+        const at = (s) => Math.max(0, Math.min(1, (t - s) / 0.13));
+        const weekend = S.kind === "weekend";
+        const crown =
+          !weekend && k.n === 1
+            ? `<span style="display:inline-flex;${pop(at(0.15), 30)}">${icon("crown")}</span>`
+            : "";
+        const rank = weekend
+          ? `<div class="chip when" data-fit="0.8" data-w="560">${esc(k.when)}</div>`
+          : `#${k.n}`;
+        const doodle2 = k.icon2
+          ? `<div class="doodle2" style="${pop(at(0.45))}">${icon(k.icon2)}</div>`
+          : "";
+        const chipText = weekend
+          ? k.where
+          : [k.when, k.where].filter(Boolean).join(" · ");
+        const chip = chipText
+          ? `<div class="chip" data-fit="0.8" data-w="930" style="${pop(at(0.5))}">${icon("pin")}${esc(chipText)}</div>`
+          : "";
+        const says =
+          k.sayKid !== undefined
+            ? sayBox(k, k.sayKid, "Kid", pop(at(0.7), 20), true) +
+              sayBox(k, k.say, "Me", pop(at(1.6), 20), false)
+            : sayBox(k, k.say, "", pop(at(0.7), 20), true);
+        return `<div class="cardcol" style="--c:${C[k.n]}">
+    <div class="big">${rank}${crown}${doodle2}<div class="doodle" style="${pop(at(0.3))}">${icon(k.icon)}</div></div>
+    <div class="pname" data-fit="0.7" data-w="936">${esc(k.name)}</div>${chip}
+    ${says}</div>`;
+      }
+
+      // Weekend: the hook card (title, the doodles stamped on, the hook).
+      function whook(P) {
+        const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
+        const order = Object.values(ITEMS).sort((a, b) => a.n - b.n);
+        const doodles = order
+          .map(
+            (k, i) =>
+              `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 16).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.2 + i * 0.25), 20)}">${icon(k.icon)}</span></span>`,
+          )
+          .join("");
+        return `${head()}<div class="doodles">${doodles}</div>${callEl(S.hook, 760, at(0.2 + order.length * 0.25))}`;
+      }
+
+      // Weekend: the end card (what's on, when, and the call).
+      function wend(P) {
+        const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
+        const rows = Object.values(ITEMS)
+          .sort((a, b) => a.n - b.n)
+          .map(
+            (k) =>
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.4).toFixed(2)}deg)"><div class="name" data-fit="0.75" data-w="936">${esc(k.name)}</div><div class="chip" data-fit="0.8" data-w="930">${esc(k.when)}</div></div>`,
+          )
+          .join("");
+        return `${head()}<div class="wrows">${rows}</div>${callEl(S.end, 1000, at(0))}`;
+      }
+
+      /**
+       * Shrinks any [data-fit] element wider than data-w, down to its
+       * data-fit scale; past that, a problem. Layout widths ignore the
+       * stamp's transforms, so every frame of a beat fits the same way.
+       */
+      function fit() {
+        const problems = [];
+        for (const el of document.querySelectorAll("[data-fit]")) {
+          const max = Number(el.dataset.w);
+          const min = Number(el.dataset.fit);
+          const w = el.scrollWidth;
+          if (w <= max) continue;
+          const base = parseFloat(getComputedStyle(el).fontSize);
+          const scale = Math.floor((max / w) * 0.99 * 1000) / 1000;
+          if (scale < min) {
+            problems.push(
+              `"${el.textContent.trim().slice(0, 40)}" is ${w}px wide; only ${max}px fit (it would need ${Math.round(scale * 100)}% size; the floor is ${min * 100}%). Shorten it${el.querySelector("br") ? ", or break the line by hand" : ""}.`,
+            );
+            continue;
+          }
+          el.style.fontSize = `${(base * scale).toFixed(2)}px`;
+          if (el.scrollWidth > max)
+            problems.push(
+              `"${el.textContent.trim().slice(0, 40)}" still doesn't fit after shrinking.`,
+            );
+        }
+        const col = document.querySelector(".cardcol");
+        if (col && col.firstElementChild.offsetTop < 0)
+          problems.push(
+            "The card is taller than the safe band: fewer lines, please.",
+          );
+        return problems;
+      }
+
+      window.setup = async (spec, icons) => {
+        S = spec;
+        ICONS = icons;
+        ITEMS = Object.fromEntries(spec.items.map((i) => [i.n, i]));
+        await Promise.all([
+          document.fonts.load('500 42px "Shantell Sans"'),
+          document.fonts.load('700 62px "Shantell Sans"'),
+          document.fonts.load('800 92px "Shantell Sans"'),
+          document.fonts.load("100px Gochi"),
+        ]);
+        await document.fonts.ready;
+        const ok =
+          document.fonts.check('800 92px "Shantell Sans"') &&
+          document.fonts.check("100px Gochi");
+        if (!ok)
+          throw new Error(
+            "Fonts didn't load (Shantell Sans needs the network)",
+          );
+      };
+
+      window.draw = async (P) => {
+        document.getElementById("turb").setAttribute("seed", String(P.seed));
+        const html =
+          P.screen === "card"
+            ? card(P)
+            : P.screen === "hook"
+              ? whook(P)
+              : P.screen === "end"
+                ? wend(P)
+                : list(P);
+        document.getElementById("page").innerHTML =
+          `<div class="band">${html}</div>`;
+        const problems = fit();
+        await document.fonts.ready;
+        await new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        );
+        return problems;
+      };
+    </script>
+  </body>
+</html>

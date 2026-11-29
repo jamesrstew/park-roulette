@@ -1,0 +1,101 @@
+[
+  {
+    "topic": "weekend",
+    "type": "weekend",
+    "kind": "weekend",
+    "source": "events",
+    "hook": "Our weekend, sorted.",
+    "months": "any",
+    "cadence": "weekly"
+  },
+  {
+    "topic": "favorites",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "#1? You've probably never been.",
+    "months": "any",
+    "done": "2026-11-favorites"
+  },
+  {
+    "topic": "places in Central Oregon our kids burn energy when it's freezing",
+    "type": "indoor",
+    "kind": "countdown",
+    "source": "indoor",
+    "hook": "It's 19 degrees. We still left the house.",
+    "months": [12, 1, 2]
+  },
+  {
+    "topic": "parks you've driven past and never stopped at",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "You've driven past #1 a hundred times.",
+    "months": "any"
+  },
+  {
+    "topic": "parks with coffee within walking distance",
+    "type": "pairing",
+    "kind": "countdown",
+    "source": "pairings",
+    "hook": "Kids play. We get a latte. Everyone wins.",
+    "months": "any"
+  },
+  {
+    "topic": "parks that are hardest to leave",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "We've said \"five more minutes\" here 40 times.",
+    "months": "any"
+  },
+  {
+    "topic": "kid's ranking vs. parent's ranking",
+    "type": "kid-vs-parent",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "My kid ranked these. I did too. We disagree.",
+    "months": "any"
+  },
+  {
+    "topic": "snow day parks",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "It snowed. Here's where we're sledding.",
+    "months": [12, 1, 2],
+    "when": "only the week it snows in Bend"
+  },
+  {
+    "topic": "parks worth leaving Bend for",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "We drove 40 minutes for #1. Worth it.",
+    "months": [4, 5, 6, 7, 8, 9, 10]
+  },
+  {
+    "topic": "parks with real shade in July",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "Hot slides? Not at these.",
+    "months": [6, 7, 8]
+  },
+  {
+    "topic": "park bathrooms that won't scare you",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "Potty emergency? We've got you.",
+    "months": "any"
+  },
+  {
+    "topic": "parks for a toddler who thinks they're big",
+    "type": "park-ranking",
+    "kind": "countdown",
+    "source": "parks",
+    "hook": "Two years old. Absolutely fearless.",
+    "months": "any"
+  }
+]

@@ -36,10 +36,19 @@ async function signingKey(): Promise<IssuedSignedToken> {
 /** A short-lived link a browser can load a private photo from. */
 export async function photoLink(url: string): Promise<string> {
   if (!isPrivateBlobUrl(url)) return url; // from before photos went private
+  return privateLink(new URL(url).pathname.slice(1));
+}
+
+/**
+ * A short-lived link to a file in the private store, by pathname. Only
+ * for files the caller has already checked the person may see (photos
+ * above, reels for admins).
+ */
+export async function privateLink(pathname: string): Promise<string> {
   const k = await signingKey();
   const { presignedUrl } = await presignUrl(k, {
     operation: "get",
-    pathname: new URL(url).pathname.slice(1),
+    pathname,
     access: "private",
     validUntil: Date.now() + LINK_MS,
   });

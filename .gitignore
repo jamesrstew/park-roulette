@@ -52,3 +52,6 @@ next-env.d.ts
 .crew-links.local
 .tmp/
 data/.google-cache/
+
+# rendered reels (pnpm reel:render)
+/.reels/

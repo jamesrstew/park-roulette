@@ -1,0 +1,163 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { testDbOn } from "@/lib/local-db";
+import type { UpsertInput } from "./publish";
+import { parseSpec, type ReelSpec } from "./spec";
+
+/**
+ * The reels table against a real (local) Postgres. Opt-in: set
+ * TEST_DATABASE_URL to a throwaway local database with the migrations
+ * applied (see news/sender.db.test.ts). It wipes the reels table.
+ */
+const URL_ = process.env.TEST_DATABASE_URL ?? "";
+const local = testDbOn(URL_);
+
+const parsed = parseSpec(
+  JSON.parse(
+    readFileSync(
+      join(__dirname, "../../../scripts/reels/specs/2026-11-favorites.json"),
+      "utf8",
+    ),
+  ),
+);
+if (!parsed.ok) throw new Error("approved spec doesn't parse");
+const SPEC = parsed.spec;
+const ID = SPEC.id;
+
+describe.skipIf(!local)("reels, against Postgres", () => {
+  let store: typeof import("./store");
+  let q: (s: string) => Promise<Record<string, unknown>[]>;
+
+  const input = (o: Partial<UpsertInput> = {}): UpsertInput => ({
+    spec: SPEC,
+    week: "2026-11-30",
+    videoPath: "reels/x/v1.mp4",
+    coverPath: "reels/x/c1.png",
+    expectedVersion: null,
+    keepFlagged: false,
+    forcePosted: false,
+    ...o,
+  });
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = URL_;
+    store = await import("./store");
+    const { db } = await import("@/db");
+    const { sql } = await import("drizzle-orm");
+    q = (s) =>
+      db.execute(sql.raw(s)) as unknown as Promise<Record<string, unknown>[]>;
+  });
+  beforeEach(async () => {
+    await q("truncate reels");
+  });
+
+  it("inserts version 1, then replaces it under a lock as version 2", async () => {
+    expect(await store.upsertReel(input())).toEqual({
+      replaced: [],
+      version: 1,
+      rewrote: [],
+    });
+    // A publish that read nothing, racing one that already wrote: aborts.
+    await expect(store.upsertReel(input())).rejects.toThrow(
+      /changed while publishing/,
+    );
+    const r = await store.upsertReel(
+      input({
+        expectedVersion: 1,
+        videoPath: "reels/x/v2.mp4",
+        coverPath: "reels/x/c2.png",
+      }),
+    );
+    expect(r).toEqual({
+      replaced: ["reels/x/v1.mp4", "reels/x/c1.png"],
+      version: 2,
+      rewrote: [],
+    });
+    const row = await store.getReel(ID);
+    expect(row).toMatchObject({
+      version: 2,
+      status: "ready",
+      week: "2026-11-30",
+    });
+    // Publishing version 1's view again is stale.
+    await expect(
+      store.upsertReel(input({ expectedVersion: 1 })),
+    ).rejects.toThrow(/now version 2/);
+  });
+
+  it("feedback is on the version James saw", async () => {
+    await store.upsertReel(input());
+    expect(
+      await store.setLineFeedback(ID, 1, {
+        2: { ok: false, note: "Tree house" },
+      }),
+    ).toBe("ok");
+    expect(
+      await store.setLineFeedback(ID, 1, { 1: { ok: true, note: "" } }),
+    ).toBe("ok");
+    expect(
+      await store.setLineFeedback(ID, 1, { 9: { ok: true, note: "" } }),
+    ).toBe("no-line");
+    expect(
+      await store.setLineFeedback("no-such-reel", 1, {
+        1: { ok: true, note: "" },
+      }),
+    ).toBe("missing");
+    expect((await store.getReel(ID))?.feedback).toEqual({
+      "1": { ok: true, note: "" },
+      "2": { ok: false, note: "Tree house" },
+    });
+    expect(await store.pendingReels()).toEqual([
+      expect.objectContaining({
+        id: ID,
+        version: 1,
+        lines: [expect.objectContaining({ n: 2, note: "Tree house" })],
+      }),
+    ]);
+
+    // An unchanged flagged line can't go out again...
+    await expect(
+      store.upsertReel(input({ expectedVersion: 1 })),
+    ).rejects.toThrow(/James flagged #2/);
+    // ...a rewritten one can: #1's check stays, #2 is marked rewritten.
+    const fixed: ReelSpec = structuredClone(SPEC);
+    fixed.items.find((i) => i.n === 2)!.say = "The tree house\nfirst. Always.";
+    const r = await store.upsertReel(
+      input({ spec: fixed, expectedVersion: 1 }),
+    );
+    expect(r).toMatchObject({ version: 2, rewrote: [2] });
+    const row = await store.getReel(ID);
+    expect(row).toMatchObject({
+      version: 2,
+      rewrote: [2],
+      feedback: { "1": { ok: true, note: "" } },
+    });
+    // A verdict on version 1, after version 2 replaced it: stale.
+    expect(
+      await store.setLineFeedback(ID, 1, { 3: { ok: true, note: "" } }),
+    ).toBe("stale");
+    expect(await store.pendingReels()).toEqual([]);
+  });
+
+  it("a posted reel stays posted unless it's forced", async () => {
+    await store.upsertReel(input());
+    expect(await store.setPosted(ID, true)).toBe(true);
+    const first = (await store.getReel(ID))?.postedAt;
+    expect(first).toBeInstanceOf(Date);
+    await q("select pg_sleep(0.05)");
+    // Marking it posted again keeps the first time.
+    expect(await store.setPosted(ID, true)).toBe(true);
+    expect((await store.getReel(ID))?.postedAt).toEqual(first);
+    expect(await store.pendingReels()).toEqual([]);
+    await expect(
+      store.upsertReel(input({ expectedVersion: 1 })),
+    ).rejects.toThrow(/already posted/);
+    await store.upsertReel(input({ expectedVersion: 1, forcePosted: true }));
+    expect(await store.getReel(ID)).toMatchObject({
+      version: 2,
+      status: "ready",
+      postedAt: null,
+    });
+  });
+});
