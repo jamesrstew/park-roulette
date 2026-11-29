@@ -38,8 +38,9 @@ sit on top of `docs/voice.md`; where they differ, these win for reels.
 
 ## The look
 
-- Crayon brand: Gochi Hand for names and titles, Shantell Sans for numerals
-  (Gochi's 1 reads as a 7), crayon colors, hand-drawn icons from
+- Crayon brand: Gochi Hand only for the title and park names. Every
+  sentence and every numeral is Shantell Sans: Gochi's "z" reads as a 3
+  ("3ones") and its 1 as a 7. Crayon colors, hand-drawn icons from
   `src/components/icons`.
 - Things stamp on (a quick scale and tilt), never fade in.
 - A slight line boil (the wobble filter, re-seeded every 4 frames).
