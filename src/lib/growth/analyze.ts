@@ -685,6 +685,26 @@ export function reelRows(cur: Snapshot): ReelRow[] {
   });
 }
 
+/**
+ * The dead-man check: no reel published to James in the 8 days before the
+ * week ended (a live week only: undefined means it wasn't read).
+ */
+export function reelsWarning(cur: Snapshot): string | null {
+  const last = cur.details.reelLastMade;
+  if (last === undefined) return null;
+  const end = weekOf(cur.weekStart).end;
+  const days = last
+    ? Math.round(
+        (Date.parse(`${end}T12:00:00Z`) - Date.parse(`${last}T12:00:00Z`)) /
+          86_400_000,
+      )
+    : null;
+  if (days !== null && days <= 8) return null;
+  return days === null
+    ? "No reel has been made yet. Check the reels run on James's Mac (~/park-roulette-data/reels/status-weekly.json)."
+    : `No new reel in ${days} days. Check the reels run on James's Mac (~/park-roulette-data/reels/status-weekly.json).`;
+}
+
 /** What the data can't say (the footer). */
 export function dataGaps(cur: Snapshot): string[] {
   const out = [...(cur.details.missing ?? [])];
@@ -714,6 +734,8 @@ export type DigestView = {
   funnels: Funnel[];
   /** Recent reels and their numbers so far (empty: no section). */
   reels: ReelRow[];
+  /** "No reel in 8 days": the reels run on James's Mac may be stuck. */
+  reelsWarning: string | null;
   ideas: Idea[];
   gaps: string[];
   rows: {
@@ -753,6 +775,7 @@ export function buildView(cur: Snapshot, history: Snapshot[]): DigestView {
     moved: whatMoved(cur, history),
     funnels: funnels(cur),
     reels: reelRows(cur),
+    reelsWarning: reelsWarning(cur),
     ideas: ideas(cur, history),
     gaps: dataGaps(cur),
     rows: METRICS.map((d) => ({

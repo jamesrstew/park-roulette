@@ -61,7 +61,8 @@ async function recentReelNumbers(
   return (await postedReels(8))
     .filter((r) => {
       const at = r.postedAt?.getTime();
-      return at == null || (at >= since && at < week.to.getTime());
+      // A reel with no posted time isn't in any week's numbers.
+      return at != null && at >= since && at < week.to.getTime();
     })
     .map((r) => {
       const m = r.stats?.metrics ?? {};
@@ -462,6 +463,19 @@ export async function collectWeek(
         return [];
       })
     : [];
+  // The dead-man check: when a reel was last published to James.
+  if (o.live)
+    details.reelLastMade = await one(
+      sql`select max(updated_at) as at from reels`,
+    )
+      .then((r) =>
+        r.at
+          ? new Date(String(r.at))
+              .toLocaleString("sv-SE", { timeZone: "America/Los_Angeles" })
+              .slice(0, 10)
+          : null,
+      )
+      .catch(() => null);
 
   // --- Live-only content ------------------------------------------------------
   if (o.live) {

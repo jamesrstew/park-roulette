@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GraphError, reelInsights } from "@/lib/social/graph";
 import {
+  captionMatch,
   captionSimilarity,
+  igShortcode,
+  MATCH_WORDS,
   fmtCount,
   fmtWatch,
   type IgMedia,
@@ -16,12 +19,15 @@ const FAV =
 const WEEKEND =
   "4 things we'd do with the kids in Bend this weekend.\n\nSticker Creation 101: Fri, Dec 4, Central Library\nTree Lighting: Sat, Dec 5, Brandis Square\n\nWhat's your family doing this weekend?\n\n#bendoregon #bendkids";
 
+const match = (...a: Parameters<typeof matchReels>) => matchReels(...a).pairs;
 const reel = (o: Partial<Unmatched> = {}): Unmatched => ({
   id: "2026-11-30-favorites",
-  week: "2026-11-30",
+  kind: "countdown",
   caption: FAV,
   createdAt: new Date("2026-11-26T17:00:00Z"),
   postedAt: new Date("2026-11-27T03:00:00Z"),
+  nextCreatedAt: null,
+  rejected: [],
   ...o,
 });
 const media = (o: Partial<IgMedia> = {}): IgMedia => ({
@@ -34,8 +40,8 @@ const media = (o: Partial<IgMedia> = {}): IgMedia => ({
   ...o,
 });
 
-describe("matching a posted reel to its Instagram Reel", () => {
-  it("captions: overlap of the shorter, ignoring hashtags and tiny words", () => {
+describe("matching a reel to its Instagram Reel", () => {
+  it("captions: overlap of the shorter, ignoring hashtags, tiny and stop words", () => {
     expect(captionSimilarity(FAV, FAV)).toBe(1);
     // James trimmed the caption to its first lines: still the same post.
     expect(
@@ -49,12 +55,19 @@ describe("matching a posted reel to its Instagram Reel", () => {
       ),
     ).toBeGreaterThan(0.9);
     expect(captionSimilarity(FAV, WEEKEND)).toBeLessThan(0.3);
-    expect(captionSimilarity("#bend #kids", "#bend #kids")).toBe(0);
+    // Too short to tell anything apart.
+    expect(
+      captionSimilarity(
+        "Our favorite parks in Bend",
+        "Our favorite parks in Bend",
+      ),
+    ).toBe(0);
+    expect(captionMatch(FAV, FAV).shared).toBeGreaterThanOrEqual(MATCH_WORDS);
     expect(captionSimilarity(FAV, "")).toBe(0);
   });
 
-  it("matches a Reel with our caption, posted after the reel was made", () => {
-    const got = matchReels([reel()], [media()]);
+  it("matches a Reel with our caption, posted near when James tapped Posted", () => {
+    const got = match([reel()], [media()]);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ reelId: "2026-11-30-favorites", score: 1 });
     expect(got[0].media.id).toBe("1789");
@@ -62,13 +75,14 @@ describe("matching a posted reel to its Instagram Reel", () => {
 
   it("skips posts that aren't Reels, came before the reel, or long after", () => {
     expect(
-      matchReels(
+      match(
         [reel()],
         [
           media({ id: "a", media_product_type: "FEED", media_type: "IMAGE" }),
           media({ id: "b", media_product_type: "STORY" }),
           media({ id: "c", timestamp: "2026-11-20T18:00:00+0000" }),
-          media({ id: "d", timestamp: "2026-12-30T18:00:00+0000" }),
+          // Three days after he tapped Posted: outside the window.
+          media({ id: "d", timestamp: "2026-11-30T18:00:00+0000" }),
           media({ id: "e", timestamp: undefined }),
           media({ id: "f", caption: WEEKEND }),
         ],
@@ -76,14 +90,28 @@ describe("matching a posted reel to its Instagram Reel", () => {
     ).toEqual([]);
   });
 
-  it("never reuses a media id, and pairs each reel with its best match", () => {
+  it("a ready reel (Posted not tapped) waits only until the next reel of its kind", () => {
+    const ready = reel({
+      postedAt: null,
+      nextCreatedAt: new Date("2026-12-03T16:00:00Z"),
+    });
+    expect(
+      match([ready], [media({ timestamp: "2026-12-02T18:00:00+0000" })]),
+    ).toHaveLength(1);
+    expect(
+      match([ready], [media({ timestamp: "2026-12-04T18:00:00+0000" })]),
+    ).toEqual([]);
+  });
+
+  it("never reuses a media id, or one James said isn't this reel", () => {
     const weekend = reel({
       id: "2026-11-30-weekend",
+      kind: "weekend",
       caption: WEEKEND,
       createdAt: new Date("2026-12-03T16:00:00Z"),
       postedAt: null,
     });
-    const got = matchReels(
+    const got = match(
       [reel(), weekend],
       [
         media({ id: "fav" }),
@@ -100,17 +128,42 @@ describe("matching a posted reel to its Instagram Reel", () => {
       "2026-11-30-favorites": "old-fav",
       "2026-11-30-weekend": "wk",
     });
+    expect(match([reel({ rejected: ["1789"] })], [media()])).toEqual([]);
   });
 
-  it("prefers the Reel nearest the time James marked it posted", () => {
-    const got = matchReels(
+  it("two Reels that look alike: no match (a wrong one would stick)", () => {
+    const got = match(
       [reel()],
       [
-        media({ id: "later", timestamp: "2026-12-05T18:00:00+0000" }),
         media({ id: "near", timestamp: "2026-11-27T02:50:00+0000" }),
+        media({ id: "twin", timestamp: "2026-11-27T05:00:00+0000" }),
       ],
     );
-    expect(got.map((g) => g.media.id)).toEqual(["near"]);
+    expect(got).toEqual([]);
+    expect(
+      matchReels(
+        [reel()],
+        [
+          media({ id: "near" }),
+          media({ id: "twin", timestamp: "2026-11-27T05:00:00+0000" }),
+        ],
+      ).unsure,
+    ).toEqual(["2026-11-30-favorites"]);
+  });
+
+  it("reads a pasted Instagram link", () => {
+    expect(igShortcode("https://www.instagram.com/reel/DAbc123xyz/")).toBe(
+      "DAbc123xyz",
+    );
+    expect(igShortcode("https://instagram.com/p/DAbc123xyz")).toBe(
+      "DAbc123xyz",
+    );
+    expect(
+      igShortcode("https://www.instagram.com/park_roulette/reel/DAbc123xyz/"),
+    ).toBe("DAbc123xyz");
+    expect(igShortcode("https://evil.test/reel/DAbc123xyz/")).toBeNull();
+    expect(igShortcode("http://www.instagram.com/reel/DAbc123xyz/")).toBeNull();
+    expect(igShortcode("not a link")).toBeNull();
   });
 });
 

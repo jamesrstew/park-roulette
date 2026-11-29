@@ -1,5 +1,5 @@
 {
-  "id": "091e939f-5be3-45e1-a15f-76065e26ae53",
+  "id": "7323cf7e-4f0e-4bbb-9e6a-6086612f2b40",
   "prevId": "cbce7354-226c-417d-9d84-a30b65f91b5e",
   "version": "7",
   "dialect": "postgresql",
@@ -3363,6 +3363,19 @@
         "ig_permalink": {
           "name": "ig_permalink",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ig_rejected": {
+          "name": "ig_rejected",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "ig_gone_at": {
+          "name": "ig_gone_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

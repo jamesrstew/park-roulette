@@ -161,17 +161,20 @@ describe.skipIf(!local)("reels, against Postgres", () => {
     });
   });
 
-  it("matches a posted reel once, then keeps a snapshot per read", async () => {
+  it("matches a reel once, then keeps a snapshot per read", async () => {
     await store.upsertReel(input());
-    expect(await store.unmatchedPosted()).toEqual([]);
+    // Ready (Posted not tapped) reels are matched too, with no posted time.
+    expect(await store.unmatchedReels()).toMatchObject([
+      { id: ID, kind: "countdown", postedAt: null, rejected: [] },
+    ]);
     await store.setPosted(ID, true);
-    expect((await store.unmatchedPosted()).map((r) => r.id)).toEqual([ID]);
+    expect((await store.unmatchedReels()).map((r) => r.id)).toEqual([ID]);
     expect(await store.setReelMedia(ID, "1789", "https://ig.test/r/1")).toBe(
       true,
     );
     // A second run never re-matches it.
     expect(await store.setReelMedia(ID, "999", null)).toBe(false);
-    expect(await store.unmatchedPosted()).toEqual([]);
+    expect(await store.unmatchedReels()).toEqual([]);
     expect(await store.matchedMedia()).toEqual(new Set(["1789"]));
     expect(await store.reelsToMeasure()).toEqual([
       { id: ID, igMediaId: "1789" },
@@ -194,5 +197,30 @@ describe.skipIf(!local)("reels, against Postgres", () => {
       permalink: "https://ig.test/r/1",
       stats: { metrics: { views: 25, saved: 3 } },
     });
+  });
+
+  it("Not this one forgets the match and its numbers, for good", async () => {
+    await store.upsertReel(input());
+    await store.setReelMedia(ID, "1789", "https://ig.test/r/1");
+    await store.saveReelInsights(ID, "1789", { views: 10 });
+    expect(await store.unmatchReel(ID)).toBe(true);
+    expect(await store.unmatchReel(ID)).toBe(false);
+    expect((await store.latestInsights([ID])).has(ID)).toBe(false);
+    expect(await store.unmatchedReels()).toMatchObject([
+      { id: ID, rejected: ["1789"] },
+    ]);
+  });
+
+  it("a media id is one reel's, and a gone Reel isn't read again", async () => {
+    await store.upsertReel(input());
+    await store.upsertReel(
+      input({ spec: { ...SPEC, id: "2026-12-07-other" } }),
+    );
+    expect(await store.setReelMedia(ID, "1789", null)).toBe(true);
+    expect(await store.setReelMedia("2026-12-07-other", "1789", null)).toBe(
+      "taken",
+    );
+    await store.markMediaGone(ID);
+    expect(await store.reelsToMeasure()).toEqual([]);
   });
 });

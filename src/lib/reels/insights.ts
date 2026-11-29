@@ -41,24 +41,43 @@ export type IgMedia = {
   permalink?: string;
 };
 
-/** A posted reel waiting for its media id. */
+/** A reel waiting for its media id (posted, or ready: James may not have tapped Posted). */
 export type Unmatched = {
   id: string;
-  /** The Monday of its week (YYYY-MM-DD). */
-  week: string;
+  /** countdown or weekend: a window ends at the next reel of its kind. */
+  kind: string;
   caption: string;
   /** When it was first handed to James. */
   createdAt: Date;
   postedAt: Date | null;
+  /** The next reel of the same kind, when there is one. */
+  nextCreatedAt: Date | null;
+  /** Media James said isn't this reel ("Not this one"): never again. */
+  rejected: readonly string[];
 };
 
 const DAY = 86_400_000;
 /** A Reel this long after its reel was made can't be it. */
 export const MATCH_DAYS = 21;
-/** How alike the captions must be (0..1). */
-export const MATCH_MIN = 0.5;
+/** With "Posted" tapped, the Reel went up within this of that tap. */
+export const POSTED_SLACK_DAYS = 2;
+/** How much of the shorter caption the other must have (0..1). */
+export const MATCH_MIN = 0.6;
+/** Meaningful words both captions must share, at the least. */
+export const MATCH_WORDS = 8;
+/** A caption with fewer meaningful words than this is never matched. */
+export const MIN_CAPTION_WORDS = 10;
+/** A runner-up this close to the best means we can't tell: no match. */
+export const MATCH_MARGIN = 0.1;
 
-/** Caption words that carry meaning: no hashtags, links or tiny words. */
+/** Words that say nothing about which post it is. */
+const STOP = new Set(
+  "the and for you your with this that are was were what when where who how our ours out all any but not can has have had its it's we'll we're we'd they them their there here from into just than then too very will would about more most some such only also over these those each".split(
+    " ",
+  ),
+);
+
+/** Caption words that carry meaning: no hashtags, links, tiny or stop words. */
 export function captionWords(caption: string): Set<string> {
   return new Set(
     caption
@@ -67,61 +86,89 @@ export function captionWords(caption: string): Set<string> {
       .replace(/#[\p{L}\p{N}_]+|@[\w.]+|https?:\/\/\S+/gu, " ")
       .split(/[^\p{L}\p{N}']+/u)
       .map((w) => w.replace(/^'+|'+$/g, ""))
-      .filter((w) => w.length >= 3),
+      .filter((w) => w.length >= 3 && !STOP.has(w)),
   );
 }
 
 /**
- * How much of the shorter caption the other one has (0..1). James may
- * cut our caption or add a line, so it's overlap over the smaller set,
- * not over both.
+ * How alike two captions are: the share of the shorter one's meaningful
+ * words the other has (James may cut ours or add a line), and how many
+ * they share. Too short a caption is never alike anything.
  */
-export function captionSimilarity(a: string, b: string): number {
+export function captionMatch(
+  a: string,
+  b: string,
+): { score: number; shared: number } {
   const x = captionWords(a);
   const y = captionWords(b);
   const small = Math.min(x.size, y.size);
-  if (!small) return 0;
-  let both = 0;
-  for (const w of x) if (y.has(w)) both++;
-  return both / small;
+  if (small < MIN_CAPTION_WORDS) return { score: 0, shared: 0 };
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return { score: shared / small, shared };
 }
+
+/** captionMatch's score alone (0 when the captions are too short). */
+export const captionSimilarity = (a: string, b: string) =>
+  captionMatch(a, b).score;
 
 const isReel = (m: IgMedia) =>
   m.media_product_type === "REELS" ||
   (m.media_type === "VIDEO" && m.media_product_type === undefined);
 
+/** When a reel's Reel can have gone up: [from, to] in ms. */
+export function matchWindow(r: Unmatched): [number, number] {
+  const made = r.createdAt.getTime() - 3_600_000;
+  if (r.postedAt) {
+    const p = r.postedAt.getTime();
+    return [
+      Math.max(made, p - POSTED_SLACK_DAYS * DAY),
+      p + POSTED_SLACK_DAYS * DAY,
+    ];
+  }
+  const end = r.createdAt.getTime() + MATCH_DAYS * DAY;
+  return [made, Math.min(end, r.nextCreatedAt?.getTime() ?? end)];
+}
+
 /**
- * Pairs posted reels with our Reels on Instagram: a Reel posted after the
- * reel was first handed to James (an hour's grace for clocks) and within
- * MATCH_DAYS of it, whose caption is at least MATCH_MIN alike.
- * The best pairs win and each side is used once; a media id already
- * matched elsewhere (`taken`) is never reused.
+ * Pairs reels with our Reels on Instagram. A candidate is a REELS item in
+ * the reel's window (around when James tapped Posted, or from when it was
+ * made until the next reel of its kind), never one he rejected for it or
+ * one matched elsewhere (`taken`), with captions at least MATCH_MIN alike
+ * and sharing MATCH_WORDS meaningful words. A reel whose best two
+ * candidates are within MATCH_MARGIN isn't matched (`unsure`): a wrong
+ * match would stick. The best pairs win, each side used once.
  */
 export function matchReels(
   reels: readonly Unmatched[],
   media: readonly IgMedia[],
   taken: ReadonlySet<string> = new Set(),
-): { reelId: string; media: IgMedia; score: number }[] {
-  const pairs: {
-    reelId: string;
-    media: IgMedia;
-    score: number;
-    gap: number;
-  }[] = [];
-  for (const r of reels)
+): {
+  pairs: { reelId: string; media: IgMedia; score: number }[];
+  unsure: string[];
+} {
+  type P = { reelId: string; media: IgMedia; score: number; gap: number };
+  const pairs: P[] = [];
+  const unsure: string[] = [];
+  for (const r of reels) {
+    const [from, to] = matchWindow(r);
+    const mine: P[] = [];
     for (const m of media) {
-      if (!isReel(m) || taken.has(m.id) || !m.timestamp) continue;
-      const at = Date.parse(m.timestamp);
-      if (Number.isNaN(at)) continue;
-      // A reel is made the Thursday before its week, so its week's Monday
-      // says nothing: when it was first handed to James does.
-      const made = r.createdAt.getTime();
-      if (at < made - 3_600_000 || at > made + MATCH_DAYS * DAY) continue;
-      const score = captionSimilarity(r.caption, m.caption ?? "");
-      if (score < MATCH_MIN) continue;
+      if (!isReel(m) || taken.has(m.id) || r.rejected.includes(m.id)) continue;
+      const at = m.timestamp ? Date.parse(m.timestamp) : NaN;
+      if (Number.isNaN(at) || at < from || at > to) continue;
+      const { score, shared } = captionMatch(r.caption, m.caption ?? "");
+      if (score < MATCH_MIN || shared < MATCH_WORDS) continue;
       const gap = Math.abs(at - (r.postedAt ?? r.createdAt).getTime());
-      pairs.push({ reelId: r.id, media: m, score, gap });
+      mine.push({ reelId: r.id, media: m, score, gap });
     }
+    mine.sort((a, b) => b.score - a.score);
+    if (mine.length > 1 && mine[0].score - mine[1].score < MATCH_MARGIN) {
+      unsure.push(r.id);
+      continue;
+    }
+    pairs.push(...mine);
+  }
   pairs.sort((a, b) => b.score - a.score || a.gap - b.gap);
   const usedReels = new Set<string>();
   const usedMedia = new Set<string>();
@@ -132,7 +179,24 @@ export function matchReels(
     usedMedia.add(p.media.id);
     out.push({ reelId: p.reelId, media: p.media, score: p.score });
   }
-  return out;
+  return { pairs: out, unsure };
+}
+
+/** The shortcode in an Instagram post or reel link, or null. */
+export function igShortcode(link: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(link.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || !/^(www\.)?instagram\.com$/.test(u.hostname))
+    return null;
+  const m =
+    /^\/(?:[A-Za-z0-9._]+\/)?(?:reel|reels|p)\/([A-Za-z0-9_-]{5,40})\/?$/.exec(
+      u.pathname,
+    );
+  return m ? m[1] : null;
 }
 
 /** Stop reading a reel's numbers this long after it went up. */

@@ -676,6 +676,8 @@ export type Details = {
    * Reels posted in the 5 weeks to this week's end, newest first, with
    * their newest numbers (lifetime so far; null until matched and read).
    */
+  /** The day a reel was last published to James (live only; null: never). */
+  reelLastMade?: string | null;
   reels?: {
     id: string;
     title: string;

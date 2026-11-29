@@ -185,19 +185,41 @@ export async function pendingReels() {
 
 // --- Instagram insights (scripts/reels/insights.mts) -------------------------
 
-/** Posted reels not yet matched to their Instagram media. */
-export async function unmatchedPosted(): Promise<Unmatched[]> {
+/**
+ * Reels not yet matched to their Instagram media: posted ones, and ready
+ * ones too (James may post without tapping Posted; a match never changes
+ * the status). Each knows the next reel of its kind, which ends its window.
+ */
+export async function unmatchedReels(): Promise<Unmatched[]> {
   const rows = await db
     .select({
       id: reels.id,
-      week: reels.week,
+      spec: reels.spec,
       caption: reels.caption,
       createdAt: reels.createdAt,
       postedAt: reels.postedAt,
+      status: reels.status,
+      igMediaId: reels.igMediaId,
+      igRejected: reels.igRejected,
     })
     .from(reels)
-    .where(and(eq(reels.status, "posted"), isNull(reels.igMediaId)));
-  return rows;
+    .orderBy(reels.createdAt);
+  const kindOf = (r: (typeof rows)[number]) => specOf(r)?.kind ?? "countdown";
+  return rows.flatMap((r, i) => {
+    if (r.igMediaId || r.status === "draft") return [];
+    const next = rows.slice(i + 1).find((x) => kindOf(x) === kindOf(r));
+    return [
+      {
+        id: r.id,
+        kind: kindOf(r),
+        caption: r.caption,
+        createdAt: r.createdAt,
+        postedAt: r.status === "posted" ? r.postedAt : null,
+        nextCreatedAt: next?.createdAt ?? null,
+        rejected: r.igRejected,
+      },
+    ];
+  });
 }
 
 /** Media ids already matched to a reel (never matched twice). */
@@ -209,21 +231,71 @@ export async function matchedMedia(): Promise<Set<string>> {
   return new Set(rows.map((r) => r.m!));
 }
 
-/** Records a match, only while the reel has none (a second run is a no-op). */
+const uniqueViolation = (e: unknown) =>
+  (e as { code?: string; cause?: { code?: string } })?.code === "23505" ||
+  (e as { cause?: { code?: string } })?.cause?.code === "23505";
+
+/**
+ * Records a match, only while the reel has none (a second run is a no-op).
+ * "taken": that media is already another reel's.
+ */
 export async function setReelMedia(
   id: string,
   mediaId: string,
   permalink: string | null,
-): Promise<boolean> {
-  const done = await db
-    .update(reels)
-    .set({ igMediaId: mediaId, igPermalink: permalink })
-    .where(and(eq(reels.id, id), isNull(reels.igMediaId)))
-    .returning({ id: reels.id });
-  return done.length > 0;
+): Promise<boolean | "taken"> {
+  try {
+    const done = await db
+      .update(reels)
+      .set({ igMediaId: mediaId, igPermalink: permalink, igGoneAt: null })
+      .where(and(eq(reels.id, id), isNull(reels.igMediaId)))
+      .returning({ id: reels.id });
+    return done.length > 0;
+  } catch (e) {
+    if (uniqueViolation(e)) return "taken";
+    throw e;
+  }
 }
 
-/** Matched, posted reels still worth reading (within INSIGHT_DAYS). */
+/**
+ * "Not this one": forgets a reel's match and its numbers, and never
+ * matches that media to it again.
+ */
+export async function unmatchReel(id: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ m: reels.igMediaId })
+      .from(reels)
+      .where(eq(reels.id, id))
+      .for("update");
+    if (!row?.m) return false;
+    await tx
+      .delete(reelInsights)
+      .where(
+        and(eq(reelInsights.reelId, id), eq(reelInsights.igMediaId, row.m)),
+      );
+    await tx
+      .update(reels)
+      .set({
+        igMediaId: null,
+        igPermalink: null,
+        igGoneAt: null,
+        igRejected: sql`${reels.igRejected} || ${JSON.stringify([row.m])}::jsonb`,
+      })
+      .where(eq(reels.id, id));
+    return true;
+  });
+}
+
+/** Meta says the matched Reel is gone: stop reading it. */
+export async function markMediaGone(id: string): Promise<void> {
+  await db
+    .update(reels)
+    .set({ igGoneAt: sql`now()` })
+    .where(eq(reels.id, id));
+}
+
+/** Matched reels still worth reading (within INSIGHT_DAYS, not gone). */
 export async function reelsToMeasure(now = new Date()) {
   const since = new Date(now.getTime() - INSIGHT_DAYS * 86_400_000);
   return db
@@ -231,8 +303,8 @@ export async function reelsToMeasure(now = new Date()) {
     .from(reels)
     .where(
       and(
-        eq(reels.status, "posted"),
         isNotNull(reels.igMediaId),
+        isNull(reels.igGoneAt),
         sql`coalesce(${reels.postedAt}, ${reels.createdAt}) >= ${since.toISOString()}::timestamptz`,
       ),
     ) as Promise<{ id: string; igMediaId: string }[]>;

@@ -1518,6 +1518,10 @@ export const reels = pgTable(
      */
     igMediaId: text("ig_media_id").unique(),
     igPermalink: text("ig_permalink"),
+    /** Media James said isn't this reel ("Not this one"): never matched again. */
+    igRejected: jsonb("ig_rejected").$type<string[]>().notNull().default([]),
+    /** Meta says the matched Reel is gone (deleted or archived): stop reading it. */
+    igGoneAt: timestamp("ig_gone_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

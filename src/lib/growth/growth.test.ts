@@ -413,6 +413,22 @@ describe("the Reels section", () => {
     );
   });
 
+  it("says so when no reel was made in 8 days (the dead-man check)", () => {
+    // The week of Nov 23 ends Sunday Nov 29.
+    const view = (last: string | null | undefined) =>
+      buildView(snap("2026-11-23", {}, { reelLastMade: last }), []);
+    expect(view("2026-11-26").reelsWarning).toBeNull();
+    expect(view("2026-11-19").reelsWarning).toMatch(/^No new reel in 10 days/);
+    expect(view(null).reelsWarning).toMatch(/^No reel has been made yet/);
+    // A rebuilt week never read it: nothing to say.
+    expect(view(undefined).reelsWarning).toBeNull();
+    const v = view("2026-11-19");
+    expect(renderHtml(v, { webUrl: "https://x.test" })).toContain(">Reels<");
+    expect(renderText(v, { webUrl: "https://x.test" })).toContain(
+      "! No new reel in 10 days",
+    );
+  });
+
   it("has no Reels section without reels", () => {
     const view = buildView(snap("2026-11-23", {}), []);
     expect(view.reels).toEqual([]);
