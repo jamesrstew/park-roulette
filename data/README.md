@@ -57,6 +57,7 @@ The build also writes `raw/build-report.json`, which lists exclusions, dropped p
   - `likely`: one secondary source, or an OSM playground whose public status is plausible but unconfirmed.
   - `unverified`: directory listings only.
 - **`sources`**: `bucket-list-2026-11`, operator URLs, `osm:<type>/<id>`, and `nominatim` or `census-geocoder` where a point was geocoded.
+- **`place_id`** (optional): Google's place id, written by `scripts/park-place-ids.mts` only for a confident match (a close name within 300 m of our point). Google lets us keep ids; nothing else of Google's is kept here. The plans use it to read how well known a park is at request time (lib/familiarity.ts). A park without one is "unknown", which is fine. The build keeps ids across a rebuild.
 
 ## Counts
 

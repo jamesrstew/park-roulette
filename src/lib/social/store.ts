@@ -25,6 +25,9 @@ import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerFor, planProfile, postTraits } from "@/lib/park-profiles";
 import { currentProfiles } from "@/lib/park-profiles-check";
+import { FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
+import { familiarityFor } from "@/lib/familiarity-data";
+import { parkPlace } from "@/lib/news/familiar";
 import { type RecentIdea, themesFor } from "./at-home";
 import { listableParks, postCandidates } from "./candidates";
 import { composeStory, composeTeaser, type ParkInfo } from "./compose";
@@ -426,6 +429,9 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       src: p.photo!.src,
       sourceUrl: p.photo!.sourceUrl,
     }));
+  // How well readers know each offered park, read now (a billed request
+  // each, three at most) and never stored: Google's terms.
+  const fam = await postParkFamiliarity(ctx.planParks, ctx.parks, now);
   const park = (slug: string) => {
     const p = ctx.parks.get(slug)!;
     const photo = catalogPhoto(CATALOG, slug);
@@ -440,6 +446,8 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         Number(mon.date.slice(5, 7)),
       ),
       photo: photo ? { src: photo.src, check: photoState(photo.src) } : null,
+      /** staple | known | discovery | null (unknown): rules.familiarity. */
+      familiarity: fam.tiers.get(`park:${slug}`) ?? null,
     };
   };
   // As the checker will print it: the calendar and the history.
@@ -502,6 +510,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       at_home: planOpener("at_home", sat.date),
     },
     post_parks: ctx.planParks.map(park),
+    familiarity_status: fam.status,
     venues: CATALOG.venues
       .filter((v) => v.verified && v.months.includes(month))
       .map((v) => ({
@@ -563,6 +572,10 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         'No I, me or my. "We", "our" and "us" only as Park Roulette in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
       signature:
         "The park post leads with a signature trait: the story's first sentence names the park and one of post_parks[].profile.traits (by its key words). Generic lines are refused: built for ... fans, something for everyone, fun for all ages, great place.",
+      familiarity: {
+        note: "post_parks[].familiarity says how well Central Oregon parents already know the park (from how busy it is, read today). Null is unknown: write neutrally. The checker refuses introduction words for a staple.",
+        ...FAMILIARITY_GUIDANCE,
+      },
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
       school_out:
         "Saying school is out needs break_id from breaks, covering the post's days and the towns you name.",
@@ -604,7 +617,18 @@ export async function handleDrafts(
   now: Date,
   { store }: { store: boolean },
 ): Promise<DraftOutcome[]> {
-  const ctx = await socialCtx(draft.week_of, now);
+  const base = await socialCtx(draft.week_of, now);
+  // The park post's park: is it a local staple? Read now for this check
+  // (one billed request), never kept; unknown is never flagged.
+  const postPark = draft.posts.find((p) => p.type === "park_post");
+  const ctx: SocialCtx = postPark
+    ? {
+        ...base,
+        staples: stapleSet(
+          await postParkFamiliarity([postPark.park], base.parks, now),
+        ),
+      }
+    : base;
   const out: DraftOutcome[] = [];
   for (const post of draft.posts) {
     let r = await validatePost(post, draft.week_of, ctx);
@@ -663,6 +687,23 @@ export async function handleDrafts(
   }
   return out;
 }
+
+/** Familiarity for these parks (on our map), now; never throws. */
+async function postParkFamiliarity(
+  slugs: readonly string[],
+  parks: ReadonlyMap<string, { name: string; city: string }>,
+  now: Date,
+) {
+  const places = slugs.flatMap((s) => parkPlace(s, parks.get(s) ?? null) ?? []);
+  return familiarityFor(places, now);
+}
+
+const stapleSet = (f: Awaited<ReturnType<typeof postParkFamiliarity>>) =>
+  new Set(
+    [...f.tiers]
+      .filter(([, t]) => t === "staple")
+      .map(([ref]) => ref.replace(/^park:/, "")),
+  );
 
 /** Insert, or replace the queued post in the same slot. Null if the slot is taken. */
 export async function upsertPost(p: {

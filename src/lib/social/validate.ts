@@ -113,6 +113,7 @@ import {
   type UnpackDraft,
   wordCount,
 } from "./model";
+import { stapleIntroMessage, stapleIntroProblems } from "@/lib/familiarity";
 
 /**
  * The social validator. A post that breaks a rule comes back with errors
@@ -166,6 +167,12 @@ export type SocialCtx = {
    * item is cut.
    */
   evidence?: (url: string, quote: string) => Promise<boolean>;
+  /**
+   * Parks readers already know (familiarity tier staple), read live for
+   * this check and never kept. Missing (the publish-time re-check, a
+   * redraw, an unknown tier): the staple rule isn't checked.
+   */
+  staples?: ReadonlySet<string>;
 };
 
 export type PostReport = {
@@ -1518,6 +1525,15 @@ export async function validateParkPost(
   }
   const bang = exclamationProblem(parts.map(([, t]) => t));
   if (bang) r.errors.push(bang);
+  // A local staple is never introduced as new: the whole post is about it.
+  if (park && ctx.staples?.has(d.park))
+    for (const [label, text] of parts)
+      for (const hit of stapleIntroProblems(
+        text,
+        [{ ref: `park:${d.park}`, name: park.name }],
+        `park:${d.park}`,
+      ))
+        r.errors.push(`${label}: ${stapleIntroMessage(hit)}`);
   const profile = ctx.profiles.get(d.park) ?? null;
   if (park) {
     if (

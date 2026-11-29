@@ -1886,3 +1886,108 @@ describe("the friend voice (James, November 2026)", () => {
     ).toBe(true);
   });
 });
+
+describe("place familiarity: a staple is never introduced as new", () => {
+  const tiers =
+    (t: Record<string, "staple" | "known" | "discovery" | null>) =>
+    async (places: { ref: string }[]) =>
+      new Map(places.map((p) => [p.ref, t[p.ref] ?? null]));
+  const STAPLE = { "park:juniper-park-bend": "staple" as const };
+  const TUCKED =
+    "Tucked away on the east side, the spinny things and swings are a good warmup.";
+
+  it("cuts an outing that introduces a staple venue, the same at draft and send", async () => {
+    const i = good();
+    i.weekend![1].what =
+      "Have you heard of The Pavilion? Walkers for little ones and room to race.";
+    const f = tiers({ "venue:venue-pavilion": "staple" });
+    const draft = await validateIssue(
+      structuredClone(i),
+      ctx({ familiarity: f }),
+    );
+    const send = await validateIssue(
+      structuredClone(i),
+      ctx({ stage: "send", familiarity: f }),
+    );
+    expect(rules(draft.dropped)).toContain("weekend.1:style");
+    expect(draft.dropped.find((d) => d.path === "weekend.1")?.message).toMatch(
+      /heard of.*The Pavilion/,
+    );
+    expect(rules(send.dropped)).toEqual(rules(draft.dropped));
+  });
+
+  it("fails a draft whose Wheel Pick introduces a staple, and only warns at send", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    const draft = await validateIssue(
+      structuredClone(i),
+      ctx({ familiarity: tiers(STAPLE) }),
+    );
+    expect(rules(draft.errors)).toContain("wheel_pick:style");
+    const send = await validateIssue(
+      structuredClone(i),
+      ctx({ stage: "send", familiarity: tiers(STAPLE) }),
+    );
+    expect(send.ok).toBe(true);
+    expect(send.warnings.some((w) => w.path === "wheel_pick")).toBe(true);
+  });
+
+  it("checks any sentence that names the staple, like the opener", async () => {
+    const i = good();
+    i.hello.text =
+      "Hi there, James here. Meet Juniper Park, the pick for Friday's dry window, before a wet Saturday.";
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(rules(r.errors)).toContain("hello:style");
+  });
+
+  it("lets a discovery, a known place or an unknown one be introduced", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    for (const t of ["discovery", "known", null] as const) {
+      const r = await validateIssue(
+        structuredClone(i),
+        ctx({ familiarity: tiers({ "park:juniper-park-bend": t }) }),
+      );
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  it("talking about a staple like readers know it passes", async () => {
+    const i = good();
+    i.wheel_pick.why_now =
+      "You know Juniper Park. Friday is the dry window, and the swings are a good warmup.";
+    const r = await validateIssue(i, ctx({ familiarity: tiers(STAPLE) }));
+    expect(r.ok).toBe(true);
+  });
+
+  it("a quick check, or a lookup that fails, never flags (unknown)", async () => {
+    const i = good();
+    i.wheel_pick.why_now = TUCKED;
+    expect((await validateIssue(structuredClone(i), ctx())).ok).toBe(true);
+    const broken = async () => {
+      throw new Error("Places down");
+    };
+    expect(
+      (await validateIssue(structuredClone(i), ctx({ familiarity: broken })))
+        .ok,
+    ).toBe(true);
+  });
+
+  it("asks only about the places the issue names", async () => {
+    const asked: string[] = [];
+    await validateIssue(
+      good(),
+      ctx({
+        familiarity: async (places) => {
+          asked.push(...places.map((p) => p.ref));
+          return new Map();
+        },
+      }),
+    );
+    expect(asked).toEqual([
+      "park:juniper-park-bend",
+      "venue:venue-library",
+      "venue:venue-pavilion",
+    ]);
+  });
+});

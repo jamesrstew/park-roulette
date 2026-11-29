@@ -68,6 +68,22 @@ Use town names, not "the area": Bend, Redmond, Sisters, Madras, Prineville, La P
 
 **British idiom:** whilst, amongst, sort out, have a chat, in future, spot on, keen to.
 
+## Staples and discoveries
+
+Our readers live here. Don't introduce a place they already know, and do introduce the ones they haven't found yet.
+
+The plans for the Thursday email and the Instagram park post carry a familiarity tier for each place they offer (`staple`, `known`, `discovery`, or null for unknown). Code reads it from how busy the place is on Google when the plan is made, scaled by town (a busy Sisters park has fewer reviews than a busy Bend one), and nudges it toward staple when lots of our own families have stamped the park. It's never stored and never shown: it only chooses our words.
+
+| Tier              | What to do                                                                                                                | Do                                                                                   | Don't                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| Staple            | Talk about it like the reader knows it, or give a reason to go back now (this weekend's event, the season, what changed). | "You know Pine Nursery. Saturday, the big field is the snow-fort spot."              | "Meet Pine Nursery Park, a little-known spot worth finding." |
+| Discovery         | Introduce it: where it is, what it's like, why it's worth the drive.                                                      | "Over in Sisters, Creekside Park sits right on the creek, and it's worth the drive." | "A hidden gem." (Banned everywhere.)                         |
+| Known, or unknown | Neutral: what it has and why this week. Don't introduce it, and don't assume everyone's been.                             | "Larkspur Park has three play zones and a walking trail."                            | "Everyone's been to Larkspur."                               |
+
+Introduction words for a staple: meet, discover, have you heard of, tucked away, little-known, you might not know, introducing, a new favorite, worth finding. The email checker cuts an item that uses them next to a staple (and fails a draft for the subject, preview, opener or Featured park, only warning at send); the Instagram checker refuses them on a staple's park post. Neither checks a place whose tier is unknown, so a missing tier never stops a send.
+
+By channel: the **Thursday email** and the **Instagram park post** use the tiers. The **Friday text** is assembled by code and never introduces a place ("we'd head to" or "we'd try"), so it needs none. Carousel items only use words from each place's own record, so they can't introduce anything either.
+
 ## Weather talk
 
 In Central Oregon the weather is the plan, so we treat it that way.

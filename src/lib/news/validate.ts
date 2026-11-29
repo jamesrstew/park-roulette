@@ -33,6 +33,13 @@ import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
 import { dateEnds, type StoredEvent } from "@/lib/events/model";
 import { dataHasQuote } from "@/lib/events/binding";
+import {
+  type FamiliarPlace,
+  stapleIntroMessage,
+  stapleIntroProblems,
+  type Tier,
+} from "@/lib/familiarity";
+import { issuePlaces } from "./familiar";
 import { machinePrintsDay, machinePrintsTime } from "@/lib/events/machine-time";
 
 /**
@@ -165,6 +172,14 @@ export type ValidateContext = {
   memeSource?: (
     meme: NonNullable<Issue["meme"]>,
   ) => Promise<MemeSnapshot | null>;
+  /**
+   * The familiarity tiers of the places the issue names (by ref), read
+   * live for this check (lib/familiarity-data.ts), never kept. Omitted (a
+   * quick check): the staple rule isn't checked. Any failure is unknown.
+   */
+  familiarity?: (
+    places: FamiliarPlace[],
+  ) => Promise<ReadonlyMap<string, Tier | null>>;
   now: Date;
 };
 
@@ -1328,6 +1343,33 @@ export async function validateIssue(
           key,
           `Says "${t.match(IN_BEND)?.[0]}". Bend is home, so leave the town out; name it only for Redmond, Sisters and the other towns.`,
         );
+
+  // A local staple is never introduced as new ("tucked away", "have you
+  // heard of", "meet Pine Nursery"): James, November 2026. Only on a full
+  // check or the send, with tiers read live; unknown is never flagged.
+  // Like the rules above, it cuts while drafting and only warns at send
+  // for a required unit, so it can never cost the week.
+  if (ctx.familiarity) {
+    const { places, headings } = issuePlaces(issue, {
+      catalog,
+      parks: ctx.parks,
+      eventData: ctx.eventData,
+    });
+    // (A place with no id costs nothing: its tier is unknown.)
+    const tiers: ReadonlyMap<string, Tier | null> = await ctx
+      .familiarity(places)
+      .catch(() => new Map());
+    const staples = places.filter((p) => tiers.get(p.ref) === "staple");
+    if (staples.length)
+      for (const { key, texts } of proseUnits(issue))
+        for (const t of texts)
+          for (const hit of stapleIntroProblems(
+            t,
+            staples,
+            headings.get(key) ?? null,
+          ))
+            voice(key, stapleIntroMessage(hit));
+  }
 
   // Say the forecast once: the opener has the verdict and the weather
   // card has the numbers, so another section repeating a number reads

@@ -72,6 +72,12 @@ const Venue = z.object({
   hours_url: Url.nullable().default(null),
   /** Why it's unverified or limited (never shown). */
   note: z.string().optional(),
+  /**
+   * Google's place id (ours to keep; scripts/park-place-ids.mts --venues),
+   * for its familiarity at plan time. Missing: lib/place-ids.ts tries
+   * data/indoor-places.json, else the familiarity is unknown.
+   */
+  place_id: z.string().nullable().optional(),
   fit: Fit,
   what: z.string(),
   weather: z.array(Weather),

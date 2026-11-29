@@ -41,6 +41,8 @@ import { suggestedCandidates } from "./suggestions";
 import { allEvents } from "@/lib/events/store";
 import { planEvents } from "@/lib/events/plan-events";
 import { eventDomains } from "@/lib/events/validate";
+import { familiarityFor } from "@/lib/familiarity-data";
+import { planFamiliarity, planPlaces } from "./familiar";
 
 /**
  * GET /api/news/plan: everything code decides, so the writer only writes.
@@ -57,8 +59,29 @@ export async function getPlan(
     plan = await buildPlan(issueDate, now, opts.picks ?? []);
     await storePlan(plan);
   }
-  // The open lessons ride along live, never frozen into the stored plan.
-  return { ...plan, lessons: await lessonsForPlan(now) };
+  // The open lessons ride along live, never frozen into the stored plan,
+  // and so does familiarity (Google's terms: worked out from review
+  // counts, so never stored).
+  const [lessons, familiarity] = await Promise.all([
+    lessonsForPlan(now),
+    familiarityForPlan(plan, now),
+  ]);
+  return { ...plan, lessons, familiarity };
+}
+
+/** The plan's places with their tiers, now; a failure is all-unknown. */
+export async function familiarityForPlan(
+  plan: Plan,
+  now: Date,
+): Promise<NonNullable<Plan["familiarity"]>> {
+  const places = planPlaces(plan, CATALOG);
+  try {
+    const { tiers, status } = await familiarityFor(places, now);
+    return planFamiliarity(places, tiers, status);
+  } catch (e) {
+    console.error("[news] familiarity failed", (e as Error).message);
+    return planFamiliarity(places, new Map(), "api_error");
+  }
 }
 
 /** The plan's lessons; a failure here never costs the writer its plan. */

@@ -9,6 +9,7 @@ import type { SuggestionReport, SuggestionStatus } from "./suggestions";
 import type { Candidate } from "./xapi";
 import type { ForecastDay, Issue } from "./issue";
 import type { planProfile } from "@/lib/park-profiles";
+import type { FamiliarityStatus, PlaceKind, Tier } from "@/lib/familiarity";
 
 type PhotoInput = NonNullable<Issue["wheel_pick"]["photo"]>;
 
@@ -225,6 +226,24 @@ export type Plan = {
     rules: string;
   };
   rules: Record<string, unknown>;
+  /**
+   * How well readers already know each place the plan offers (the Wheel
+   * Pick, the weekend's events at a park or venue, the first Indoor pick
+   * venues), from Google review counts read at request time
+   * (lib/familiarity.ts). Added on every read, never stored with the plan
+   * (Google's terms): tier null is unknown, so write neutrally.
+   */
+  familiarity?: {
+    status: FamiliarityStatus;
+    places: {
+      ref: string;
+      name: string;
+      town: string | null;
+      kind: PlaceKind;
+      tier: Tier | null;
+    }[];
+    guidance: Record<"staple" | "known" | "discovery" | "unknown", string>;
+  };
   /**
    * Open lessons from earlier runs (the last 8 weeks, most seen first, 20
    * at most). Read them first; cite one by id in the retro when you hit it
