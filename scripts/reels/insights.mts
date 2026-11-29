@@ -3,8 +3,8 @@
  *
  *   pnpm reel:insights            match, then fetch and store
  *   pnpm reel:insights --dry-run  match and fetch, print, store nothing
- *   pnpm reel:insights --report   print the last posted reels' newest
- *                                 numbers from the database (no Meta)
+ *
+ * (pnpm reel:history prints every reel with its newest numbers.)
  *
  * James posts each reel by hand, so a posted reel is first matched to its
  * Reel on our account (lib/reels/insights.ts matchReels: a Reel after the
@@ -20,7 +20,6 @@ import { recentMedia, reelInsights } from "../../src/lib/social/graph";
 import { matchReels, shownNumbers } from "../../src/lib/reels/insights";
 import {
   matchedMedia,
-  postedReels,
   reelsToMeasure,
   saveReelInsights,
   setReelMedia,
@@ -33,27 +32,6 @@ const dryRun = args.includes("--dry-run");
 if (!process.env.DATABASE_URL) {
   console.error("reel:insights: no DATABASE_URL (run it with the prod env).");
   process.exit(1);
-}
-
-if (args.includes("--report")) {
-  const rows = await postedReels(
-    Number(args[args.indexOf("--limit") + 1]) || 8,
-  );
-  if (!rows.length) console.log("No posted reels yet.");
-  for (const r of rows) {
-    const n = r.stats
-      ? shownNumbers(r.stats.metrics)
-          .map((s) => `${s.label} ${s.value}`)
-          .join(" · ")
-      : "no numbers yet (not matched, or not read yet)";
-    console.log(
-      `${r.week} ${r.kind} "${r.title}" (topic: ${r.topic})\n  ${n}` +
-        (r.stats
-          ? ` (as of ${r.stats.fetchedAt.toISOString().slice(0, 10)})`
-          : ""),
-    );
-  }
-  process.exit(0);
 }
 
 const go = graphOpts();

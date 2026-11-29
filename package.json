@@ -23,7 +23,8 @@
     "reel:publish": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/publish.mts",
     "reel:revise": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/revise.mts",
     "reel:pending": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/pending.mts",
-    "reel:insights": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/insights.mts"
+    "reel:insights": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/insights.mts",
+    "reel:history": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/history.mts"
   },
   "dependencies": {
     "@react-leaflet/core": "3.0.0",

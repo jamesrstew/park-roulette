@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The daily @park_roulette reels check (docs/reels.md, "The scheduler").
+  Every day at 8:07 and 18:07 local (Pacific): read Instagram's numbers
+  for posted reels, then look for reels James flagged. Only if one is
+  waiting does it start headless Claude Code (/reel-week fixes-only) to
+  rewrite those lines, re-render, re-publish and email him, so his page's
+  "usually within a day" holds. Nothing flagged: no Claude, a minute's
+  work. If the Mac is asleep, launchd runs it on wake. Skips itself while
+  the weekly run is going.
+
+  Install (once):
+            mkdir -p ~/park-roulette-data/reels/logs
+            cp launchd/quest.parkroulette.reels-daily.plist ~/Library/LaunchAgents/
+            launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-daily.plist
+  Run now:  launchctl kickstart -k gui/$(id -u)/quest.parkroulette.reels-daily
+  Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-daily
+  Status:   ~/park-roulette-data/reels/status-daily.json, logs in ~/park-roulette-data/reels/logs/
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>quest.parkroulette.reels-daily</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { git -C "$R" fetch --quiet origin main &amp;&amp; git -C "$R" reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" daily</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Hour</key>
+      <integer>8</integer>
+      <key>Minute</key>
+      <integer>7</integer>
+    </dict>
+    <dict>
+      <key>Hour</key>
+      <integer>18</integer>
+      <key>Minute</key>
+      <integer>7</integer>
+    </dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-daily.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-daily.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
