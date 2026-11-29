@@ -10,7 +10,8 @@ import type { ReelSpec } from "./spec";
  * ("And #1 is..."), #1 written and circled (1.8 s), its card 5.2 s, and
  * the end 3.4 s: 37.4 s in all.
  *
- * Weekend: a hook card 2.6 s, each event's card 4.6 s, an end card 3.4 s.
+ * Weekend: a hook card 2.6 s, each event's card 4.6 s, and an end card
+ * that holds 5.5 s (it's the one people screenshot): about 26.5 s.
  * No ranks and no list.
  */
 
@@ -32,7 +33,7 @@ export function plan(spec: Pick<ReelSpec, "kind" | "items">): Beat[] {
     return [
       { kind: "hook", s: 2.6 },
       ...order.map((i) => ({ kind: "card" as const, s: 4.6, n: i.n })),
-      { kind: "end", s: 3.4 },
+      { kind: "end", s: 5.5 },
     ];
   }
   const out: Beat[] = [{ kind: "hook", s: 2.6 }];

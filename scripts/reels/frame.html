@@ -283,10 +283,6 @@
         font-weight: 800;
         font-size: 0.82em;
       }
-      /* weekend: event titles run longer than park names */
-      .wk .pname {
-        font-size: 120px;
-      }
       /* ---- the weekend reel (docs/reels.md, "The weekend reel") ---- */
       .wkicker {
         font-family: Gochi;
@@ -299,16 +295,28 @@
         font-size: 58px;
       }
       .wsub {
-        margin: 16px 0 0 4px;
+        margin: 14px 0 0 4px;
         font-size: 44px;
         font-weight: 800;
         color: var(--ink);
       }
+      .wsub.small {
+        font-size: 38px;
+      }
+      /* the hook, centered between the kicker and the strip */
+      .whookwrap {
+        position: absolute;
+        top: 230px;
+        left: 0;
+        right: 0;
+        height: 470px;
+        display: flex;
+        align-items: center;
+      }
       .whook {
-        margin-top: 60px;
         font-weight: 800;
-        font-size: 104px;
-        line-height: 1.06;
+        font-size: 134px;
+        line-height: 1.04;
         color: #e5432f;
         white-space: nowrap;
         transform: rotate(-2deg);
@@ -318,41 +326,64 @@
         position: absolute;
         left: 0;
         right: 80px;
-        top: 800px;
-        display: flex;
-        gap: 22px;
-      }
-      .wday {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 14px;
-        border-top: 7px solid #2b2a3340;
-        border-radius: 4px;
-        padding-top: 16px;
+        top: 730px;
+        height: 560px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-auto-rows: min-content;
+        column-gap: 18px;
+        row-gap: 14px;
+        align-content: start;
       }
       .wdayname {
         font-weight: 800;
         font-size: 58px;
         line-height: 1;
+        text-align: center;
+        border-top: 7px solid #2b2a3340;
+        border-radius: 4px;
+        padding-top: 14px;
       }
-      .wdaydoodles {
+      .wcell {
         display: flex;
-        flex-wrap: wrap;
         justify-content: center;
-        gap: 4px;
+        align-items: center;
       }
-      .wdaydoodles svg {
-        width: 140px;
-        height: 140px;
+      .wcell svg {
+        width: var(--dd);
+        height: var(--dd);
+      }
+      /* an event that runs several days: once, on a bar across them */
+      .wbar {
+        background: color-mix(in srgb, var(--c) 30%, transparent);
+        border: 5px solid var(--c);
+        border-radius: 40px 18px 44px 22px;
+        transform: rotate(-1deg);
+      }
+      /* the event cards, a little bigger and lower in the safe band */
+      .wk {
+        padding-top: 150px;
+      }
+      .wk .pname {
+        font-size: 138px;
+      }
+      .wk .big .when {
+        font-size: 90px;
+      }
+      .wk .big .doodle,
+      .wk .big .doodle svg {
+        width: 310px;
+        height: 310px;
       }
       .wk .say {
-        font-size: 66px;
+        font-size: 74px;
+      }
+      .wk .chip {
+        font-size: 52px;
       }
       .wrows {
         position: absolute;
-        top: 170px;
+        top: 200px;
         left: 0;
         right: 0;
       }
@@ -361,10 +392,18 @@
         grid-template-columns: 360px 566px;
         align-items: center;
         gap: 12px;
-        margin-bottom: 46px;
+        margin-bottom: 30px;
       }
-      .wrow .name {
-        font-size: 82px;
+      .wnames .name {
+        font-size: 76px;
+        line-height: 1;
+      }
+      .wwhere {
+        margin-top: 6px;
+        font-weight: 700;
+        font-size: 34px;
+        color: var(--ink);
+        white-space: nowrap;
       }
       .wrow .wwhen {
         justify-self: start;
@@ -373,7 +412,7 @@
       }
       .wsend {
         position: absolute;
-        top: 780px;
+        top: 830px;
         left: 0;
         font-weight: 800;
         font-size: 78px;
@@ -385,7 +424,7 @@
       }
       .wtail {
         position: absolute;
-        top: 1010px;
+        top: 1050px;
         left: 6px;
         font-weight: 700;
         font-size: 46px;
@@ -410,6 +449,7 @@
         transform: rotate(-3deg);
       }
       .wcdate {
+        margin-top: 30px;
         font-weight: 800;
         font-size: 116px;
         line-height: 1.1;
@@ -544,7 +584,7 @@
             ? `<span style="display:inline-flex;${pop(at(0.15), 30)}">${icon("crown")}</span>`
             : "";
         const rank = weekend
-          ? `<div class="chip when" data-fit="0.8" data-w="560">${esc(k.when)}</div>`
+          ? `<div class="chip when" data-fit="0.7" data-w="600">${esc(k.when)}</div>`
           : `#${k.n}`;
         const doodle2 = k.icon2
           ? `<div class="doodle2" style="${pop(at(0.45))}">${icon(k.icon2)}</div>`
@@ -589,43 +629,69 @@
       };
 
       // Weekend: the hook card. The hook is big from the first frame (it
-      // has to stop the scroll); our title is the kicker above it; the
-      // weekend's days run along the bottom with each event's doodle,
-      // stamped on by 0.4 s.
+      // has to stop the scroll), centered between our title (the kicker)
+      // and the weekend's days. In the day strip a one-day event's doodle
+      // sits under its day, and an event that runs several days is drawn
+      // once, on a crayon bar across them; all stamped on by about 0.45 s.
       function whook(P) {
         const order = Object.values(ITEMS).sort((a, b) => a.n - b.n);
         const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.1));
+        const multi = order.filter((k) => daysOf(k.when).length > 1);
+        const single = order.filter((k) => daysOf(k.when).length === 1);
+        const byDay = DAYS.map((d) =>
+          single.filter((k) => daysOf(k.when)[0] === d),
+        );
+        // One row per several-day event, then one row for all the one-day
+        // events (a day with two shares its cell, side by side).
+        const rows = multi.length + (single.length ? 1 : 0);
+        // The strip is 560 px tall: a header, then the rows share the rest.
+        const dd = Math.min(
+          250,
+          Math.floor((560 - 80) / Math.max(1, rows)) - 16,
+        );
+        // A day column is about 270 px wide.
+        const fitIn = (n) => Math.min(dd, Math.floor(260 / Math.max(1, n)));
         let i = 0;
-        const strip = DAYS.map((d) => {
-          const here = order.filter((k) => daysOf(k.when).includes(d));
-          const doodles = here
-            .map(
-              (k) =>
-                `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 16).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.05 + 0.05 * i++), 20)}">${icon(k.icon)}</span></span>`,
-            )
-            .join("");
-          return `<div class="wday"><div class="wdayname">${d}</div><div class="wdaydoodles">${doodles}</div></div>`;
-        }).join("");
-        return `<div class="wkicker" data-fit="0.8" data-w="936">${titled(S.title)}</div>
+        const doodle = (k) =>
+          `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 14).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.05 + 0.06 * i++), 20)}">${icon(k.icon)}</span></span>`;
+        const cells = [
+          ...DAYS.map(
+            (d, c) =>
+              `<div class="wdayname" style="grid-column:${c + 1};grid-row:1">${d}</div>`,
+          ),
+          ...multi.map((k, r) => {
+            const ds = daysOf(k.when);
+            return `<div class="wcell wbar" style="grid-column:${DAYS.indexOf(ds[0]) + 1}/${DAYS.indexOf(ds[ds.length - 1]) + 2};grid-row:${r + 2};--c:${C[k.n]}">${doodle(k)}</div>`;
+          }),
+          ...byDay.map((ks, c) =>
+            ks.length
+              ? `<div class="wcell" style="grid-column:${c + 1};grid-row:${multi.length + 2};--dd:${fitIn(ks.length)}px">${ks.map(doodle).join("")}</div>`
+              : "",
+          ),
+        ].join("");
+        return `<div class="wkicker">${titled(S.title)}</div>
           <div class="wsub">${br(S.sub)}</div>
-          <div class="whook" data-fit="0.8" data-w="936">${br(S.hook)}</div>
-          <div class="wstrip">${strip}</div>`;
+          <div class="whookwrap"><div class="whook" data-fit="0.75" data-w="936">${br(S.hook)}</div></div>
+          <div class="wstrip" style="--dd:${dd}px">${cells}</div>`;
       }
 
-      // Weekend: the end card. Each event with its time in front, then the
-      // send (its own crayon), then the small "More every Thursday".
+      // Weekend: the end card (made to be screenshotted). The title and the
+      // dates, then each event with its time in front and its place under
+      // its name (one name size for all), then the send in its own crayon
+      // and the small "More every Thursday".
       function wend(P) {
         const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
         const rows = Object.values(ITEMS)
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="chip wwhen" data-fit="0.8" data-w="356">${esc(k.when)}</div><div class="name" data-fit="0.6" data-w="566">${named(k.name)}</div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="chip wwhen" data-fit="0.8" data-w="356">${esc(k.when)}</div><div class="wnames"><div class="name" data-fit="0.55" data-w="566" data-same="wname">${named(k.name)}</div>${k.where ? `<div class="wwhere" data-fit="0.8" data-w="566">${esc(k.where)}</div>` : ""}</div></div>`,
           )
           .join("");
         return `<div class="wkicker small">${titled(S.title)}</div>
+          <div class="wsub small">${br(S.sub)}</div>
           <div class="wrows">${rows}</div>
-          <div class="wsend" data-fit="0.8" data-w="900" style="${pop(at(0))}">${br(S.end)}</div>
+          <div class="wsend" data-fit="0.8" data-w="860" style="${pop(at(0))}">${br(S.end)}</div>
           <div class="wtail">More every Thursday.<br/>Link in bio.</div>`;
       }
 
@@ -667,6 +733,15 @@
             problems.push(
               `"${el.textContent.trim().slice(0, 40)}" still doesn't fit after shrinking.`,
             );
+        }
+        const groups = {};
+        for (const el of document.querySelectorAll("[data-same]"))
+          (groups[el.dataset.same] ??= []).push(el);
+        for (const els of Object.values(groups)) {
+          const min = Math.min(
+            ...els.map((el) => parseFloat(getComputedStyle(el).fontSize)),
+          );
+          for (const el of els) el.style.fontSize = `${min}px`;
         }
         const col = document.querySelector(".cardcol");
         if (col && col.firstElementChild.offsetTop < 0)

@@ -67,16 +67,25 @@ of upcoming events" (James, November 2026).
   stored events and the same pool the Thursday email picks its outings
   from (confirmed, kids', scheduled that day). One-offs and annual events
   come before a weekly regular, never two at one venue or of one program.
-- **The shape:** a hook card whose first frame already carries the hook,
-  big, with our title as a small kicker and the weekend's dates under it,
-  and a FRI / SAT / SUN strip along the bottom where each event's doodle
-  stamps on by about half a second. Then a card per event in the order
-  they happen (its time where a countdown has its rank, the name, where,
-  one doodle and our line, in at 0.6 s), then an end card: every event
-  with its time in front, a send ("Send this to your Saturday crew.") in
-  its own crayon, and a small "More every Thursday. Link in bio." (it may
-  post Friday, so it never says "Thursday's email"). About 25 seconds.
-  Red is for the hook only.
+- **The shape:** a hook card (2.6 s) whose first frame already carries
+  the hook, very big and centered, with our title as a small kicker and
+  the weekend's dates under it, and a FRI / SAT / SUN strip filling the
+  lower half: a one-day event's doodle under its day, an event that runs
+  several days drawn once on a crayon bar across them, all stamped on by
+  about half a second. Then a card per event (4.6 s each) in the order
+  they happen: its time where a countdown has its rank, the name, where,
+  one doodle and our line (in at 0.6 s), a little larger and lower in the
+  safe area than a countdown's. Then the end card, which holds 5.5 s
+  because people screenshot it: the title and the dates, every event with
+  its time in front and its place under its name (one name size for all),
+  a send ("Send this to your Saturday crew.") in its own crayon, and a
+  small "More every Thursday. Link in bio." (it may post Friday, so it
+  never says "Thursday's email"). About 26.5 seconds. Red is for the hook
+  only. The hook doesn't repeat "this weekend" (the title says it): "4
+  things we'd\ndo with the kids."
+- **Doodles:** each event gets its own (Santa letters are mail, a petting
+  zoo is the goose...), and the renderer warns when one doodle is on more
+  than two cards.
 - **The cover is made for the profile grid,** where it shows as a 3:4
   crop about 125 px wide: two giant words ("Our weekend"), the dates in a
   big chip and one oversized doodle, near the middle, in a crayon that
@@ -85,7 +94,9 @@ of upcoming events" (James, November 2026).
   dates and the caption's event lines come from the events data. The
   renderer checks the caption lines and the dates; publish re-derives
   every chip from the stored events and refuses a mismatch or an event
-  that's no longer on the list. A name may be cut to fit (only with its
+  that's no longer confirmed and scheduled that weekend (a fix on Saturday
+  still checks Friday's event against Friday). Times and places never go
+  in a countdown, and a caption has no links and no handle but ours. A name may be cut to fit (only with its
   own words), never retitled. No time, price or "free" in any line we
   write. Events whose only place is a town come after ones with a venue.
 - Our line says why our family would go, in our voice: it must say "we",

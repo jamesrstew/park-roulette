@@ -106,6 +106,16 @@ async function main() {
   const problems = renderProblems(spec, isIconName);
   if (problems.length)
     fail(`the spec isn't ready to render:\n  ${problems.join("\n  ")}`);
+  // A doodle drawn more than twice reads as a pattern, not a picture.
+  const counts = new Map<string, number>();
+  for (const i of spec.items)
+    for (const name of [i.icon, i.icon2].filter(Boolean) as string[])
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const [name, n] of counts)
+    if (n > 2)
+      console.warn(
+        `warning: the "${name}" doodle is on ${n} cards; pick another for some (preview at /icons)`,
+      );
   const { chrome } = tools();
 
   const dir = join(out, "frames");

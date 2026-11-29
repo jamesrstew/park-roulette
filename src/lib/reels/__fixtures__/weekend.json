@@ -7,14 +7,14 @@
   "source": "events",
   "title": "Our *weekend*\nin Bend",
   "sub": "Dec 4 to 6",
-  "hook": "4 things we'd\ndo with the kids\nthis weekend.",
+  "hook": "4 things we'd\ndo with the kids.",
   "end": "Send this to your\nSaturday crew.",
   "items": [
     {
       "n": 1,
       "slug": "letters-to-santa-old-mill-district",
       "name": "Letters to Santa",
-      "icon": "teddy",
+      "icon": "mail",
       "say": "Our kids would\nwrite Santa a\nnovel. And wait\nfor the reply.",
       "facts": [
         "Kids write out their holiday wish lists and drop them in one of three special mailboxes around the district so Santa can mail back a reply.",

@@ -148,9 +148,21 @@ export function cardName(title: string): string {
 }
 
 const ICON_WORDS: [RegExp, string][] = [
+  // Before "story" and "santa": a letter to Santa is mail.
+  [
+    /letters? to santa|\bmail(box(es)?)?\b|\bletters?\b|post office|wish lists?/,
+    "mail",
+  ],
   [/\bstor(y|ies)\b|\bbooks?\b|\bread|librar/, "book"],
-  [/santa|\bclaus\b|\belf\b|\belves\b/, "teddy"],
   [/tree lighting|christmas tree|tree farm/, "tree"],
+  [/santa|\bclaus\b|\belf\b|\belves\b|\bpuppets?\b|\btoys?\b/, "teddy"],
+  [
+    /petting|\bzoo\b|\bfarm\b|\bgoats?\b|\bponies\b|\bpony\b|\banimals?\b|\bducks?\b/,
+    "goose",
+  ],
+  [/\bdogs?\b|\bpupp(y|ies)\b/, "dog_friendly"],
+  [/\bscience\b|\bstem\b|\brobot|\bcod(e|ing)\b|engineer|\btinker/, "wrench"],
+  [/\bcook(ing)?\b|\bkitchen\b|\bfood\b|\bpizza\b|\btacos?\b/, "food_truck"],
   [/\blight|illuminat|lantern|menorah|candle|\bglow/, "sparkles"],
   [
     /gingerbread|cookie|\bbak(e|ing)\b|cupcake|breakfast|tea party|pancake/,
