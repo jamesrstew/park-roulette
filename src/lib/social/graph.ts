@@ -55,10 +55,12 @@ export class GraphError extends Error {
 }
 
 /**
- * Meta's answer for an object that is gone: "(#100) Unsupported get
- * request. Object with ID ... does not exist" (code 100, subcode 33). For
- * a post's comments it means the post was deleted (or archived or taken
- * down) on Instagram: nothing to answer there any more.
+ * Meta's answer for an object it can't give us: "(#100) Unsupported get
+ * request. Object with ID ... does not exist, cannot be loaded due to
+ * missing permissions, or does not support this operation" (code 100,
+ * subcode 33). For a post's media that is usually a post deleted or
+ * archived on Instagram, but Meta can't say which, so callers still tell
+ * James once.
  */
 export function objectGone(e: unknown): boolean {
   return (
@@ -76,7 +78,8 @@ export function graphWhy(e: unknown): string {
   const code = [e.code, e.subcode].filter((x) => x != null).join("/");
   const bits = [code && `code ${code}`, e.fbtraceId && `trace ${e.fbtraceId}`];
   const tail = bits.filter(Boolean).join(", ");
-  return tail ? `${msg} [${tail}]` : msg;
+  // The code first: a stored reason is cut at 200 characters.
+  return tail ? `[${tail}] ${msg}` : msg;
 }
 
 /** Is this Meta error worth another try (until the post is 2 hours late)? */

@@ -1297,7 +1297,9 @@ describe("Graph API", () => {
       fbtrace_id: "AbC123",
     });
     expect(objectGone(gone)).toBe(true);
-    expect(graphWhy(gone)).toMatch(/\[code 100\/33, trace AbC123\]$/);
+    expect(graphWhy(gone)).toMatch(
+      /^\[code 100\/33, trace AbC123\] Meta said 400: Unsupported get request/,
+    );
     expect(
       objectGone(await meta({ message: "Invalid parameter", code: 100 })),
     ).toBe(false);

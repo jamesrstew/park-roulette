@@ -119,6 +119,7 @@ import { PostDraft } from "./model";
 import type { MediaFile, Rendered } from "./render";
 import {
   dmsOn,
+  storyDmsOn,
   envKilled,
   facebookOn,
   getSocialSettings,
@@ -959,7 +960,7 @@ export async function ensureCodePost(
   let spec =
     kind === "teaser"
       ? composeTeaser(issue, park, dmsOn(), operator ? [operator] : [], opener)
-      : composeStory(issue, park, dmsOn());
+      : composeStory(issue, park, storyDmsOn());
   if (mentionProblems(spec.caption, postHandles(spec)).length)
     spec = composeTeaser(issue, park, dmsOn(), [], opener);
   // The issue's words were checked when it was sent; the competitor,

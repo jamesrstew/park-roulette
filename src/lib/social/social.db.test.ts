@@ -86,7 +86,12 @@ vi.mock("@vercel/blob", () => ({
 }));
 
 /** Meta's stand-in. */
-type Call = { method: string; path: string; body: URLSearchParams };
+type Call = {
+  method: string;
+  path: string;
+  body: URLSearchParams;
+  query?: URLSearchParams;
+};
 const calls: Call[] = [];
 let containerState = "FINISHED";
 /** The container's status once a publish was tried (null: containerState). */
@@ -117,7 +122,12 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(u));
   const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
   const body = new URLSearchParams(String(init?.body ?? ""));
-  calls.push({ method: init?.method ?? "GET", path, body });
+  calls.push({
+    method: init?.method ?? "GET",
+    path,
+    body,
+    query: url.searchParams,
+  });
   const bd = /^business_discovery\.username\(([^)]+)\)/.exec(
     url.searchParams.get("fields") ?? "",
   );
@@ -317,6 +327,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     discovered = {};
     delete process.env.SOCIAL_PUBLISH;
     delete process.env.SOCIAL_KEYWORD_DMS;
+    delete process.env.SOCIAL_STORY_DMS;
     delete process.env.FB_PAGE_ID;
     process.env.VERCEL_ENV = "production";
     await q(
@@ -1029,6 +1040,16 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(r.notes).toEqual([]);
     expect(r.replies).toBe(1);
     expect(alerts.filter((a) => a.key === "social:dm-errors")).toEqual([]);
+    // James hears once per post (alertLater throttles by key), in words
+    // that don't claim more than Meta said.
+    const gone = alerts.filter((a) => a.key.startsWith("social:dm-gone:"));
+    expect(gone).toHaveLength(1);
+    expect(gone[0].key).toMatch(/^social:dm-gone:\d+$/);
+    expect(gone[0].text).toContain("GONE1");
+    expect(gone[0].text).toContain("[code 100/33, trace TRACE1]");
+    expect(gone[0].text).toMatch(
+      /deleted or archived on Instagram, or we lost access/,
+    );
     // Any other Meta refusal on comments is still news.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const r2 = await dm.runKeywordDms(later, {
@@ -1042,12 +1063,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     });
     warn.mockRestore();
     expect(r2.notes[0]).toMatch(
-      /^comments \d+: Meta said 400: rate \[code 4\]$/,
+      /^comments \d+: \[code 4\] Meta said 400: rate$/,
     );
   });
 
   it("keeps who, how old and Meta's code when a PICK answer fails", async () => {
     process.env.SOCIAL_KEYWORD_DMS = "on";
+    process.env.SOCIAL_STORY_DMS = "on";
     process.env.FB_PAGE_ID = "1234567890";
     await settings.setSocialSettings({ dryRun: false });
     const now = new Date("2026-11-28T01:15:00Z");
@@ -1072,7 +1094,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       id: "IGSID7",
     });
     const why =
-      "Meta said 400: (#10) This message is sent outside of allowed window. [code 10/2534022, trace TRACE2] (reply 12 min old)";
+      "reply 12 min old, [code 10/2534022, trace TRACE2] Meta said 400: (#10) This message is sent outside of allowed window.";
     expect(r.notes).toEqual([`dm aWdfSTORY1: ${why}`]);
     expect(
       await q(
@@ -1088,7 +1110,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
         recipient_id: "IGSID7",
       },
     ]);
-    expect(alerts.some((a) => a.text.includes(why))).toBe(true);
+    const alert = alerts.find((a) => a.key === "social:dm-errors")!;
+    expect(alert.text).toContain(`1 problem: dm aWdfSTORY1: ${why}`);
+    expect(alert.text).toContain("by hand in Instagram");
     // Tried once: the next poll never sends again.
     calls.length = 0;
     await dm.runKeywordDms(now, { fetchImpl });
@@ -1103,11 +1127,80 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       story: { reply_to: { id: "STORY1" } },
     });
     expect(item.conversation).toEqual([]);
-    expect(calls.some((c) => c.path === "1234567890/conversations")).toBe(true);
+    const conv = calls.find((c) => c.path === "1234567890/conversations")!;
+    expect(conv.query!.get("user_id")).toBe("IGSID7");
     expect(calls.every((c) => c.method === "GET")).toBe(true);
     expect(
       JSON.stringify(await q(`select * from social_dm_replies`)),
     ).not.toContain("someone");
+  });
+
+  it("traces a Story reply failed before senders were kept (the Nov 27 row)", async () => {
+    process.env.FB_PAGE_ID = "1234567890";
+    await q(`insert into social_dm_replies (kind, ext_id, status, reason)
+      values ('story_reply', 'aWdfSTORY1', 'failed', 'Meta said 400: (#10) This message is sent outside of allowed window.')`);
+    const d = await dm.dmDebug(5, { fetchImpl });
+    const item = d.items![0] as Record<string, unknown>;
+    expect(item.storyReply).toMatchObject({ from: { id: "IGSID7" } });
+    // The sender comes from Meta's copy of the reply, not the row.
+    const conv = calls.find((c) => c.path === "1234567890/conversations")!;
+    expect(conv.query!.get("user_id")).toBe("IGSID7");
+    expect(
+      JSON.stringify(await q(`select * from social_dm_replies`)),
+    ).not.toContain("IGSID7");
+  });
+
+  it("leaves Story replies alone (and the Story says Link in bio) without SOCIAL_STORY_DMS", async () => {
+    process.env.SOCIAL_KEYWORD_DMS = "on";
+    process.env.FB_PAGE_ID = "1234567890";
+    await settings.setSocialSettings({ dryRun: false });
+    inbox = [
+      {
+        id: "aWdfSTORY1",
+        message: "PICK",
+        created_time: "2026-11-28T01:03:00+0000",
+        from: { id: "IGSID7" },
+        story: { reply_to: { id: "STORY1" } },
+      },
+    ];
+    const r = await dm.runKeywordDms(new Date("2026-11-28T01:15:00Z"), {
+      fetchImpl,
+    });
+    expect(r.action).toBe("ran");
+    expect(calls.some((c) => c.path.endsWith("/conversations"))).toBe(false);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect(await q(`select * from social_dm_replies`)).toEqual([]);
+    expect(settings.storyDmsOn()).toBe(false);
+    process.env.SOCIAL_STORY_DMS = "on";
+    expect(settings.storyDmsOn()).toBe(true);
+    delete process.env.SOCIAL_KEYWORD_DMS;
+    expect(settings.storyDmsOn()).toBe(false);
+  });
+
+  it("the daily check runs once a day and never reads a Story's comments", async () => {
+    process.env.FB_PAGE_ID = "1234567890";
+    const now = new Date("2026-11-28T15:00:00Z");
+    const at = new Date("2026-11-27T15:00:00Z").toISOString();
+    await q(`insert into social_posts (kind, slot_date, publish_at, origin, status, body, spec, ig_media_id, published_at)
+      values ('story', '2026-11-27', '${at}', 'code', 'published', '{}', '{}'::jsonb, 'STORYMEDIA', '${at}'),
+             ('teaser', '2026-11-26', '${at}', 'code', 'published', '{}', '{}'::jsonb, 'TEASERMEDIA', '${at}')`);
+    comments = [
+      {
+        id: "c9",
+        text: "nice",
+        from: { id: "u9" },
+        timestamp: "2026-11-28T10:00:00+0000",
+      } as (typeof comments)[number],
+    ];
+    expect(await dm.dailySocialCheck(now, { fetchImpl })).toBe("checked");
+    const read = calls.filter((c) => c.path.endsWith("/comments"));
+    expect(read.map((c) => c.path)).toEqual(["TEASERMEDIA/comments"]);
+    const digest = alerts.find((a) => a.key.startsWith("social:digest:"))!;
+    expect(digest.text).toContain("1 new comments");
+    // Once a day: a second run the same day does nothing.
+    calls.length = 0;
+    expect(await dm.dailySocialCheck(now, { fetchImpl })).toBe("done today");
+    expect(calls).toEqual([]);
   });
 
   // --- Batch 7: Tuesday's events roundup and Saturday's "at home" ---------

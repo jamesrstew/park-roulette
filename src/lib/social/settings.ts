@@ -54,6 +54,18 @@ export function dmsOn(): boolean {
   return (process.env.SOCIAL_KEYWORD_DMS ?? "").toLowerCase() === "on";
 }
 
+/**
+ * The Story's "Reply PICK" (and answering it) has its own switch on top:
+ * SOCIAL_STORY_DMS=on. The first PICK answer (Nov 27) failed with Meta's
+ * "(#10) outside of allowed window" minutes after the reply, cause not
+ * yet known, and each reply is answered once, so until a PICK answer to
+ * an account without a role on the app is seen arriving, the Story says
+ * "Link in bio" and nobody spends their one DM on a failure.
+ */
+export function storyDmsOn(): boolean {
+  return dmsOn() && (process.env.SOCIAL_STORY_DMS ?? "").toLowerCase() === "on";
+}
+
 /** Facebook cross-posts: off until James adds pages_manage_posts. */
 export function facebookOn(): boolean {
   return (process.env.SOCIAL_FACEBOOK ?? "").toLowerCase() === "on";
