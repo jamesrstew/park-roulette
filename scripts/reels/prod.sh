@@ -3,38 +3,45 @@
 #
 #   bash scripts/reels/prod.sh <script>.mts [args...]
 #
-# The env is pulled from Vercel into a fresh temp folder that a trap deletes
-# however the run ends. It is never printed and never kept. Only the reels
-# scripts below may run this way, so the unattended weekly run
-# (scripts/reels/run.sh) can allow this one command and nothing broader.
+# Only pending, revise, history, draft and publish run this way, and each
+# sees only the env keys it needs (scripts/reels/envkeys.sh): never the
+# Instagram token, Twilio or the session secret. This is the one command
+# the unattended weekly run (scripts/reels/run.sh) lets Claude use with the
+# env; the runner's own scripts (insights, alert, check-week) aren't here.
 #
-# Vercel reads the project link from PR_VERCEL_CWD (the scheduler points it
-# at James's linked main checkout; its clone is never linked), else from
-# this checkout.
+# Under the runner, the env was pulled once into an owner-only folder
+# (PR_REELS_ENV_FILE) that the runner deletes when it ends. By hand, it's
+# pulled here into a temp folder that a trap deletes however this ends.
+# Either way it's filtered into a temp file of its own, never printed and
+# never kept.
 set -euo pipefail
 
 name="${1:-}"
 shift || true
 case "$name" in
-  pending.mts | revise.mts | publish.mts | draft.mts | insights.mts | history.mts | alert.mts) ;;
+  pending.mts | revise.mts | history.mts | draft.mts | publish.mts) ;;
   *)
-    echo "prod.sh: not a reels script: \"$name\" (pending, revise, publish, draft, insights, history or alert .mts)" >&2
+    echo "prod.sh: not a reels script: \"$name\" (pending, revise, history, draft or publish .mts)" >&2
     exit 64
     ;;
 esac
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-LINKED="${PR_VERCEL_CWD:-$ROOT}"
-# Never let vercel run in an unlinked folder: it would offer to link it.
-if [ ! -f "$LINKED/.vercel/project.json" ]; then
-  echo "prod.sh: $LINKED isn't linked to Vercel; set PR_VERCEL_CWD to the linked main checkout (never link another folder)" >&2
-  exit 65
-fi
+# shellcheck source=scripts/reels/envkeys.sh
+. "$ROOT/scripts/reels/envkeys.sh"
+export PR_VERCEL_CWD="${PR_VERCEL_CWD:-$ROOT}"
+
 D="$(mktemp -d)"
-trap 'rm -rf "$D"' EXIT INT TERM
-if ! vercel env pull "$D/.env" --environment=production --yes --cwd "$LINKED" >/dev/null 2>&1; then
-  echo "prod.sh: couldn't pull the production env (is $LINKED linked to the Vercel project park-roulette, and is vercel signed in?)" >&2
-  exit 65
+chmod 700 "$D"
+trap 'rm -rf "$D"' EXIT INT TERM HUP
+FULL="${PR_REELS_ENV_FILE:-}"
+if [ -z "$FULL" ] || [ ! -r "$FULL" ]; then
+  reels_env_pull "$D" || exit 65
+  FULL="$D/full.env"
 fi
+# shellcheck disable=SC2046
+reels_env_filter "$FULL" "$D/script.env" $(reels_env_keys "$name")
+[ "$FULL" = "$D/full.env" ] && rm -f "$FULL"
+
 cd "$ROOT"
-pnpm exec tsx --conditions react-server --env-file="$D/.env" "scripts/reels/$name" "$@"
+pnpm exec tsx --conditions react-server --env-file="$D/script.env" "scripts/reels/$name" "$@"
