@@ -345,20 +345,25 @@ fi
 # Nothing Claude started may outlive it. Its processes carry PR_REELS_RUN
 # in their environment; anything still running with it is stopped, and if
 # something won't stop, the lock stays held (a stale lock clears in 4 h).
+tagged() {
+  # The tag reaches awk through its environment under another name, so
+  # this search never finds itself.
+  ps eww -axo pid=,command= 2>/dev/null |
+    SWEEP_TAG="$TAG" SWEEP_ME="$$" \
+      awk 'index($0, " PR_REELS_RUN=" ENVIRON["SWEEP_TAG"]) && $1 != ENVIRON["SWEEP_ME"] {print $1}' ||
+    true
+}
 sweep() {
   local left
   for sig in TERM TERM KILL; do
-    left="$(ps eww -axo pid=,command= 2>/dev/null |
-      awk -v tag="PR_REELS_RUN=$TAG" -v me="$$" 'index($0, tag) && $1 != me {print $1}' || true)"
+    left="$(tagged)"
     [ -z "$left" ] && return 0
     echo "Stopping what Claude left running ($sig): $(echo "$left" | tr '\n' ' ')"
     # shellcheck disable=SC2086
     kill "-$sig" $left 2>/dev/null || true
     sleep 3
   done
-  left="$(ps eww -axo pid=,command= 2>/dev/null |
-    awk -v tag="PR_REELS_RUN=$TAG" -v me="$$" 'index($0, tag) && $1 != me {print $1}' || true)"
-  [ -z "$left" ]
+  [ -z "$(tagged)" ]
 }
 
 # run_claude <prompt>: one headless step; the env must be closed.
