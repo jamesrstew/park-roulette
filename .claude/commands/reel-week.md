@@ -1,60 +1,75 @@
 ---
-description: Make this week's Instagram reel for @park_roulette (fix any reel James flagged first, then pick a topic, draft from data, write our family's lines, render, critique, publish to James's page)
+description: Make this week's Instagram reels for @park_roulette (fix any reel James flagged first, then the weekend reel and, every other week, a top 5 - draft from data, write our family's lines, render, critique, publish to James's page)
 ---
 
 # Park Roulette reels: the weekly run
 
-You make one ready-to-post reel for @park_roulette and hand it to James. His only jobs are checking each line (True, or Fix it with a note) and posting it in Instagram, where he adds the song. Everything else is yours. **James never runs a command:** nothing you send him (email, page, report) asks him to.
+You make ready-to-post reels for @park_roulette and hand them to James. His only jobs are checking each line (True, or Fix it with a note) and posting in Instagram, where he adds the song. Everything else is yours. **James never runs a command:** nothing you send him (email, page, report) asks him to.
 
 Read first: `docs/reels.md` (the rules for reels; they win over everything else here), `docs/voice.md` (the voice) and `CLAUDE.md`.
 
-**Where this runs:** on James's Mac, started by hand for now (a scheduler that runs it, and picks up James's fixes on its own, comes in Phase 2). Rendering needs Google Chrome (or `CHROME_PATH`), `ffmpeg` on PATH and the network (Shantell Sans comes from Google Fonts). A cloud run can draft and write lines, but it can't render unless its image has Chrome and ffmpeg.
+**The mode.** If the arguments are `fixes-only` ($ARGUMENTS), do only section 0 and section 7 for each reel it lists, then report (section 8). Make nothing new. Otherwise do everything below.
 
-**What you never do:** push to git, deploy, post to Instagram, type an event's time, place or price by hand, put a star rating, a review count or a familiarity tier on screen or in a caption, or print or keep the production env.
+**Where this runs:** on James's Mac, started by launchd (docs/reels.md, "The scheduler"): weekly on Thursday morning (`/reel-week`), and twice a day only when James flagged a line (`/reel-week fixes-only`). It runs headless in a fresh clone of main, with a short list of allowed commands: the ones below, plus reading and editing files. Anything else is refused, so don't reach for other commands; if something you need is refused, stop and say so in your report. You can also be started by hand from a checkout. Rendering needs Google Chrome (or `CHROME_PATH`), `ffmpeg` on PATH and the network (Shantell Sans comes from Google Fonts).
 
-**The production env, every time you need it:** pull it into a fresh temp folder inside a subshell whose trap deletes the folder however the run ends (a new file name, so `vercel env pull` never stops to ask about overwriting; `--yes` skips any other prompt):
+**What you never do:** commit or push to git (the scheduler keeps your spec files on a branch; started by hand, commit the spec on a branch and don't push unless James asked), deploy, post to Instagram, type an event's time, place or price by hand, put a star rating, a review count or a familiarity tier on screen or in a caption, or print or keep the production env.
+
+**The production env, every time you need it:**
 
 ```
-(
-  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT INT TERM
-  vercel env pull "$D/.env" --environment=production --yes >/dev/null &&
-    pnpm exec tsx --conditions react-server --env-file="$D/.env" \
-      scripts/reels/<script>.mts <args>
-)
+bash scripts/reels/prod.sh <script>.mts <args>
 ```
 
-Below, "with the prod env" means that wrapper.
+It pulls the env from Vercel into a fresh temp folder that a trap deletes however the run ends, runs one reels script with it (pending, revise, publish, draft, insights, history or alert), and never prints or keeps it. Below, "with the prod env" means this command.
 
 ## 0. First: reels waiting on a fix
 
-Run `scripts/reels/pending.mts` with the prod env. For every unposted reel with a line James flagged, do section 7 before anything new. If there are none, go on.
+Run `bash scripts/reels/prod.sh pending.mts`. For every unposted reel with a line James flagged, do section 7 before anything new. If there are none, go on (in `fixes-only` mode, there's nothing to do: report that and stop).
 
-**Phase 2 requirement:** James's page promises the fixed version "usually within a day". So the Phase 2 scheduler must run this pending check **daily** (not just with the weekly run), and do section 7 for every reel it lists that same day: rewrite, re-render, re-publish, email. Until that scheduler exists, a flagged line waits for the next run started by hand.
+The daily scheduled run does this every morning and evening, so James's page can promise the fixed version "usually within a day".
 
 ## 1. The cadence
 
-- **Every week: the weekend reel** (`kind: "weekend"`, 3 or 4 of this weekend's kids' events). Render it Thursday; James posts it Thursday evening or Friday. Each card's chip (when, where) comes from the events data, never from you; its end points to the email: "Full list in\nThursday's email.\nLink in bio." **Not built yet:** `--source events` stops with a TODO. Until it's built, skip the weekend reel and say so in your report. Never make one by hand.
-- **Every other week: a top 5** (`kind: "countdown"`). Look at the last few specs in `scripts/reels/specs/` (each has `week`, `topic` and `source`) to see which week you're in.
+First look at what we've made: `bash scripts/reels/prod.sh history.mts` lists every reel, newest first, with its week, kind, topic, source, status and (once posted and read) its Instagram numbers. It's the record: the spec files of past weeks may not be in this clone.
 
-## 2. Pick the topic
+- **Every week: the weekend reel** (`kind: "weekend"`, 3 or 4 of this weekend's kids' events). Made Thursday morning; James posts it Thursday evening or Friday. Sections 3W and 4W.
+- **Every other week: a top 5** (`kind: "countdown"`). If the history's last countdown is from last week, skip it this week; otherwise make one (sections 2 to 6).
+
+## 2. Pick the topic (a top 5)
 
 Choose from `data/reels-backlog.json` (or a new idea in the same spirit; add it there). The rules:
 
 - **Never two park rankings in a row.** A backlog item's `type` says what it is (`park-ranking`, `indoor`, `pairing`, `kid-vs-parent`, `weekend`). If the last top 5 was a park ranking, pick another type.
 - **The same type at most once in 3 weeks** (the weekend reel aside).
 - **Seasonal topics only in season** (`months`; "snow day" only the week it actually snows in Bend). A topic in season that's leaving soon goes first.
-- Skip anything marked `done`, and skip a source the drafter doesn't build yet (`pairings`, `events`).
+- Skip anything marked `done` or already in the history, and skip a source the drafter doesn't build yet (`pairings`).
 - A topic stays in Bend unless it says "Central Oregon" (any town) or "leaving Bend" (outside Bend).
+- **Glance at the numbers.** In the history, saves and shares say what Bend parents kept and sent to a friend (views mostly say how far Instagram pushed it). Between two topics that both fit the rules, lean toward the type whose reels were saved and shared more. A few reels are a small sample: it's a tiebreaker, never a reason to break a rule above. Say in your report if it decided anything.
 
-## 3. Draft from data
+## 3. Draft from data (a top 5)
 
 ```
-pnpm reel:draft --topic "<the backlog topic>" [--source parks|indoor]
+bash scripts/reels/prod.sh draft.mts --topic "<the backlog topic>" [--source parks|indoor]
 ```
+
+(Started by hand with no prod env, `pnpm reel:draft ...` works too; the familiarity tiers are then null.)
 
 It writes `scripts/reels/specs/<week>-<topic>.json` with the picks in rank order (#1 first), each with its `facts` (our verified traits from `data/park-profiles.json`, or the venue's line from `data/indoor-places.json`) and every line empty. James's favorites (`data/reels-favorites.json`) lead when they fit. Familiarity tiers order the rest when a Places key and the database are there; otherwise they're null and that's fine. If it says too few places fit, broaden the topic or choose another.
 
 You may swap a pick for one that fits better, as long as it has facts and a real name James would know. You may change an `icon` to another name from `src/components/icons` (preview at /icons).
+
+## 3W. Draft the weekend reel
+
+```
+bash scripts/reels/prod.sh draft.mts --source events
+```
+
+It picks 3 or 4 (`--count 3` for three) of the coming weekend's kids' events (the Friday on or after today through Sunday) from the stored events, the same pool the Thursday email picks its outings from: confirmed, kids', scheduled that day. Bend comes first, then one-offs and annual events before a weekly regular, never two at one venue or of one program. It writes `scripts/reels/specs/<week>-weekend.json` with `when` and `where` (the chips), `sub` (the weekend's dates) and `end` ("Full list in\nThursday's email.\nLink in bio.") already set from data, each event's `facts`, and every line empty. It also prints the caption's list, from data.
+
+- **Never change `when`, `where`, `sub` or `end`.** They come from the events data. If one is wrong, the event's data is wrong: leave the event out (draft again with `--count 3`) and say so in your report.
+- **A name over 22 characters must be cut, never retitled:** keep only words from its `asListed` title ("Community Christmas Tree Lighting" can be "Tree Lighting", never "Tree Lights"). The renderer checks.
+- If it says fewer than 3 events can go in a reel, there's no weekend reel this week: say so in your report. Never make one by hand.
+- You may change an `icon` (each event gets a different one; the hook card shows them in a row).
 
 ## 4. Write the lines
 
@@ -69,26 +84,36 @@ Fill in, in the spec:
 - `songMood` (one sentence) and 2 or 3 `songIdeas` (words James can search in Instagram's music; he taps one to copy it).
 - American English, the voice in `docs/voice.md`.
 
+## 4W. The weekend reel's lines
+
+Leave `sub`, `end` and every `when` and `where` alone. Write:
+
+- `title`: our family's weekend, 2 lines at most, one highlighted word: `"Our *weekend*\nin Bend"`.
+- `hook`: up to 3 lines that make a parent want the plan: "4 things we'd\ndo with the kids\nthis weekend."
+- **One `say` per event: why our family would go**, from its `facts`, the way we'd say it to a friend ("Watching the big\ntree light up.\nBring mittens."). Never a time, a place or a price in a `say` (the chips have the first two; a price never goes on screen).
+- `caption`: the hook as its first line, a blank line, **the list the drafter printed, copied as is** (cut a name the same way you cut its card), a blank line, a question, a blank line, five local hashtags. No prices.
+- `songMood` and 2 or 3 `songIdeas`, as for any reel.
+
 ## 5. Render and look
 
 ```
 pnpm reel:render scripts/reels/specs/<id>.json
 ```
 
-It refuses an empty or too-long line, an unknown icon, a line that doesn't fit even shrunk a little, and any ink under Instagram's overlays (it prints which frame and where). Fix the spec and render again until it's clean. Then **look** at `.reels/<id>/sheet.png` (every beat, overlay zones in red) and `.reels/<id>/cover.png`.
+It refuses an empty or too-long line, an unknown icon, a weekend name that isn't cut from its title, a line that doesn't fit even shrunk a little, and any ink under Instagram's overlays (it prints which frame and where). Fix the spec and render again until it's clean. Then **look** at `.reels/<id>/sheet.png` (every beat, overlay zones in red) and `.reels/<id>/cover.png`.
 
-Then run a **fresh-eyes design critique**: spawn a subagent with only the sheet, the cover, `docs/reels.md` and the spec (not your reasoning), and ask it what a Bend parent scrolling at 8 pm would stumble on: anything hard to read on a phone, too fast, crowded, off-brand, untrue to the facts, or giving away #1 on the cover. Fix what it finds that's real, re-render, and look again.
+Then run a **fresh-eyes design critique**: spawn a subagent with only the sheet, the cover, `docs/reels.md` and the spec (not your reasoning), and ask it what a Bend parent scrolling at 8 pm would stumble on: anything hard to read on a phone, too fast, crowded, off-brand, untrue to the facts, or giving away #1 on the cover. Fix what it finds that's real (never a weekend chip: those are data), re-render, and look again.
 
 ## 6. Publish to James
 
-First `pnpm reel:publish .reels/<id> scripts/reels/specs/<id>.json --dry-run` (prints the email; uploads and sends nothing). Then for real, `scripts/reels/publish.mts .reels/<id> scripts/reels/specs/<id>.json` with the prod env. It uploads the video and cover to the private Blob store, saves the reel, and emails James the link to `/admin/reels/<id>`.
+First `pnpm reel:publish .reels/<id> scripts/reels/specs/<id>.json --dry-run` (prints the email; uploads and sends nothing). Then for real, `bash scripts/reels/prod.sh publish.mts .reels/<id> scripts/reels/specs/<id>.json`. It uploads the video and cover to the private Blob store, saves the reel, and emails James the link to `/admin/reels/<id>`.
 
-It refuses a render that isn't finished, clean and byte-for-byte this spec's (re-render), a reel James already posted (make a new one; `--force-posted` only if he asked), and a line he flagged that you didn't change (`--keep-flagged` only if he asked). Commit the spec on a branch (`chore(reels): <id>`); don't push unless James asked.
+It refuses a render that isn't finished, clean and byte-for-byte this spec's (re-render), a reel James already posted (make a new one; `--force-posted` only if he asked), and a line he flagged that you didn't change (`--keep-flagged` only if he asked). Leave the spec file where it is: the scheduler commits it to a branch after the run (by hand: commit it on a branch, `chore(reels): <id>`, and don't push unless James asked).
 
 ## 7. When James flags lines
 
-Run `scripts/reels/revise.mts <id>` with the prod env. It prints each flagged line with James's note and its facts. Rewrite only those lines in `scripts/reels/specs/<id>.json`, following his note exactly (he knows what our family does; don't argue with it, and don't touch the lines he marked True). Re-render (section 5), then publish to the **same id** (section 6). That replaces the video and cover (the old files are deleted), keeps his checks on unchanged lines, marks the rewritten ones "New line" on his page, and emails him that it's fixed.
+Run `bash scripts/reels/prod.sh revise.mts <id> --write-spec`. It prints each flagged line with James's note and its facts, and puts `scripts/reels/specs/<id>.json` back from the published version when it isn't in this clone. Rewrite only those lines in that file, following his note exactly (he knows what our family does; don't argue with it, and don't touch the lines he marked True). Re-render (section 5), then publish to the **same id** (section 6). That replaces the video and cover (the old files are deleted), keeps his checks on unchanged lines, marks the rewritten ones "New line" on his page, and emails him that it's fixed.
 
 ## 8. Report
 
-One short message: any reels you fixed, the topic and why (the cadence rules), the five picks, anything you skipped (the weekend reel while its source isn't built), the critique's findings and what you fixed, and the link.
+One short message (the scheduler keeps it in its log): any reels you fixed, which reels you made and why (the cadence rules, and the numbers if they decided anything), the picks, anything you skipped and why (a weekend with fewer than 3 events, an event left out for bad data, a command that was refused), the critique's findings and what you fixed, and the links.

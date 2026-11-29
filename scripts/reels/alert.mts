@@ -32,5 +32,9 @@ if (!r.ok) {
   console.error(`alert: Resend said ${r.status} (${r.error})`);
   process.exit(1);
 }
-console.log(`alert: emailed ${TO}`);
+console.log(
+  "logged" in r && r.logged
+    ? "alert: no RESEND_API_KEY here, so nothing was sent"
+    : `alert: emailed ${TO}`,
+);
 process.exit(0);
