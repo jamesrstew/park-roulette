@@ -301,14 +301,25 @@ describe("the reel page's hero", () => {
     expect(reelSentence({ views: 9 }, 24)).toBeNull();
   });
   it("compares saves and shares with our other reels (two or more)", () => {
-    const past = (...s: number[]) => s.map((saved) => ({ saved }));
+    const past = (...s: number[]) => s.map((saved) => ({ saved, shares: 0 }));
     expect(compareReels(n, past(10))).toBeNull();
-    expect(compareReels(n, past(10, 20, 30))).toBe("Best yet!");
-    expect(compareReels(n, past(10, 20, 60))).toBe("Better than most of ours.");
-    expect(compareReels(n, past(30, 40, 60))).toBe("About average for us.");
-    expect(compareReels(n, past(60, 80, 90))).toBe(
-      "Quieter than usual for us.",
+    expect(compareReels(n, past(10, 20, 30))).toBe("Best first week yet!");
+    expect(compareReels(n, past(10, 20, 60))).toBe(
+      "A better first week than most of ours.",
     );
+    expect(compareReels(n, past(30, 40, 60))).toBe(
+      "About an average first week for us.",
+    );
+    expect(compareReels(n, past(60, 80, 90))).toBe(
+      "A quieter first week than usual for us.",
+    );
+  });
+  it("says nothing when nobody saved or shared, or Instagram didn't say", () => {
+    const zero = { saved: 0, shares: 0 };
+    expect(compareReels(zero, [zero, zero, zero])).toBeNull();
+    expect(compareReels({ saved: 5 }, [zero, zero])).toBeNull();
+    // Reels whose saves Instagram didn't give don't count toward the two.
+    expect(compareReels(n, [{ saved: 1 }, { shares: 2 }, zero])).toBeNull();
   });
 });
 

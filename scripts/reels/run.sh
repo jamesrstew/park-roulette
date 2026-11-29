@@ -2,32 +2,34 @@
 # The scheduled reels run on James's Mac (docs/reels.md, "The scheduler").
 #
 #   run.sh weekly   Thursday morning: fix flagged reels, then this week's
-#                   reels (the weekend reel, and a top 5 every other week),
-#                   headless Claude Code following /reel-week. A second,
-#                   later start the same day does nothing if the first
-#                   finished.
+#                   reels (the weekend reel, and a top 5 every other week).
+#                   A second, later start the same day does nothing if the
+#                   first finished.
 #   run.sh daily    Twice a day: read Instagram numbers for posted reels,
-#                   and only if James flagged a line, fix it the same day
-#                   (/reel-week fixes-only). Nothing flagged: no Claude.
+#                   and only if James flagged a line, fix it the same day.
+#                   Nothing flagged: no Claude.
 #
 # Started by launchd (launchd/quest.parkroulette.reels-*.plist) from a
 # dedicated clone at ~/park-roulette-data/reels/repo, reset to origin/main,
 # never from the shared main checkout.
 #
-# Safety (the clone runs code with the production env, unattended):
-# - Before any env is pulled, the clone must match origin/main exactly
-#   (no change, no stray file, ignored files cleaned but node_modules).
-# - The env is pulled once into an owner-only folder deleted when this
-#   ends, and each script gets only the keys it needs (envkeys.sh).
-# - Claude can edit only scripts/reels/specs/** and data/reels-backlog.json,
-#   read only inside the clone, run only the reels scripts and prod.sh, and
-#   has no MCP servers and none of James's user settings. Anything else is
-#   denied (dontAsk). After it ends, any change outside those two paths
-#   fails the run.
-# - Nothing is pushed or committed: the published spec in the reels table
-#   is the durable copy; this run archives changed specs locally.
-# - Failures write status-<mode>.json, post a notification and email
-#   ALERT_EMAIL a short, redacted note.
+# Headless Claude never has a path to production secrets. This runner
+# does every step that needs the production env itself, and the env exists
+# only while those steps run, never while Claude does:
+#
+#   env: pending fixes, their notes and specs, the history, the weekend
+#        draft -> .reels/brief/ and scripts/reels/specs/   (env deleted)
+#   Claude, weekly only: picks a top 5 topic, or says why not
+#   env: the top 5 draft                                   (env deleted)
+#   Claude: writes the lines, renders, critiques (scripts/reels/claude.sh)
+#   checks: only the specs changed; node_modules reinstalled
+#   env: publishes each finished render; the weekend check (env deleted)
+#
+# Before any env is pulled, the clone must match origin/main exactly. The
+# env is pulled into an owner-only folder deleted right after, and each
+# script gets only the keys it needs (envkeys.sh). Nothing is committed or
+# pushed. Failures write status-<mode>.json, post a notification and email
+# ALERT_EMAIL a short, redacted note.
 
 set -euo pipefail
 
@@ -42,14 +44,15 @@ DATA="${PR_REELS_HOME:-$HOME/park-roulette-data/reels}"
 REPO="${PR_REELS_REPO:-$DATA/repo}"
 export PR_VERCEL_CWD="${PR_VERCEL_CWD:-$HOME/Documents/GitHub/park-roulette}"
 export CHROME_PATH="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-# The longest a Claude run may take before its whole process group is
+unset PR_REELS_ENV_FILE
+# The longest one Claude step may take before everything it started is
 # stopped (seconds).
 LIMIT="${PR_REELS_LIMIT:-$([ "$MODE" = weekly ] && echo 5400 || echo 2700)}"
 # For testing the runner only: the branch to run (always main from
 # launchd) and PR_REELS_EXTRA_PATH for stub commands.
 REF="${PR_REELS_REF:-main}"
-# Paths Claude may change; anything else changed fails the run.
-ALLOWED_RE='^(scripts/reels/specs/|data/reels-backlog\.json$)'
+# The only paths Claude may change; anything else changed fails the run.
+ALLOWED_RE='^(scripts/reels/specs/[0-9]{4}-[a-z0-9-]+\.(json|skip)|data/reels-backlog\.json)$'
 
 mkdir -p "$DATA/logs"
 STAMP="$(date +%Y-%m-%d-%H%M)"
@@ -106,43 +109,67 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Runs one of the runner's own scripts with only its keys.
+# The production env exists only between env_open and env_close.
+env_open() {
+  [ -z "$ENVDIR" ] || return 0
+  ENVDIR="$(mktemp -d "$DATA/env.XXXXXX")"
+  chmod 700 "$ENVDIR"
+  # shellcheck source=scripts/reels/envkeys.sh
+  . "$REPO/scripts/reels/envkeys.sh"
+  reels_env_pull "$ENVDIR"
+}
+env_close() {
+  [ -n "$ENVDIR" ] && rm -rf "$ENVDIR"
+  ENVDIR=""
+}
+
+# runenv <script> [args]: one reels script with only its keys (env open).
 runenv() {
   local name="$1"
   shift
+  [ -n "$ENVDIR" ] || {
+    echo "runenv: the env isn't open" >&2
+    return 70
+  }
   local f
   f="$(mktemp "$ENVDIR/script.XXXXXX")"
   # shellcheck disable=SC2046
   reels_env_filter "$ENVDIR/full.env" "$f" $(reels_env_keys "$name")
-  (cd "$REPO" && pnpm exec tsx --conditions react-server --env-file="$f" "scripts/reels/$name" "$@")
-  local code=$?
+  local code=0
+  (cd "$REPO" && pnpm exec tsx --conditions react-server --env-file="$f" "scripts/reels/$name" "$@") || code=$?
   rm -f "$f"
   return $code
 }
 
 LOCK="$DATA/lock"
 FAILING=0
-# alert <subject> <reason>: a notification, and an email when the env is here.
+# alert <subject> <reason>: a notification, and an email (the env is opened
+# just for it, and closed again).
 alert() {
   notify "$1"
-  if [ -n "$ENVDIR" ] && [ -f "$ENVDIR/full.env" ]; then
-    {
-      echo "$2"
-      echo
-      echo "Log on James's Mac: $LOG"
-      echo
-      echo "The last lines (secrets redacted):"
-      tail -n 25 "$LOG" 2>/dev/null | redact || true
-    } | runenv alert.mts "$1" >/dev/null 2>&1 ||
+  local body
+  body="$(
+    echo "$2"
+    echo
+    echo "Log on James's Mac: $LOG"
+    echo
+    echo "The last lines (secrets redacted):"
+    tail -n 25 "$LOG" 2>/dev/null | redact || true
+  )"
+  if [ -f "$REPO/scripts/reels/envkeys.sh" ] && [ -d "$REPO/node_modules" ] &&
+    env_open >/dev/null 2>&1; then
+    printf '%s\n' "$body" | runenv alert.mts "$1" >/dev/null 2>&1 ||
       echo "(couldn't email this; the notification and status file have it)"
+    env_close
   else
-    echo "(no env this run, so no email; the notification and status file have it)"
+    echo "(couldn't open the env to email this; the notification and status file have it)"
   fi
 }
 fail() {
   [ "$FAILING" = 1 ] && exit 1
   FAILING=1
   trap - ERR
+  env_close
   echo "FAILED: $1"
   status failed "$1"
   alert "Reels: the $MODE run failed" "The $MODE reels run on James's Mac failed: $1"
@@ -198,7 +225,8 @@ done
 fetched=0
 for attempt in $(seq 1 10); do
   if [ ! -d "$REPO/.git" ]; then
-    git clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$REPO" 2>/dev/null || true
+    git -c core.hooksPath=/dev/null clone --quiet --branch main \
+      https://github.com/jamesrstew/park-roulette.git "$REPO" 2>/dev/null || true
   fi
   if [ -d "$REPO/.git" ] && G fetch --quiet origin "$REF" 2>/dev/null; then
     fetched=1
@@ -210,26 +238,44 @@ done
 [ "$fetched" = 1 ] || fail "couldn't reach GitHub for five minutes"
 G checkout --quiet -B main "origin/$REF"
 G reset --quiet --hard "origin/$REF"
-G clean --quiet -fdx -e node_modules -e .reels
+cd "$REPO"
 echo "At $(G rev-parse --short HEAD): $(G log -1 --format=%s)"
-(cd "$REPO" && pnpm install --frozen-lockfile --prefer-offline >/dev/null) ||
-  fail "pnpm install failed"
+
+# node_modules from the lockfile, fresh (nothing a past run could have
+# left in it survives).
+reinstall() {
+  rm -rf "$REPO/node_modules"
+  (cd "$REPO" && pnpm install --frozen-lockfile --prefer-offline >/dev/null) ||
+    return 1
+}
+
+# Ignored files allowed in the clone: node_modules and the renders only.
+ignored_extra() {
+  G status --porcelain --ignored --untracked-files=all |
+    awk '/^!! /{print substr($0, 4)}' |
+    grep -Ev '^(node_modules/|\.reels/)' || true
+}
 
 # The clone must be exactly origin/<ref> before it runs anything with the env.
 verify_clean() {
   [ "$(G rev-parse HEAD)" = "$(G rev-parse "origin/$REF")" ] || return 1
   [ -z "$(G status --porcelain --untracked-files=all)" ] || return 1
   G diff --quiet "origin/$REF" -- || return 1
+  [ -z "$(ignored_extra)" ] || return 1
 }
+
+G clean --quiet -fdx -e /node_modules -e /.reels
+rm -rf "$REPO/.reels/brief"
+reinstall || fail "pnpm install failed"
 verify_clean || fail "the clone doesn't match origin/$REF before the run"
 
-# shellcheck source=scripts/reels/envkeys.sh
-. "$REPO/scripts/reels/envkeys.sh"
-ENVDIR="$(mktemp -d "$DATA/env.XXXXXX")"
-chmod 700 "$ENVDIR"
-reels_env_pull "$ENVDIR" || fail "couldn't pull the production env"
-export PR_REELS_ENV_FILE="$ENVDIR/full.env"
+BRIEF="$REPO/.reels/brief"
+mkdir -p "$BRIEF"
+TAG="$STAMP-$$"
 
+# --- Before Claude: every production step is the runner's -------------------
+
+env_open || fail "couldn't pull the production env"
 if [ "$MODE" = daily ]; then
   # Instagram numbers: a warning, until three runs in a row fail.
   FAILS_FILE="$DATA/insights-failures"
@@ -242,109 +288,141 @@ if [ "$MODE" = daily ]; then
       n=$(($(cat "$FAILS_FILE" 2>/dev/null || echo 0) + 1))
       echo "$n" >"$FAILS_FILE"
       echo "(couldn't read Instagram numbers this run: exit $code, $n in a row)"
-      if [ "$n" = 3 ]; then
-        alert "Reels: Instagram numbers failed 3 runs in a row" \
-          "reel:insights has failed on the last 3 daily runs (exit $code). The reels themselves are fine; the numbers on the reel pages and in the growth digest have stopped updating."
-      fi
+      [ "$n" = 3 ] && NOTE_INSIGHTS=1
       ;;
   esac
-
-  PENDING="$(bash "$REPO/scripts/reels/prod.sh" pending.mts --json)" ||
-    fail "couldn't check for flagged reels"
-  COUNT="$(printf '%s' "$PENDING" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);process.stdout.write(String(Array.isArray(j)?j.length:-1))}catch{process.stdout.write("-1")}})')"
-  [ "$COUNT" -ge 0 ] 2>/dev/null || fail "reel:pending didn't answer with a list"
-  if [ "$COUNT" = 0 ]; then
-    echo "No reels waiting on a fix."
-    status ok "nothing flagged"
-    echo "== Done ($(date))"
-    exit 0
-  fi
-  echo "$COUNT reel(s) waiting on a fix: running /reel-week fixes-only"
-  PROMPT="/reel-week fixes-only"
-else
-  PROMPT="/reel-week"
 fi
 
-# Headless Claude Code. dontAsk denies anything not allowed here, and reads
-# outside the clone are refused anyway (the denies below are a second
-# lock). Edit rules cover Write too. Only the project's settings load (none
-# of James's user permissions), and no MCP servers (no mail, no drive).
-# Claude Code's Bash sandbox isn't used: the only shell commands allowed
-# are the render (Chrome can't start inside another macOS sandbox) and the
-# reels scripts that need the database, Blob and Resend over the network,
-# so all of them would have to be excluded from it.
-OUT="$DATA/logs/$MODE-$STAMP.claude.txt"
-code=0
-(
-  cd "$REPO"
-  # On a timeout, Claude and every process it started, in any process
-  # group (Claude runs each Bash command in its own), are stopped.
-  /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$LIMIT" \
-    claude -p "$PROMPT" \
-    --permission-mode dontAsk \
-    --setting-sources project \
-    --strict-mcp-config \
-    --no-session-persistence \
-    --output-format text \
-    --allowedTools \
-    "Read(./**)" \
-    "Edit(./scripts/reels/specs/**)" "Edit(./data/reels-backlog.json)" \
-    "TodoWrite" "Agent" "Task" \
-    "Bash(pnpm reel:draft:*)" \
-    "Bash(pnpm reel:render:*)" \
-    "Bash(pnpm reel:publish:*)" \
-    "Bash(bash scripts/reels/prod.sh:*)" \
-    --disallowedTools \
-    "Edit(./scripts/reels/*.*)" "Edit(./src/**)" "Edit(./package.json)" \
-    "Edit(./pnpm-lock.yaml)" "Edit(./.githooks/**)" "Edit(./.git/**)" \
-    "Edit(./.claude/**)" "Edit(./launchd/**)" "Edit(./node_modules/**)" \
-    "Read(./.git/**)" "Read(~/.ssh/**)" "Read(~/.config/**)" \
-    "Read(~/.vercel/**)" "Read(~/Library/**)" "Read(~/Documents/**)" \
-    "Read(~/.claude/**)" "Read(~/.netrc)" "Read(~/.npmrc)" \
-    "Read(~/park-roulette-data/reels/env.*/**)" \
-    "Read(//private/var/folders/**)" "Read(//var/folders/**)" \
-    "Bash(git:*)" "Bash(vercel:*)" "Bash(curl:*)" \
-    "WebFetch" "WebSearch" \
-    </dev/null >"$OUT" 2>&1
-) || code=$?
-cat "$OUT"
-# Nothing Claude started may outlive it: anything still running in the
-# clone is stopped, and if something won't stop, the lock stays held (a
-# run that dies leaves a stale lock that the next run takes after 4 hours).
-sweep_clone() {
+runenv pending.mts --json >"$BRIEF/pending.json" ||
+  fail "couldn't check for flagged reels"
+PENDING_IDS="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(j))process.exit(1);for(const r of j)if(/^[a-z0-9][a-z0-9-]{2,60}$/.test(r.id))console.log(r.id)' "$BRIEF/pending.json")" ||
+  fail "reel:pending didn't answer with a list"
+# Each flagged reel: James's notes, and its published spec back on disk.
+for id in $PENDING_IDS; do
+  runenv revise.mts "$id" --write-spec --json >"$BRIEF/fix-$id.json" ||
+    fail "couldn't read James's notes on $id"
+done
+
+WEEKEND_ID=""
+COUNTDOWN_ID=""
+if [ "$MODE" = weekly ]; then
+  runenv history.mts >"$BRIEF/history.txt" || fail "couldn't read the reel history"
+  # The weekend reel's draft, from the stored events.
+  code=0
+  runenv draft.mts --source events --force >"$BRIEF/draft-weekend.txt" 2>&1 || code=$?
+  WEEKEND_ID="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-weekend.txt" | head -1)"
+  if [ "$code" != 0 ] || [ -z "$WEEKEND_ID" ]; then
+    WID="$(runenv check-week.mts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).id))')"
+    WHY="$(grep 'reel:draft:' "$BRIEF/draft-weekend.txt" | head -1 | sed 's/^.*reel:draft: //' | head -c 280)"
+    printf '%s\n' "${WHY:-the drafter stopped}" >"$REPO/scripts/reels/specs/$WID.skip"
+    echo "No weekend reel this week: ${WHY:-the drafter stopped}"
+  fi
+  # Where Claude writes its top 5 choice (or why not this week).
+  COUNTDOWN_WEEK="$(node -e 'const d=new Date();const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));t.setUTCDate(t.getUTCDate()+((8-t.getUTCDay())%7));console.log(t.toISOString().slice(0,10))')"
+  TOPIC_FILE="scripts/reels/specs/$COUNTDOWN_WEEK-topic.json"
+  printf '{"topicFile":"%s","weekendId":"%s","fixes":[%s]}\n' "$TOPIC_FILE" \
+    "$WEEKEND_ID" "$(for id in $PENDING_IDS; do printf '"%s",' "$id"; done | sed 's/,$//')" \
+    >"$BRIEF/run.json"
+else
+  printf '{"fixes":[%s]}\n' \
+    "$(for id in $PENDING_IDS; do printf '"%s",' "$id"; done | sed 's/,$//')" \
+    >"$BRIEF/run.json"
+fi
+env_close
+
+if [ "$MODE" = daily ] && [ -z "$PENDING_IDS" ]; then
+  echo "No reels waiting on a fix."
+  [ "${NOTE_INSIGHTS:-0}" = 1 ] &&
+    alert "Reels: Instagram numbers failed 3 runs in a row" \
+      "reel:insights has failed on the last 3 daily runs. The reels themselves are fine; the numbers on the reel pages and in the growth digest have stopped updating."
+  status ok "nothing flagged"
+  echo "== Done ($(date))"
+  exit 0
+fi
+
+# --- Claude, with no env anywhere --------------------------------------------
+
+# Nothing Claude started may outlive it. Its processes carry PR_REELS_RUN
+# in their environment; anything still running with it is stopped, and if
+# something won't stop, the lock stays held (a stale lock clears in 4 h).
+sweep() {
   local left
   for sig in TERM TERM KILL; do
-    left="$(cd "$DATA" && /usr/sbin/lsof -a -d cwd -Fpn 2>/dev/null |
-      awk -v repo="$REPO" '/^p/{p=substr($0,2)} /^n/{n=substr($0,2); if (n==repo || index(n, repo "/")==1) print p}' |
-      grep -vx "$$" || true)"
+    left="$(ps eww -axo pid=,command= 2>/dev/null |
+      awk -v tag="PR_REELS_RUN=$TAG" -v me="$$" 'index($0, tag) && $1 != me {print $1}' || true)"
     [ -z "$left" ] && return 0
     echo "Stopping what Claude left running ($sig): $(echo "$left" | tr '\n' ' ')"
     # shellcheck disable=SC2086
     kill "-$sig" $left 2>/dev/null || true
     sleep 3
   done
-  left="$(cd "$DATA" && /usr/sbin/lsof -a -d cwd -Fpn 2>/dev/null |
-    awk -v repo="$REPO" '/^p/{p=substr($0,2)} /^n/{n=substr($0,2); if (n==repo || index(n, repo "/")==1) print p}' |
-    grep -vx "$$" || true)"
+  left="$(ps eww -axo pid=,command= 2>/dev/null |
+    awk -v tag="PR_REELS_RUN=$TAG" -v me="$$" 'index($0, tag) && $1 != me {print $1}' || true)"
   [ -z "$left" ]
 }
-cd "$DATA"
-if ! sweep_clone; then
-  HAVE_LOCK=0
-  fail "processes Claude started wouldn't stop; the lock stays held"
+
+# run_claude <prompt>: one headless step; the env must be closed.
+run_claude() {
+  [ -z "$ENVDIR" ] || fail "refusing to start Claude while the env exists"
+  local out="$DATA/logs/$MODE-$STAMP.claude-$1.txt"
+  local code=0
+  echo "-- Claude: /reel-week $1"
+  PR_REELS_RUN="$TAG" /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$LIMIT" \
+    bash "$REPO/scripts/reels/claude.sh" "$REPO" "/reel-week $1" \
+    </dev/null >"$out" 2>&1 || code=$?
+  cat "$out"
+  if ! sweep; then
+    HAVE_LOCK=0
+    fail "processes Claude started wouldn't stop; the lock stays held"
+  fi
+  [ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s; it and everything it started were stopped"
+  [ "$code" = 0 ] || fail "claude exited $code"
+  # Nothing but the specs and the backlog may have changed, ignored files
+  # included (only node_modules and the renders may be there).
+  local bad
+  bad="$(G status --porcelain --untracked-files=all | cut -c4- | grep -Ev "$ALLOWED_RE" || true)"
+  [ -z "$bad" ] || fail "files outside the specs changed: $(echo "$bad" | head -5 | tr '\n' ' ')"
+  G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ':!data/reels-backlog.json' ||
+    fail "tracked files outside the specs differ from origin/$REF"
+  bad="$(ignored_extra)"
+  [ -z "$bad" ] || fail "unexpected files appeared: $(echo "$bad" | head -5 | tr '\n' ' ')"
+  return 0
+}
+
+if [ "$MODE" = weekly ]; then
+  run_claude topic
+  # The top 5: Claude's choice, checked, then drafted by the runner.
+  if [ -f "$REPO/$TOPIC_FILE" ]; then
+    PICK="$(node -e '
+      const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      if (j.skip) { console.log("SKIP"); process.exit(0); }
+      const ok = typeof j.topic === "string" && /^[A-Za-z0-9 ,&'"'"'-]{3,60}$/.test(j.topic)
+        && ["parks", "indoor"].includes(j.source ?? "parks");
+      if (!ok) process.exit(3);
+      console.log(`${j.source ?? "parks"}\t${j.topic}`);' "$REPO/$TOPIC_FILE")" ||
+      fail "the top 5 choice in $TOPIC_FILE isn't a topic and source"
+    if [ "$PICK" != SKIP ]; then
+      env_open || fail "couldn't pull the production env"
+      code=0
+      runenv draft.mts --source "${PICK%%$'\t'*}" --topic "${PICK#*$'\t'}" --force \
+        >"$BRIEF/draft-countdown.txt" 2>&1 || code=$?
+      env_close
+      COUNTDOWN_ID="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-countdown.txt" | head -1)"
+      [ "$code" = 0 ] && [ -n "$COUNTDOWN_ID" ] ||
+        echo "(the top 5 draft stopped: $(grep 'reel:draft:' "$BRIEF/draft-countdown.txt" | head -1))"
+    fi
+  fi
+  printf '{"topicFile":"%s","weekendId":"%s","countdownId":"%s","fixes":[%s]}\n' \
+    "$TOPIC_FILE" "$WEEKEND_ID" "$COUNTDOWN_ID" \
+    "$(for id in $PENDING_IDS; do printf '"%s",' "$id"; done | sed 's/,$//')" \
+    >"$BRIEF/run.json"
+  run_claude write
+else
+  run_claude fixes
 fi
-cd "$REPO"
-[ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s; it and everything it started were stopped"
-[ "$code" = 0 ] || fail "claude exited $code"
 
-# Nothing outside the specs and the backlog may have changed.
-BAD="$(G status --porcelain --untracked-files=all | cut -c4- | grep -Ev "$ALLOWED_RE" || true)"
-[ -z "$BAD" ] || fail "files outside the specs changed during the run: $(echo "$BAD" | head -5 | tr '\n' ' ')"
-G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ':!data/reels-backlog.json' ||
-  fail "tracked files outside the specs differ from origin/$REF after the run"
-
-# Specs Claude wrote or fixed: archived here (not pushed; the reels table
-# holds the published copy, which reel:revise --write-spec restores).
+# Specs Claude wrote or fixed: archived here (the reels table holds the
+# published copy, which reel:revise --write-spec restores).
 CHANGED="$(G status --porcelain --untracked-files=all | cut -c4- | grep -E "$ALLOWED_RE" || true)"
 if [ -n "$CHANGED" ]; then
   ARCH="$DATA/specs-archive/$STAMP"
@@ -355,25 +433,52 @@ if [ -n "$CHANGED" ]; then
   echo "Archived $(echo "$CHANGED" | wc -l | tr -d ' ') spec file(s) to $ARCH"
 fi
 
+# --- After Claude: fresh node_modules, then the runner publishes --------------
+
+reinstall || fail "pnpm install failed after Claude"
+[ -z "$(ignored_extra)" ] || fail "unexpected files in the clone after Claude"
+
+PUBLISHED=""
+PROBLEMS=""
+env_open || fail "couldn't pull the production env to publish"
+for id in $PENDING_IDS $WEEKEND_ID $COUNTDOWN_ID; do
+  [ -n "$id" ] || continue
+  if [ -f "$REPO/scripts/reels/specs/$id.skip" ]; then continue; fi
+  if [ ! -f "$REPO/.reels/$id/render.json" ]; then
+    PROBLEMS="$PROBLEMS $id (no finished render)"
+    continue
+  fi
+  if runenv publish.mts ".reels/$id" "scripts/reels/specs/$id.json"; then
+    PUBLISHED="$PUBLISHED $id"
+  else
+    PROBLEMS="$PROBLEMS $id (publish refused it)"
+  fi
+done
+
 # The weekly run's real result: is the weekend reel published, or is there
 # a written reason it isn't?
 if [ "$MODE" = weekly ]; then
   CHECK="$(runenv check-week.mts)" || fail "couldn't check for this week's weekend reel"
   WID="$(printf '%s' "$CHECK" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write(j.exists?"":j.id)})')"
-  if [ -n "$WID" ]; then
-    SKIP="$REPO/scripts/reels/specs/$WID.skip"
-    if [ -f "$SKIP" ]; then
-      WHY="$(head -c 300 "$SKIP" | tr '\n' ' ')"
-      echo "No weekend reel this week: $WHY"
-      status ok "no weekend reel: $WHY"
-      notify "Reels: no weekend reel this week ($WHY)"
-      echo "== Done ($(date))"
-      exit 0
-    fi
-    fail "the run ended without publishing $WID and without a reason ($WID.skip)"
+fi
+env_close
+
+[ "${NOTE_INSIGHTS:-0}" = 1 ] &&
+  alert "Reels: Instagram numbers failed 3 runs in a row" \
+    "reel:insights has failed on the last 3 daily runs. The reels themselves are fine; the numbers on the reel pages and in the growth digest have stopped updating."
+
+if [ "$MODE" = weekly ] && [ -n "${WID:-}" ]; then
+  SKIP="$REPO/scripts/reels/specs/$WID.skip"
+  if [ -f "$SKIP" ]; then
+    WHY="$(head -c 300 "$SKIP" | tr '\n' ' ')"
+    echo "No weekend reel this week: $WHY"
+    notify "Reels: no weekend reel this week ($WHY)"
+  else
+    fail "the run ended without publishing $WID and without a reason ($WID.skip)${PROBLEMS:+; also:$PROBLEMS}"
   fi
 fi
+[ -z "$PROBLEMS" ] || fail "not published:$PROBLEMS"
 
-status ok "$(tail -n 1 "$OUT" | head -c 200)"
+status ok "published:${PUBLISHED:- nothing}"
 notify "Reels $MODE run done"
-echo "== Done ($(date))"
+echo "== Done ($(date)): published${PUBLISHED:- nothing}"

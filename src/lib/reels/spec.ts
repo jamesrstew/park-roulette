@@ -361,6 +361,16 @@ export function renderProblems(
     if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);
     if (it.icon2 !== undefined && !isIcon(it.icon2))
       out.push(`${at}: icon2 "${it.icon2}" isn't in the kit`);
+    // No reel's line carries a time, a price or "free" (they're data, and
+    // a price never goes on screen).
+    for (const [k, v] of [
+      ["say", it.say],
+      ["sayKid", it.sayKid ?? ""],
+    ] as const)
+      if (EVENT_DATA_WORDS.test(v))
+        out.push(
+          `${at}: ${k} has a time, a price or "free": the chips carry the time, and a price never goes on screen`,
+        );
     if (spec.kind === "weekend") {
       if (!it.when?.trim())
         out.push(
@@ -380,15 +390,6 @@ export function renderProblems(
         out.push(
           `${at}: name "${it.name}" uses words that aren't in its title ("${it.asListed}"). Cut the title; never retitle an event`,
         );
-      for (const [k, v] of [
-        ["say", it.say],
-        ["sayKid", it.sayKid ?? ""],
-      ] as const) {
-        if (EVENT_DATA_WORDS.test(v))
-          out.push(
-            `${at}: ${k} has a time, a price or "free": the chips carry the time, and a price never goes on screen`,
-          );
-      }
       if (it.say.trim() && !FAMILY_WORDS.test(it.say))
         out.push(
           `${at}: say is our family talking: say "we", "our kids" or "us"`,

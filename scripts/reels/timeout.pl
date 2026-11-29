@@ -2,14 +2,16 @@
 # perl scripts/reels/timeout.pl <seconds> <command...>
 #
 # Runs a command (headless Claude, for scripts/reels/run.sh) and, past the
-# time limit, stops it and everything it started. Claude Code runs each
-# Bash command in a process group of its own, so killing Claude's group
-# isn't enough: the whole tree of descendants is found first and every
-# process group in it is stopped (TERM, then KILL), until none is left.
-# Exits with the command's code, or 142 when it was stopped.
+# time limit or when this is told to stop (TERM, INT, HUP), stops it and
+# everything it started. Claude Code runs each Bash command in a process
+# group of its own, so killing Claude's group isn't enough: the whole tree
+# of descendants is found first (before an orphan loses its parent), and
+# every process group in it is stopped. Later rounds signal only what was
+# found in the first one and is still alive, so a reused process id is
+# never hit. Exits with the command's code, 142 when it timed out, or 143
+# when it was told to stop.
 use strict;
 use warnings;
-use POSIX ();
 
 my $limit = shift @ARGV or die "usage: timeout.pl <seconds> <command...>\n";
 my $pid = fork() // die "fork: $!";
@@ -18,8 +20,6 @@ if (!$pid) {
   exec @ARGV or die "exec: $!";
 }
 
-# Every descendant of a process, found before anything is killed (an
-# orphan's parent becomes launchd and the trail is lost).
 sub tree {
   my @out;
   my @todo = (shift);
@@ -33,24 +33,34 @@ sub tree {
 }
 
 sub stop_all {
-  my %seen;
-  for my $round (1 .. 5) {
-    my @all = grep { kill 0, $_ } ($pid, tree($pid), keys %seen);
-    last unless @all;
-    $seen{$_} = 1 for @all;
+  my $me = getpgrp(0);
+  my @pids = grep { kill 0, $_ } ($pid, tree($pid));
+  my %groups;
+  for my $p (@pids) {
+    my $g = getpgrp($p);
+    $groups{$g} = 1 if defined $g && $g > 1 && $g != $me;
+  }
+  for my $round (1 .. 4) {
     my $sig = $round < 3 ? "TERM" : "KILL";
-    my %groups;
-    for my $p (@all) {
-      my $g = getpgrp($p);
-      $groups{$g} = 1 if defined $g && $g > 1 && $g != getpgrp(0);
-    }
-    kill $sig, -$_ for keys %groups;
-    kill $sig, @all;
+    my @g = grep { kill 0, -$_ } keys %groups;
+    my @p = grep { kill 0, $_ } @pids;
+    last unless @g || @p;
+    kill $sig, -$_ for @g;
+    kill $sig, @p;
     sleep 3;
   }
 }
 
-$SIG{ALRM} = sub { stop_all(); exit 142; };
+my $stopping = 0;
+sub stop_and_exit {
+  my $code = shift;
+  return if $stopping++;
+  alarm 0;
+  stop_all();
+  exit $code;
+}
+$SIG{ALRM} = sub { stop_and_exit(142) };
+$SIG{$_} = sub { stop_and_exit(143) } for qw(TERM INT HUP);
 alarm $limit;
 waitpid($pid, 0);
 my $code = $? & 127 ? 128 + ($? & 127) : $? >> 8;

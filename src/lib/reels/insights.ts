@@ -271,17 +271,25 @@ export function compareReels(
   mine: ReelNumbers,
   past: readonly ReelNumbers[],
 ): string | null {
-  const scores = past.map(keepScore).sort((a, b) => a - b);
+  // Saves and shares Instagram didn't give can't be compared.
+  const known = (n: ReelNumbers) => n.saved != null && n.shares != null;
+  if (!known(mine)) return null;
+  const scores = past
+    .filter(known)
+    .map(keepScore)
+    .sort((a, b) => a - b);
   if (scores.length < 2) return null;
   const me = keepScore(mine);
+  // Nobody saved or shared any of them: nothing to say yet.
+  if (me === 0 && scores[scores.length - 1] === 0) return null;
   const mid = scores[Math.floor(scores.length / 2)];
   return me > scores[scores.length - 1]
-    ? "Best yet!"
+    ? "Best first week yet!"
     : me >= mid * 1.25 && me > mid
-      ? "Better than most of ours."
+      ? "A better first week than most of ours."
       : me <= mid * 0.75
-        ? "Quieter than usual for us."
-        : "About average for us.";
+        ? "A quieter first week than usual for us."
+        : "About an average first week for us.";
 }
 
 /** The numbers James reads first, in order, with their labels. */

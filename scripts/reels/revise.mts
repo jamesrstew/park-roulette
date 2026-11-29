@@ -35,10 +35,11 @@ if (!row || !spec) {
 // (never over a file that's there: that one may hold an edit in progress).
 if (process.argv.includes("--write-spec")) {
   const file = join(SPECS, `${id}.json`);
-  if (existsSync(file)) console.log(`(${file} is already here; left as it is)`);
+  if (existsSync(file))
+    console.error(`(${file} is already here; left as it is)`);
   else {
     writeFileSync(file, JSON.stringify(row.spec, null, 2) + "\n");
-    console.log(`(wrote ${file} from the published version)`);
+    console.error(`(wrote ${file} from the published version)`);
   }
 }
 

@@ -25,10 +25,11 @@ case "$name" in
     exit 64
     ;;
 esac
-# James's say-so flags are his: the unattended run never uses them.
+# James's say-so flags are his: never with a shared env file (any
+# spelling publish.mts could read, --flag or --flag=value).
 if [ -n "${PR_REELS_ENV_FILE:-}" ]; then
   for a in "$@"; do
-    case "$a" in --force-posted | --keep-flagged)
+    case "$a" in --force-posted | --force-posted=* | --keep-flagged | --keep-flagged=*)
       echo "prod.sh: $a is only for a run James asked for by hand" >&2
       exit 64
       ;;
@@ -45,7 +46,12 @@ D="$(mktemp -d)"
 chmod 700 "$D"
 trap 'rm -rf "$D"' EXIT INT TERM HUP
 FULL="${PR_REELS_ENV_FILE:-}"
-if [ -z "$FULL" ] || [ ! -r "$FULL" ]; then
+if [ -n "$FULL" ] && [ ! -r "$FULL" ]; then
+  # Named but gone: never quietly pull a fresh one instead.
+  echo "prod.sh: PR_REELS_ENV_FILE is set but can't be read" >&2
+  exit 65
+fi
+if [ -z "$FULL" ]; then
   reels_env_pull "$D" || exit 65
   FULL="$D/full.env"
 fi

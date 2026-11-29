@@ -204,6 +204,8 @@ async function draftWeekend(source: Source) {
     picks,
   });
   writeFileSync(out, JSON.stringify(spec, null, 2) + "\n");
+  // For the scheduled runner: which spec this made.
+  console.log(`SPEC_ID=${id}`);
   console.log(
     `Drafted ${out}\n(${weekend.from} to ${weekend.to}: ${picks.length} of ${pool} weekend events)\n`,
   );
@@ -268,6 +270,8 @@ async function main() {
 
   const spec = draftSpec({ id, week, topic, source, kind: "countdown", picks });
   writeFileSync(out, JSON.stringify(spec, null, 2) + "\n");
+  // For the scheduled runner: which spec this made.
+  console.log(`SPEC_ID=${id}`);
 
   const backlog = json<{ topic: string; hook?: string }[]>(
     "data/reels-backlog.json",

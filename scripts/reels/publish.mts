@@ -53,6 +53,11 @@ function fail(msg: string): never {
 
 async function main() {
   const args = process.argv.slice(2);
+  // Exactly these flags, in exactly this spelling (prod.sh refuses James's
+  // two say-so flags in any spelling in a shared-env run).
+  const FLAGS = new Set(["--dry-run", "--keep-flagged", "--force-posted"]);
+  const odd = args.filter((a) => a.startsWith("-") && !FLAGS.has(a));
+  if (odd.length) fail(`unknown flag ${odd.join(", ")}`);
   const dryRun = args.includes("--dry-run");
   const [outArg, specArg] = args.filter((a) => !a.startsWith("--"));
   if (!outArg || !specArg)

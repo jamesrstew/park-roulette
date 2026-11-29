@@ -5,7 +5,7 @@ import {
   type TraitKind,
 } from "@/lib/park-profiles";
 import type { Tier } from "@/lib/familiarity";
-import type { WeekendEvent } from "./events";
+import { sendLine, type WeekendEvent } from "./events";
 import { captionLine, type ReelItem, type ReelSpecInput } from "./spec";
 
 export type { WeekendEvent };
@@ -282,7 +282,9 @@ export function draftSpec(o: {
     ...(o.kind === "countdown" ? { drum: "And #1 is..." } : {}),
     // A weekend caption starts as its event list, made from the chips: the
     // writer adds the hook above and the question and hashtags below.
-    end: "",
+    // The weekend's send names its day, from the events (lib/reels/events.ts).
+    end:
+      o.kind === "weekend" ? sendLine(o.picks as readonly WeekendEvent[]) : "",
     items,
     caption: o.kind === "weekend" ? items.map(captionLine).join("\n") : "",
     songMood: "",

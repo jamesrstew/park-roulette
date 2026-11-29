@@ -75,11 +75,34 @@ function daysIn(d: EventDate, w: { from: string; to: string }): string[] {
 /** The big chip: at most this many characters (it's 84 px Shantell Sans). */
 export const WHEN_CHARS = 16;
 
+const DAY_NAMES: Record<string, string> = {
+  FRI: "Friday",
+  SAT: "Saturday",
+  SUN: "Sunday",
+};
+
+/**
+ * The end card's send, naming the day from the events: "Send this to
+ * your\nSaturday crew." when every event is on one day, "weekend crew"
+ * when they span days.
+ */
+export function sendLine(picks: readonly Pick<WeekendEvent, "when">[]): string {
+  const days = new Set<string>();
+  for (const p of picks) {
+    if (/ALL WEEKEND| to /.test(p.when))
+      ["FRI", "SAT", "SUN"].forEach((d) => days.add(d));
+    for (const d of p.when.match(/\b(FRI|SAT|SUN)\b/g) ?? []) days.add(d);
+  }
+  const one = days.size === 1 ? DAY_NAMES[[...days][0]] : null;
+  return `Send this to your\n${one ?? "weekend"} crew.`;
+}
+
 /**
  * The card's time, from the stored dates only: "SAT 10 AM", "SAT 10 AM +
- * 2 PM", "SAT + SUN 11 AM" (same start both days), "FRI to SUN" (three
- * days, or times that differ), "SAT" (no time printed). Never longer than
- * WHEN_CHARS: past that, the times go and the days stay.
+ * 2 PM", "SAT + SUN 11 AM" (same start both days), "ALL WEEKEND" (Friday
+ * to Sunday: a drop-in), "SAT" (no time printed), with a shared start
+ * time when there is one. Never longer than WHEN_CHARS: past that, the
+ * times go and the days stay.
  */
 export function whenChip(
   dates: readonly EventDate[],
@@ -95,7 +118,9 @@ export function whenChip(
       ? DAY3[weekdayOf(days[0])]
       : days.length === 2
         ? `${DAY3[weekdayOf(days[0])]} + ${DAY3[weekdayOf(days[1])]}`
-        : `${DAY3[weekdayOf(days[0])]} to ${DAY3[weekdayOf(days.at(-1)!)]}`;
+        : days.length === 3
+          ? "ALL WEEKEND"
+          : `${DAY3[weekdayOf(days[0])]} to ${DAY3[weekdayOf(days.at(-1)!)]}`;
   const starts = [...new Set(occ.map((o) => o.start ?? ""))];
   const t = (s: string) => clock(s).toUpperCase();
   let full = label;

@@ -8,6 +8,7 @@ CREATE TABLE "reel_insights" (
 --> statement-breakpoint
 ALTER TABLE "reels" ADD COLUMN "ig_media_id" text;--> statement-breakpoint
 ALTER TABLE "reels" ADD COLUMN "ig_permalink" text;--> statement-breakpoint
+ALTER TABLE "reels" ADD COLUMN "ig_posted_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "reels" ADD COLUMN "ig_rejected" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "reels" ADD COLUMN "ig_gone_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "reel_insights" ADD CONSTRAINT "reel_insights_reel_id_reels_id_fk" FOREIGN KEY ("reel_id") REFERENCES "public"."reels"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

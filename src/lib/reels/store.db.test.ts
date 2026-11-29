@@ -233,24 +233,37 @@ describe.skipIf(!local)("reels, against Postgres", () => {
     expect(await store.setReelMedia(ID, "3001", null)).toBe(false);
   });
 
-  it("reads each reel's numbers as of a week after posting", async () => {
+  it("reads each reel's numbers a week after its Reel went up", async () => {
     await store.upsertReel(input());
     await store.setPosted(ID, true);
-    await q(
-      `update reels set posted_at = now() - interval '10 days' where id = '${ID}'`,
+    // The Reel went up 10 days ago (James tapped Posted later: ignored).
+    await store.setReelMedia(
+      ID,
+      "m",
+      null,
+      new Date(Date.now() - 10 * 86_400_000),
     );
-    for (const [daysAgo, views] of [
-      [9, 100],
-      [3, 700],
-      [1, 900],
-    ])
-      await q(
+    const snap = (media: string, daysAgo: number, views: number) =>
+      q(
         `insert into reel_insights (reel_id, ig_media_id, metrics, fetched_at)
-         values ('${ID}', 'm', '{"views": ${views}}', now() - interval '${daysAgo} days')`,
+         values ('${ID}', '${media}', '{"views": ${views}}', now() - interval '${daysAgo} days')`,
       );
-    // Day 7 is three days ago: the first snapshot from then on.
+    await snap("m", 9.5, 100);
+    await snap("wrong", 3.5, 555);
+    await snap("m", 3, 700);
+    await snap("m", 0.5, 900);
+    // Day 7 is three days ago: the first snapshot of its own Reel from then.
     expect((await store.numbersAtAge([ID])).get(ID)).toEqual({ views: 700 });
+    // Read only on day 9.5 (outside days 7 to 9): not the same age.
+    await q(
+      `delete from reel_insights where reel_id = '${ID}' and metrics->>'views' = '700'`,
+    );
+    expect((await store.numbersAtAge([ID])).has(ID)).toBe(false);
     // Too young for day 14.
     expect((await store.numbersAtAge([ID], 14)).has(ID)).toBe(false);
+    // The newest numbers are its own Reel's too.
+    expect((await store.latestInsights([ID])).get(ID)?.metrics).toEqual({
+      views: 900,
+    });
   });
 });

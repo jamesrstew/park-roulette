@@ -88,7 +88,12 @@ if (waiting.length) {
     for (const p of pairs) {
       const ok = dryRun
         ? true
-        : await setReelMedia(p.reelId, p.media.id, p.media.permalink ?? null);
+        : await setReelMedia(
+            p.reelId,
+            p.media.id,
+            p.media.permalink ?? null,
+            p.media.timestamp ? new Date(p.media.timestamp) : null,
+          );
       console.log(
         `${ok === "taken" ? "Already another reel's" : ok ? "Matched" : "Already matched"}: ${p.reelId} to ${p.media.permalink ?? p.media.id} (captions ${Math.round(p.score * 100)}% alike)${dryRun ? " [dry run]" : ""}`,
       );

@@ -6,6 +6,7 @@ import {
   comingWeekend,
   eventIcons,
   weekendLabel,
+  sendLine,
   weekendDataProblems,
   weekendPicks,
   weekOfWeekend,
@@ -131,7 +132,7 @@ describe("chips come from data", () => {
         [{ day: "2026-12-01", end_day: "2026-12-20", start: "16:00" }],
         WK,
       ),
-    ).toBe("FRI to SUN 4 PM");
+    ).toBe("ALL WEEKEND 4 PM");
     // Dates outside the weekend don't count.
     expect(
       whenChip(
@@ -332,7 +333,14 @@ describe("weekendPicks", () => {
     const r = parseSpec(spec);
     if (!r.ok) throw new Error(r.problems.join("; "));
     expect(r.spec.kind).toBe("weekend");
-    expect(r.spec.end).toBe("");
+    // Friday, Saturday and Sunday events: the send names the weekend.
+    expect(r.spec.end).toBe("Send this to your\nweekend crew.");
+    expect(sendLine([{ when: "SAT 10 AM" }, { when: "SAT" }])).toBe(
+      "Send this to your\nSaturday crew.",
+    );
+    expect(sendLine([{ when: "ALL WEEKEND" }])).toBe(
+      "Send this to your\nweekend crew.",
+    );
     expect(r.spec.sub).toBe("Dec 4 to 6");
     expect(r.spec.items.map((i) => [i.n, i.kind, i.when, i.say])).toEqual([
       [1, "event", "FRI 3 PM", ""],

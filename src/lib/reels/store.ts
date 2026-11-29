@@ -244,11 +244,18 @@ export async function setReelMedia(
   id: string,
   mediaId: string,
   permalink: string | null,
+  /** When the Reel went up on Instagram (its timestamp), when known. */
+  postedOnIg: Date | null = null,
 ): Promise<boolean | "taken"> {
   try {
     const done = await db
       .update(reels)
-      .set({ igMediaId: mediaId, igPermalink: permalink, igGoneAt: null })
+      .set({
+        igMediaId: mediaId,
+        igPermalink: permalink,
+        igPostedAt: postedOnIg,
+        igGoneAt: null,
+      })
       // A match only while there is none, or the matched Reel is gone (a
       // relink); in one statement, so two runs can't both win.
       .where(
@@ -340,6 +347,14 @@ export async function latestInsights(
       fetchedAt: reelInsights.fetchedAt,
     })
     .from(reelInsights)
+    // Only the reel's current Reel (not one it was matched to by mistake).
+    .innerJoin(
+      reels,
+      and(
+        eq(reels.id, reelInsights.reelId),
+        eq(reels.igMediaId, reelInsights.igMediaId),
+      ),
+    )
     .where(inArray(reelInsights.reelId, [...ids]))
     .orderBy(reelInsights.reelId, desc(reelInsights.fetchedAt));
   return new Map(
@@ -354,8 +369,10 @@ export async function latestInsights(
 export const COMPARE_DAYS = 7;
 
 /**
- * Each reel's numbers as of `days` after it was posted: its first snapshot
- * from then on. A reel younger than that (or never read since) has none.
+ * Each reel's numbers as of `days` after its Reel went up (its Instagram
+ * time, else when James tapped Posted): its first snapshot between day
+ * `days` and two days later, of its current Reel. None when it's younger,
+ * or wasn't read in that window (a late reading isn't the same age).
  */
 export async function numbersAtAge(
   ids: readonly string[],
@@ -368,11 +385,18 @@ export async function numbersAtAge(
       metrics: reelInsights.metrics,
     })
     .from(reelInsights)
-    .innerJoin(reels, eq(reels.id, reelInsights.reelId))
+    .innerJoin(
+      reels,
+      and(
+        eq(reels.id, reelInsights.reelId),
+        eq(reels.igMediaId, reelInsights.igMediaId),
+      ),
+    )
     .where(
       and(
         inArray(reelInsights.reelId, [...ids]),
-        sql`${reelInsights.fetchedAt} >= coalesce(${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days})`,
+        sql`${reelInsights.fetchedAt} >= coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days})`,
+        sql`${reelInsights.fetchedAt} < coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days + 2})`,
       ),
     )
     .orderBy(reelInsights.reelId, reelInsights.fetchedAt);

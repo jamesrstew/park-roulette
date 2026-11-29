@@ -247,6 +247,22 @@ describe("reel specs", () => {
     ]);
   });
 
+  it("no reel's line has a time or a price, countdowns included", () => {
+    expect(
+      problems(
+        spec((s) => (s.items[0].say = "We go at 9 am.\nEvery time.")),
+      ).join(" "),
+    ).toMatch(/a time, a price or "free"/);
+  });
+
+  it("our big kid counts as our family talking", () => {
+    expect(
+      wk(
+        (s) => (s.items[2].say = "Our big kid\nwould draw\ncartoons all day."),
+      ),
+    ).toEqual([]);
+  });
+
   it("a weekend line is our family talking, not a list of things", () => {
     expect(
       wk((s) => (s.items[0].say = "Santa's mailbox.\nSo good.")).join(" "),

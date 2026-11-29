@@ -1,5 +1,5 @@
 {
-  "id": "7323cf7e-4f0e-4bbb-9e6a-6086612f2b40",
+  "id": "724ecb66-513a-4bc3-be91-02e936b545ff",
   "prevId": "cbce7354-226c-417d-9d84-a30b65f91b5e",
   "version": "7",
   "dialect": "postgresql",
@@ -3363,6 +3363,12 @@
         "ig_permalink": {
           "name": "ig_permalink",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ig_posted_at": {
+          "name": "ig_posted_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

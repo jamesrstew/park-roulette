@@ -175,7 +175,13 @@ export async function linkReel(input: {
       throw new UserError(
         "We couldn't find that reel in our last 100 posts. Is it a reel from @park_roulette?",
       );
-    const done = await setReelMedia(id, hit.id, hit.permalink ?? null);
+    const at = hit.timestamp ? new Date(hit.timestamp) : null;
+    const done = await setReelMedia(
+      id,
+      hit.id,
+      hit.permalink ?? null,
+      at && !Number.isNaN(at.getTime()) ? at : null,
+    );
     if (done === "taken")
       throw new UserError("That post is already linked to another reel.");
     if (!done) throw new UserError("This reel was just matched. Reload.");
