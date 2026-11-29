@@ -232,4 +232,25 @@ describe.skipIf(!local)("reels, against Postgres", () => {
     // While matched and not gone, it can't be overwritten.
     expect(await store.setReelMedia(ID, "3001", null)).toBe(false);
   });
+
+  it("reads each reel's numbers as of a week after posting", async () => {
+    await store.upsertReel(input());
+    await store.setPosted(ID, true);
+    await q(
+      `update reels set posted_at = now() - interval '10 days' where id = '${ID}'`,
+    );
+    for (const [daysAgo, views] of [
+      [9, 100],
+      [3, 700],
+      [1, 900],
+    ])
+      await q(
+        `insert into reel_insights (reel_id, ig_media_id, metrics, fetched_at)
+         values ('${ID}', 'm', '{"views": ${views}}', now() - interval '${daysAgo} days')`,
+      );
+    // Day 7 is three days ago: the first snapshot from then on.
+    expect((await store.numbersAtAge([ID])).get(ID)).toEqual({ views: 700 });
+    // Too young for day 14.
+    expect((await store.numbersAtAge([ID], 14)).has(ID)).toBe(false);
+  });
 });

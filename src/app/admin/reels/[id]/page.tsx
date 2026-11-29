@@ -19,7 +19,7 @@ import { getMe } from "@/lib/data";
 import { plainTitle, showOrder } from "@/lib/reels/spec";
 import { ReelNumbers } from "@/components/admin/ReelNumbers";
 import { getReel, specOf } from "@/lib/reels/store";
-import { FPS, frames } from "@/lib/reels/timeline";
+import { beatMarks } from "@/lib/reels/timeline";
 
 export const metadata: Metadata = {
   title: "Reel",
@@ -120,6 +120,8 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   // before it starts); an older one is just "Our reel".
   const weekEnds = Date.parse(`${row.week}T12:00:00Z`) + 7 * 86_400_000;
   const current = weekEnds > now.getTime();
+  // The reel's beats in seconds, so watch time reads as "until #4".
+  const { seconds, beats } = beatMarks(spec);
   const numbers = (
     <Suspense
       fallback={<p className="text-center text-sm text-ink-soft">Counting…</p>}
@@ -132,7 +134,9 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         igPermalink={row.igPermalink}
         igGone={!!row.igGoneAt}
         now={now}
-        seconds={frames(spec).length / FPS}
+        kind={spec.kind}
+        seconds={seconds}
+        beats={beats}
       />
     </Suspense>
   );

@@ -350,6 +350,35 @@ export async function latestInsights(
   );
 }
 
+/** Reels are compared at the same age: their numbers a week after posting. */
+export const COMPARE_DAYS = 7;
+
+/**
+ * Each reel's numbers as of `days` after it was posted: its first snapshot
+ * from then on. A reel younger than that (or never read since) has none.
+ */
+export async function numbersAtAge(
+  ids: readonly string[],
+  days = COMPARE_DAYS,
+): Promise<Map<string, ReelNumbers>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .selectDistinctOn([reelInsights.reelId], {
+      reelId: reelInsights.reelId,
+      metrics: reelInsights.metrics,
+    })
+    .from(reelInsights)
+    .innerJoin(reels, eq(reels.id, reelInsights.reelId))
+    .where(
+      and(
+        inArray(reelInsights.reelId, [...ids]),
+        sql`${reelInsights.fetchedAt} >= coalesce(${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days})`,
+      ),
+    )
+    .orderBy(reelInsights.reelId, reelInsights.fetchedAt);
+  return new Map(rows.map((r) => [r.reelId, r.metrics as ReelNumbers]));
+}
+
 export type PostedReel = {
   id: string;
   week: string;

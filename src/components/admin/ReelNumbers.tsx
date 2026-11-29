@@ -1,19 +1,28 @@
+import Link from "next/link";
 import { LinkReelForm, NotThisOne } from "@/components/admin/ReelParts";
 import { Icon } from "@/components/icons";
 import { Cloud } from "@/components/Scribbles";
 import {
+  type BeatMark,
+  compareReels,
   fmtCount,
   type ReelNumbers as Numbers,
-  reelSummary,
+  reelSentence,
 } from "@/lib/reels/insights";
-import { latestInsights, postedReels } from "@/lib/reels/store";
+import {
+  COMPARE_DAYS,
+  latestInsights,
+  numbersAtAge,
+  postedReels,
+} from "@/lib/reels/store";
 
 /**
  * How a reel is doing on Instagram (/admin/reels/<id>): saves and shares
- * big (what parents kept and sent), one plain sentence about who watched
- * and for how long, how it compares with our other reels, then the rest
- * small. Before it's matched: a wait, or (after two days) "Paste its
- * link". Reads its own data, so a failure here never breaks the page.
+ * big (what parents kept and sent), a plain sentence about who saw it and
+ * how far they watched (in the reel's own beats), and how it compares with
+ * our other reels of its kind at the same age. Before it's matched: a
+ * wait, or (after two days) "Paste its link". Reads its own data, so a
+ * failure here never breaks the page.
  */
 
 const PACIFIC = "America/Los_Angeles";
@@ -21,6 +30,7 @@ const DAY = 86_400_000;
 
 export type ReelNumbersProps = {
   id: string;
+  kind: string;
   posted: boolean;
   postedAt: Date | null;
   igMediaId: string | null;
@@ -28,8 +38,9 @@ export type ReelNumbersProps = {
   igGone: boolean;
   /** Now (the page's clock). */
   now: Date;
-  /** The reel's length in seconds (its timeline). */
+  /** The reel's length in seconds (its timeline) and its beats. */
   seconds: number;
+  beats: BeatMark[];
 };
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -75,16 +86,22 @@ export async function ReelNumbers(p: ReelNumbersProps) {
     console.error("[reels] numbers", (e as Error)?.message);
     return (
       <Shell>
-        <p className="doodle-box-alt p-3 text-center leading-snug">
-          The numbers didn&apos;t load just now. They&apos;ll be here next time.
-        </p>
+        <div className="doodle-box-alt flex flex-col items-center gap-2 p-3 text-center leading-snug">
+          <p>The numbers didn&apos;t load just now.</p>
+          <Link
+            href={`/admin/reels/${p.id}`}
+            className="flex min-h-11 items-center gap-1 underline"
+          >
+            <Icon name="undo" size={18} /> Try again
+          </Link>
+        </div>
       </Shell>
     );
   }
 }
 
 async function Numbers_(p: ReelNumbersProps) {
-  // Not matched to Instagram yet.
+  // Not matched to Instagram yet (or its Reel is gone).
   if (!p.igMediaId || p.igGone) {
     if (!p.posted && !p.igGone) return null;
     const waited =
@@ -107,10 +124,14 @@ async function Numbers_(p: ReelNumbersProps) {
                 ? "It's gone from Instagram."
                 : "We couldn't find it on Instagram."}
             </p>
-            <p className="text-sm text-ink-soft">
-              Paste the post&apos;s link and its numbers start tomorrow.
+            <p className="text-sm text-ink">
+              Paste the post&apos;s link. Its numbers show up after the next
+              check (8 am or 6 pm).
             </p>
             <LinkReelForm id={p.id} />
+            <p className="text-sm text-ink-soft">
+              In Instagram: tap the three dots on the reel, then Copy link.
+            </p>
           </div>
         ) : (
           <p className="doodle-box-alt p-3 text-center leading-snug">
@@ -140,29 +161,54 @@ async function Numbers_(p: ReelNumbersProps) {
     return (
       <Shell>
         <p className="doodle-box-alt p-3 text-center leading-snug">
-          Found it on Instagram! Its numbers show up after the next daily check.
+          Found it on Instagram! Its numbers show up after the next check (8 am
+          or 6 pm).
         </p>
         {link}
         <NotThisOne id={p.id} />
       </Shell>
     );
 
+  // Compared at the same age, with reels of the same kind only.
+  const since = p.postedAt ?? null;
+  const comparableAt = since
+    ? new Date(since.getTime() + COMPARE_DAYS * DAY)
+    : null;
+  const sameKind = others
+    .filter((r) => r.id !== p.id && r.kind === p.kind)
+    .map((r) => r.id);
+  const atAge = await numbersAtAge([p.id, ...sameKind]);
+  const mineAtAge = atAge.get(p.id);
+  const context = mineAtAge
+    ? compareReels(
+        mineAtAge,
+        sameKind.flatMap((id) => (atAge.has(id) ? [atAge.get(id)!] : [])),
+      )
+    : comparableAt && comparableAt > p.now
+      ? `Too early to compare. Check back ${comparableAt.toLocaleDateString(
+          "en-US",
+          { weekday: "long", timeZone: PACIFIC },
+        )}.`
+      : null;
+
   const n: Numbers = stats.metrics;
-  const past = others
-    .filter((r) => r.id !== p.id && r.stats)
-    .map((r) => r.stats!.metrics);
-  const { sentence, context } = reelSummary(n, p.seconds, past);
+  const sentence = reelSentence(n, p.seconds, p.beats);
   const small = [
-    { label: "Views", value: n.views, fmt: fmtCount },
-    { label: "Comments", value: n.comments, fmt: fmtCount },
-    { label: "Likes", value: n.likes, fmt: fmtCount },
+    { label: "comments", value: n.comments },
+    { label: "likes", value: n.likes },
   ];
   const shown = small.filter((s) => s.value != null);
-  const hidden = small.length - shown.length;
+  const missing =
+    shown.length < small.length ||
+    n.saved == null ||
+    n.shares == null ||
+    n.reach == null;
   return (
     <Shell>
       {context ? (
-        <p className="chip self-start bg-crayon-yellow text-base font-bold">
+        <p
+          className={`chip self-start text-base font-bold ${context === "Best yet!" ? "bg-crayon-yellow" : ""}`}
+        >
           {context === "Best yet!" ? <Icon name="star" size={18} /> : null}
           {context}
         </p>
@@ -186,8 +232,10 @@ async function Numbers_(p: ReelNumbersProps) {
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
           {shown.map((s) => (
             <li key={s.label}>
-              <span className="font-bold tabular-nums">{s.fmt(s.value)}</span>{" "}
-              {s.label.toLowerCase()}
+              <span className="font-bold tabular-nums">
+                {fmtCount(s.value)}
+              </span>{" "}
+              {s.label}
             </li>
           ))}
         </ul>
@@ -199,7 +247,7 @@ async function Numbers_(p: ReelNumbersProps) {
           day: "numeric",
           timeZone: PACIFIC,
         })}
-        .{hidden ? " Instagram didn't share the rest." : ""}
+        .{missing ? " Instagram didn't share some of these." : ""}
       </p>
       {link}
       <NotThisOne id={p.id} />

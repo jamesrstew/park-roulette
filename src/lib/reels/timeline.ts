@@ -137,3 +137,31 @@ export function settled(spec: Pick<ReelSpec, "kind" | "items">) {
     return { beat: b, frame: at };
   });
 }
+
+const ORDINAL = ["", "first", "second", "third", "fourth", "fifth"];
+
+/**
+ * Where each card starts, in seconds, and the reel's length: how the
+ * reel page says how far people watched ("until #4", "until the second
+ * event", "until the end card"). The hook has no label.
+ */
+export function beatMarks(spec: Pick<ReelSpec, "kind" | "items">): {
+  seconds: number;
+  beats: { label: string | null; start: number }[];
+} {
+  const beats: { label: string | null; start: number }[] = [];
+  let t = 0;
+  for (const b of plan(spec)) {
+    const start = +t.toFixed(2);
+    if (b.kind === "hook") beats.push({ label: null, start });
+    else if (b.kind === "card")
+      beats.push({
+        label:
+          spec.kind === "countdown" ? `#${b.n}` : `the ${ORDINAL[b.n]} event`,
+        start,
+      });
+    else if (b.kind === "end") beats.push({ label: "the end card", start });
+    t += b.s;
+  }
+  return { seconds: +t.toFixed(2), beats };
+}

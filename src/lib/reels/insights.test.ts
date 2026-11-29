@@ -10,7 +10,8 @@ import {
   type IgMedia,
   matchReels,
   REEL_METRICS,
-  reelSummary,
+  compareReels,
+  reelSentence,
   shownNumbers,
   type Unmatched,
 } from "./insights";
@@ -279,26 +280,33 @@ describe("the reel page's hero", () => {
     shares: 14,
     ig_reels_avg_watch_time: 8420,
   };
-  it("says who watched and for how long", () => {
-    expect(reelSummary(n, 37.4, []).sentence).toBe(
-      "1,290 people saw it and watched 8 of 37 seconds on average.",
+  // A countdown's beats: the hook, then #5 at 2.6 s, #4 at 8.4 s...
+  const beats = [
+    { label: null, start: 0 },
+    { label: "#5", start: 2.6 },
+    { label: "#4", start: 8.4 },
+    { label: "#3", start: 14.2 },
+    { label: "the end card", start: 34 },
+  ];
+  it("says who saw it and how far they watched, in the reel's own beats", () => {
+    expect(reelSentence(n, 37.4, beats)).toBe(
+      "1,290 people saw it. On average they watched 8 of 37 seconds, until #4.",
     );
-    expect(reelSummary({ views: 1 }, 24, []).sentence).toBe(
-      "It played 1 time.",
+    expect(reelSentence({ ig_reels_avg_watch_time: 1500 }, 37.4, beats)).toBe(
+      "On average people watched 2 of 37 seconds, leaving during the opening.",
     );
-    expect(reelSummary({}, 24, []).sentence).toBeNull();
+    expect(reelSentence({ ig_reels_avg_watch_time: 35000 }, 37.4, beats)).toBe(
+      "On average people watched 35 of 37 seconds, until the end card.",
+    );
+    expect(reelSentence({ views: 9 }, 24)).toBeNull();
   });
   it("compares saves and shares with our other reels (two or more)", () => {
     const past = (...s: number[]) => s.map((saved) => ({ saved }));
-    expect(reelSummary(n, 30, past(10)).context).toBeNull();
-    expect(reelSummary(n, 30, past(10, 20, 30)).context).toBe("Best yet!");
-    expect(reelSummary(n, 30, past(10, 20, 60)).context).toBe(
-      "Better than most of ours.",
-    );
-    expect(reelSummary(n, 30, past(30, 40, 60)).context).toBe(
-      "About average for us.",
-    );
-    expect(reelSummary(n, 30, past(60, 80, 90)).context).toBe(
+    expect(compareReels(n, past(10))).toBeNull();
+    expect(compareReels(n, past(10, 20, 30))).toBe("Best yet!");
+    expect(compareReels(n, past(10, 20, 60))).toBe("Better than most of ours.");
+    expect(compareReels(n, past(30, 40, 60))).toBe("About average for us.");
+    expect(compareReels(n, past(60, 80, 90))).toBe(
       "Quieter than usual for us.",
     );
   });

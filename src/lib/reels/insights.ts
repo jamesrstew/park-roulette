@@ -228,47 +228,60 @@ export function fmtWatch(ms: number | null | undefined): string {
 /** Saves and shares: what parents kept and sent (the numbers that matter). */
 export const keepScore = (n: ReelNumbers) => (n.saved ?? 0) + (n.shares ?? 0);
 
+/** Where a reel is, in seconds: "#3" starts at 13.2 s, "the end card"... */
+export type BeatMark = { label: string | null; start: number };
+
 /**
- * The reel page's hero, in words: who watched and for how long ("1,290
- * people saw it and watched 8 of 37 seconds on average"), and how its
- * saves and shares compare with our other reels (two or more needed).
+ * The reel page's hero, in words: who saw it and how far they watched,
+ * through the reel's own beats ("1,290 people saw it. On average they
+ * watched 8 of 37 seconds, until #4.").
  */
-export function reelSummary(
+export function reelSentence(
   n: ReelNumbers,
   lengthSeconds: number,
-  past: readonly ReelNumbers[],
-): { sentence: string | null; context: string | null } {
-  const who =
-    n.reach != null
-      ? `${fmtCount(n.reach)} ${n.reach === 1 ? "person" : "people"} saw it`
-      : n.views != null
-        ? `It played ${fmtCount(n.views)} ${n.views === 1 ? "time" : "times"}`
-        : null;
+  beats: readonly BeatMark[] = [],
+): string | null {
+  const parts: string[] = [];
+  if (n.reach != null)
+    parts.push(
+      `${fmtCount(n.reach)} ${n.reach === 1 ? "person" : "people"} saw it.`,
+    );
   const avg = n.ig_reels_avg_watch_time;
-  const watch =
-    avg != null
-      ? `watched ${Math.max(1, Math.round(avg / 1000))} of ${Math.round(lengthSeconds)} seconds on average`
-      : null;
-  const sentence = who
-    ? `${who}${watch ? ` and ${watch}` : ""}.`
-    : watch
-      ? `People ${watch}.`
-      : null;
-  const scores = past.map(keepScore).sort((a, b) => a - b);
-  let context: string | null = null;
-  if (scores.length >= 2) {
-    const me = keepScore(n);
-    const mid = scores[Math.floor(scores.length / 2)];
-    context =
-      me > scores[scores.length - 1]
-        ? "Best yet!"
-        : me >= mid * 1.25 && me > mid
-          ? "Better than most of ours."
-          : me <= mid * 0.75
-            ? "Quieter than usual for us."
-            : "About average for us.";
+  if (avg != null) {
+    const s = avg / 1000;
+    const at = [...beats].reverse().find((b) => b.start <= s);
+    const where = !at
+      ? ""
+      : at.label
+        ? `, until ${at.label}`
+        : ", leaving during the opening";
+    parts.push(
+      `On average ${n.reach != null ? "they" : "people"} watched ${Math.max(1, Math.round(s))} of ${Math.round(lengthSeconds)} seconds${where}.`,
+    );
   }
-  return { sentence, context };
+  return parts.length ? parts.join(" ") : null;
+}
+
+/**
+ * How a reel's saves and shares compare with our other reels of its kind,
+ * at the same age (COMPARE_DAYS after posting): null until two others
+ * have numbers that old.
+ */
+export function compareReels(
+  mine: ReelNumbers,
+  past: readonly ReelNumbers[],
+): string | null {
+  const scores = past.map(keepScore).sort((a, b) => a - b);
+  if (scores.length < 2) return null;
+  const me = keepScore(mine);
+  const mid = scores[Math.floor(scores.length / 2)];
+  return me > scores[scores.length - 1]
+    ? "Best yet!"
+    : me >= mid * 1.25 && me > mid
+      ? "Better than most of ours."
+      : me <= mid * 0.75
+        ? "Quieter than usual for us."
+        : "About average for us.";
 }
 
 /** The numbers James reads first, in order, with their labels. */

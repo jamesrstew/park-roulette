@@ -10,7 +10,12 @@ import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { plainTitle } from "@/lib/reels/spec";
 import { fmtCount, keepScore } from "@/lib/reels/insights";
-import { latestInsights, listReels, specOf } from "@/lib/reels/store";
+import {
+  latestInsights,
+  listReels,
+  numbersAtAge,
+  specOf,
+} from "@/lib/reels/store";
 
 export const metadata: Metadata = {
   title: "Reels",
@@ -59,29 +64,33 @@ async function Reels() {
       title: !spec
         ? r.topic
         : spec.kind === "weekend"
-          ? `Weekend · ${spec.sub.replace(/ to /, "–")}`
+          ? `Our weekend, ${spec.sub}`
           : plainTitle(spec.title).replace(/\n/g, " "),
       fixes,
       chip: fixes ? FIX : STATUS[r.status],
+      kind: spec?.kind ?? "countdown",
     };
   });
   // The one to post now: the newest that isn't posted.
   const current = rows.find((r) => r.status !== "posted");
   const rest = rows.filter((r) => r !== current);
-  // Posted reels show their saves and shares (lib/reels/insights.ts),
-  // and the best of them gets a star.
-  const stats = await latestInsights(
-    rest.filter((r) => r.status === "posted").map((r) => r.id),
-  );
-  const scores = [...stats.entries()].map(([id, s]) => ({
-    id,
-    score: keepScore(s.metrics),
-  }));
-  const best =
-    scores.length >= 2
-      ? scores.reduce((a, b) => (b.score > a.score ? b : a))
-      : null;
-  const bestId = best && best.score > 0 ? best.id : null;
+  // Posted reels show their saves and shares (lib/reels/insights.ts).
+  // The best of each kind gets a star, judged at the same age (a week
+  // after posting) among at least two reels of that kind.
+  const posted = rest.filter((r) => r.status === "posted");
+  const [stats, atAge] = await Promise.all([
+    latestInsights(posted.map((r) => r.id)),
+    numbersAtAge(posted.map((r) => r.id)),
+  ]);
+  const bestIds = new Set<string>();
+  for (const kind of new Set(posted.map((r) => r.kind))) {
+    const scored = posted
+      .filter((r) => r.kind === kind && atAge.has(r.id))
+      .map((r) => ({ id: r.id, score: keepScore(atAge.get(r.id)!) }));
+    if (scored.length < 2) continue;
+    const top = scored.reduce((a, b) => (b.score > a.score ? b : a));
+    if (top.score > 0) bestIds.add(top.id);
+  }
   const kept = (id: string) => {
     const n = stats.get(id)?.metrics;
     if (!n) return "No numbers yet";
@@ -149,9 +158,13 @@ async function Reels() {
                   <span className="text-sm text-ink-soft">
                     Week of {weekLabel(r.week)}
                   </span>
-                  {r.status === "posted" ? (
+                  {bestIds.has(r.id) ? (
                     <span className="flex items-center gap-1 text-sm font-bold text-ink">
-                      {r.id === bestId ? <Icon name="star" size={18} /> : null}
+                      <Icon name="star" size={18} /> Best yet
+                    </span>
+                  ) : null}
+                  {r.status === "posted" ? (
+                    <span className="text-sm font-bold text-ink">
                       {kept(r.id)}
                     </span>
                   ) : null}
