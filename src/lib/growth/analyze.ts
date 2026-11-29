@@ -680,14 +680,14 @@ export function reelRows(cur: Snapshot): ReelRow[] {
       when: r.postedDay ? `Posted ${shortDay(r.postedDay)}` : "Posted",
       line: parts.length
         ? `${parts.join(" · ")} (so far, as of ${shortDay(r.asOf!)})`
-        : "No numbers yet: it hasn't been matched on Instagram.",
+        : "No numbers yet: not found on Instagram, or not read yet.",
     };
   });
 }
 
 /**
- * The dead-man check: no reel published to James in the 8 days before the
- * week ended (a live week only: undefined means it wasn't read).
+ * The dead-man check: no new reel made in the 8 days before the week
+ * ended (a live week only: undefined means it wasn't read).
  */
 export function reelsWarning(cur: Snapshot): string | null {
   const last = cur.details.reelLastMade;

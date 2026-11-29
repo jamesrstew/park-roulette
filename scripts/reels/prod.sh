@@ -25,6 +25,16 @@ case "$name" in
     exit 64
     ;;
 esac
+# James's say-so flags are his: the unattended run never uses them.
+if [ -n "${PR_REELS_ENV_FILE:-}" ]; then
+  for a in "$@"; do
+    case "$a" in --force-posted | --keep-flagged)
+      echo "prod.sh: $a is only for a run James asked for by hand" >&2
+      exit 64
+      ;;
+    esac
+  done
+fi
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=scripts/reels/envkeys.sh

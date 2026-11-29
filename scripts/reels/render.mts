@@ -25,7 +25,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import sharp from "sharp";
@@ -44,9 +44,9 @@ import {
 import { inkInZones, ZONES } from "../../src/lib/reels/zones";
 import { fileHash, specHash } from "../../src/lib/reels/publish";
 import { iconMarkup, iconNames, isIconName } from "./icons";
+import { RENDERS, SPECS, mustBeInside } from "./paths";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, "../..");
 export const MAC_CHROME =
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -86,15 +86,28 @@ async function main() {
     (a, i) => !a.startsWith("--") && (outAt < 0 || i !== outAt + 1),
   );
   if (!specPath) fail("usage: pnpm reel:render <spec.json> [--out <dir>]");
-  const spec = await loadSpec(specPath);
+  let specFile: string;
+  let out: string;
+  try {
+    specFile = mustBeInside(SPECS, specPath, "the spec");
+  } catch (e) {
+    fail((e as Error).message);
+  }
+  const spec = await loadSpec(specFile);
+  try {
+    out = mustBeInside(
+      RENDERS,
+      outAt >= 0 ? args[outAt + 1] : join(RENDERS, spec.id),
+      "--out",
+    );
+  } catch (e) {
+    fail((e as Error).message);
+  }
   const problems = renderProblems(spec, isIconName);
   if (problems.length)
     fail(`the spec isn't ready to render:\n  ${problems.join("\n  ")}`);
   const { chrome } = tools();
 
-  const out = resolve(
-    outAt >= 0 ? args[outAt + 1] : join(ROOT, ".reels", spec.id),
-  );
   const dir = join(out, "frames");
   // Nothing from an older render survives a failed one: publish only
   // trusts a render.json written after a clean, finished encode.

@@ -132,6 +132,41 @@ describe("matching a reel to its Instagram Reel", () => {
     expect(match([reel({ rejected: ["1789"] })], [media()])).toEqual([]);
   });
 
+  it("a late Posted tap still finds a Reel posted days before it", () => {
+    const late = reel({ postedAt: new Date("2026-12-04T03:00:00Z") });
+    expect(match([late], [media()]).map((p) => p.media.id)).toEqual(["1789"]);
+  });
+
+  it("a reel that falls to its second candidate is held to the same margin", () => {
+    const a = reel({ id: "a" });
+    const b = reel({ id: "b" });
+    // "x" is the exact caption; "y" and "z" are the same partial match.
+    const near = FAV.replace(
+      "5. Juniper Park\n4. Pine Nursery\n3. Larkspur Park",
+      "5. Riverbend Meadow\n4. Sawyer Canyon\n3. Hollinshead Orchard",
+    );
+    expect(captionSimilarity(FAV, near)).toBeGreaterThan(0.7);
+    const got = matchReels(
+      [a, b],
+      [
+        media({ id: "x" }),
+        media({
+          id: "y",
+          caption: near,
+          timestamp: "2026-11-27T02:50:00+0000",
+        }),
+        media({
+          id: "z",
+          caption: near,
+          timestamp: "2026-11-27T03:10:00+0000",
+        }),
+      ],
+    );
+    // "a" takes "x"; "b" falls to "y" and "z", which it can't tell apart.
+    expect(got.pairs.map((p) => [p.reelId, p.media.id])).toEqual([["a", "x"]]);
+    expect(got.unsure).toEqual(["b"]);
+  });
+
   it("two Reels that look alike: no match (a wrong one would stick)", () => {
     const got = match(
       [reel()],

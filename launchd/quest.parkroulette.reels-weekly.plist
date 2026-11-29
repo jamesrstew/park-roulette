@@ -26,7 +26,7 @@
   <array>
     <string>/bin/bash</string>
     <string>-c</string>
-    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { git -C "$R" fetch --quiet origin main &amp;&amp; git -C "$R" reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" weekly</string>
+    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git -c core.hooksPath=/dev/null clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { G="git -C $R -c core.hooksPath=/dev/null -c core.fsmonitor=false"; $G fetch --quiet origin main &amp;&amp; $G reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" weekly</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

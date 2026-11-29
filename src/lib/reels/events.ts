@@ -340,9 +340,9 @@ export const weekendOfWeek = (week: string) => ({
 
 /**
  * Why a weekend spec doesn't match the stored events (publish refuses
- * it): each event must still be stored, on the email's list (listed,
- * confirmed, scheduled this weekend), and its when, where and title
- * exactly what the data makes; the sub is the weekend's dates.
+ * it): each event must still be stored, confirmed and scheduled on a day
+ * of its weekend, and its when, where and title exactly what the data
+ * makes; the sub is the weekend's dates.
  */
 export function weekendDataProblems(
   spec: Pick<ReelSpec, "kind" | "week" | "sub" | "items">,
@@ -355,12 +355,6 @@ export function weekendDataProblems(
   const out: string[] = [];
   if (spec.sub !== weekendLabel(wk))
     out.push(`sub must be "${weekendLabel(wk)}" (the weekend's dates)`);
-  const today = pacific(o.now).date;
-  const onList = new Set(
-    planEvents(rows, today > wk.from ? today : wk.from, wk, o.now)
-      .filter((e) => e.weekend)
-      .map((e) => e.slug),
-  );
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
   for (const it of spec.items) {
     const at = `#${it.n} ${it.name}`;
@@ -369,11 +363,13 @@ export function weekendDataProblems(
       out.push(`${at}: no stored event "${it.slug ?? ""}"`);
       continue;
     }
-    if (!onList.has(row.slug))
-      out.push(
-        `${at}: no longer on this weekend's list (canceled, unconfirmed or over)`,
-      );
+    // Checked over the whole weekend (a fix on Saturday keeps Friday's
+    // event): it must still have a scheduled date in it, and be confirmed.
     const want = eventChips(row, wk, o.parkNames);
+    if (!want.when || row.confirm !== "ok")
+      out.push(
+        `${at}: no longer on this weekend (canceled, moved or unconfirmed)`,
+      );
     for (const k of ["when", "where", "asListed"] as const)
       if (it[k] !== want[k])
         out.push(`${at}: ${k} is "${it[k] ?? ""}"; the data says "${want[k]}"`);

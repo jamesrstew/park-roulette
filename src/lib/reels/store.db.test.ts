@@ -222,5 +222,14 @@ describe.skipIf(!local)("reels, against Postgres", () => {
     );
     await store.markMediaGone(ID);
     expect(await store.reelsToMeasure()).toEqual([]);
+    // Gone from Instagram: James can link it again, and it's read again.
+    expect(await store.setReelMedia(ID, "2001", "https://ig.test/r/2")).toBe(
+      true,
+    );
+    expect(await store.reelsToMeasure()).toEqual([
+      { id: ID, igMediaId: "2001" },
+    ]);
+    // While matched and not gone, it can't be overwritten.
+    expect(await store.setReelMedia(ID, "3001", null)).toBe(false);
   });
 });

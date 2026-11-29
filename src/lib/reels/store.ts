@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  or,
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
@@ -248,7 +249,14 @@ export async function setReelMedia(
     const done = await db
       .update(reels)
       .set({ igMediaId: mediaId, igPermalink: permalink, igGoneAt: null })
-      .where(and(eq(reels.id, id), isNull(reels.igMediaId)))
+      // A match only while there is none, or the matched Reel is gone (a
+      // relink); in one statement, so two runs can't both win.
+      .where(
+        and(
+          eq(reels.id, id),
+          or(isNull(reels.igMediaId), isNotNull(reels.igGoneAt)),
+        ),
+      )
       .returning({ id: reels.id });
     return done.length > 0;
   } catch (e) {

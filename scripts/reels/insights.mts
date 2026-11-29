@@ -56,10 +56,12 @@ if (!go) {
   process.exit(2);
 }
 
-// Metrics Meta refused lately (with --state): not asked again for 30 days.
+// Metrics Meta refused lately for one of our Reels (with --state), by
+// media id: not asked again for that Reel for 30 days. Only matched Reels
+// are read, so a refusal is never a wrong kind of post's.
 const REFUSED_DAYS = 30;
 const refusedFile = stateDir ? join(stateDir, "refused-metrics.json") : null;
-let refusedAt: Record<string, string> = {};
+let refusedAt: Record<string, Record<string, string>> = {};
 try {
   if (refusedFile && existsSync(refusedFile))
     refusedAt = JSON.parse(readFileSync(refusedFile, "utf8"));
@@ -68,9 +70,12 @@ try {
 }
 const fresh = (iso: string) =>
   Date.now() - Date.parse(iso) < REFUSED_DAYS * 86_400_000;
-const metrics = REEL_METRICS.filter(
-  (m) => !(refusedAt[m] && fresh(refusedAt[m])),
-);
+/** What to ask about this Reel: never an empty list (then, all of them). */
+const metricsFor = (mediaId: string) => {
+  const gone = refusedAt[mediaId] ?? {};
+  const ask = REEL_METRICS.filter((m) => !(gone[m] && fresh(gone[m])));
+  return ask.length ? ask : [...REEL_METRICS];
+};
 
 let problems = 0;
 
@@ -105,8 +110,18 @@ const toRead = await reelsToMeasure();
 let failed = 0;
 for (const r of toRead) {
   try {
-    const { numbers, refused } = await reelInsights(go, r.igMediaId, metrics);
-    for (const m of refused) refusedAt[m] = new Date().toISOString();
+    const { numbers, refused } = await reelInsights(
+      go,
+      r.igMediaId,
+      metricsFor(r.igMediaId),
+    );
+    for (const m of refused)
+      (refusedAt[r.igMediaId] ??= {})[m] = new Date().toISOString();
+    // A snapshot with no number at all says nothing: never stored.
+    if (Object.values(numbers).every((v) => v == null)) {
+      console.log(`${r.id}: Meta gave no numbers this time`);
+      continue;
+    }
     if (!dryRun) await saveReelInsights(r.id, r.igMediaId, numbers);
     console.log(
       `${r.id}: ${shownNumbers(numbers)

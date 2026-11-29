@@ -29,7 +29,7 @@
  * database.
  */
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { del, put } from "@vercel/blob";
 import { isIconName } from "../../src/components/icons/index";
 import { isLocalDb } from "../../src/lib/local-db";
@@ -40,6 +40,7 @@ import {
   type RenderSummary,
 } from "../../src/lib/reels/publish";
 import { SITE_URL } from "../../src/lib/site";
+import { mustBeInside, RENDERS, SPECS } from "./paths";
 
 /** The alerts sender and inbox (lib/alerts.ts), without its Next imports. */
 const FROM = "Park Roulette <alerts@parkroulette.quest>";
@@ -66,8 +67,15 @@ async function main() {
     resendKey: process.env.RESEND_API_KEY,
   });
   if (guard) fail(guard);
-  const outDir = resolve(outArg);
-  const spec: unknown = JSON.parse(await readFile(specArg, "utf8"));
+  let outDir: string;
+  let specFile: string;
+  try {
+    outDir = mustBeInside(RENDERS, outArg, "the render folder");
+    specFile = mustBeInside(SPECS, specArg, "the spec");
+  } catch (e) {
+    fail((e as Error).message);
+  }
+  const spec: unknown = JSON.parse(await readFile(specFile, "utf8"));
   const local = !!url && isLocalDb(url);
   const store = url ? await import("../../src/lib/reels/store") : null;
 

@@ -402,7 +402,7 @@ describe("the Reels section", () => {
       {
         title: "Our <weekend> in Bend",
         when: "Posted",
-        line: "No numbers yet: it hasn't been matched on Instagram.",
+        line: "No numbers yet: not found on Instagram, or not read yet.",
       },
     ]);
     const html = renderHtml(view, { webUrl: "https://x.test" });

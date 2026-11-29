@@ -183,6 +183,8 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   fi
 fi
 HAVE_LOCK=1
+# An env folder a killed run left behind goes now, before anything else.
+rm -rf "$DATA"/env.*
 
 echo "== Reels $MODE run ($(date))"
 for tool in git node pnpm claude ffmpeg vercel perl; do
@@ -275,17 +277,9 @@ OUT="$DATA/logs/$MODE-$STAMP.claude.txt"
 code=0
 (
   cd "$REPO"
-  # Its own process group, so a timeout stops Claude and everything it
-  # started (Chrome, ffmpeg, tsx).
-  /usr/bin/perl -e '
-    my $t = shift;
-    my $pid = fork() // die "fork: $!";
-    if (!$pid) { setpgrp(0, 0); exec @ARGV or die "exec: $!"; }
-    $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 10; kill "KILL", -$pid; exit 142; };
-    alarm $t;
-    waitpid($pid, 0);
-    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-  ' "$LIMIT" \
+  # On a timeout, Claude and every process it started, in any process
+  # group (Claude runs each Bash command in its own), are stopped.
+  /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$LIMIT" \
     claude -p "$PROMPT" \
     --permission-mode dontAsk \
     --setting-sources project \
@@ -314,7 +308,33 @@ code=0
     </dev/null >"$OUT" 2>&1
 ) || code=$?
 cat "$OUT"
-[ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s; its whole process group was stopped"
+# Nothing Claude started may outlive it: anything still running in the
+# clone is stopped, and if something won't stop, the lock stays held (a
+# run that dies leaves a stale lock that the next run takes after 4 hours).
+sweep_clone() {
+  local left
+  for sig in TERM TERM KILL; do
+    left="$(cd "$DATA" && /usr/sbin/lsof -a -d cwd -Fpn 2>/dev/null |
+      awk -v repo="$REPO" '/^p/{p=substr($0,2)} /^n/{n=substr($0,2); if (n==repo || index(n, repo "/")==1) print p}' |
+      grep -vx "$$" || true)"
+    [ -z "$left" ] && return 0
+    echo "Stopping what Claude left running ($sig): $(echo "$left" | tr '\n' ' ')"
+    # shellcheck disable=SC2086
+    kill "-$sig" $left 2>/dev/null || true
+    sleep 3
+  done
+  left="$(cd "$DATA" && /usr/sbin/lsof -a -d cwd -Fpn 2>/dev/null |
+    awk -v repo="$REPO" '/^p/{p=substr($0,2)} /^n/{n=substr($0,2); if (n==repo || index(n, repo "/")==1) print p}' |
+    grep -vx "$$" || true)"
+  [ -z "$left" ]
+}
+cd "$DATA"
+if ! sweep_clone; then
+  HAVE_LOCK=0
+  fail "processes Claude started wouldn't stop; the lock stays held"
+fi
+cd "$REPO"
+[ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s; it and everything it started were stopped"
 [ "$code" = 0 ] || fail "claude exited $code"
 
 # Nothing outside the specs and the backlog may have changed.

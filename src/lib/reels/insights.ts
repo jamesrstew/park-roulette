@@ -119,21 +119,20 @@ const isReel = (m: IgMedia) =>
 /** When a reel's Reel can have gone up: [from, to] in ms. */
 export function matchWindow(r: Unmatched): [number, number] {
   const made = r.createdAt.getTime() - 3_600_000;
-  if (r.postedAt) {
-    const p = r.postedAt.getTime();
-    return [
-      Math.max(made, p - POSTED_SLACK_DAYS * DAY),
-      p + POSTED_SLACK_DAYS * DAY,
-    ];
-  }
-  const end = r.createdAt.getTime() + MATCH_DAYS * DAY;
-  return [made, Math.min(end, r.nextCreatedAt?.getTime() ?? end)];
+  const end = Math.min(
+    r.createdAt.getTime() + MATCH_DAYS * DAY,
+    r.nextCreatedAt?.getTime() ?? Infinity,
+  );
+  // With Posted tapped: the Reel went up before the tap (any time after
+  // the reel was made: he may tap days late) or within two days after it.
+  if (r.postedAt) return [made, r.postedAt.getTime() + POSTED_SLACK_DAYS * DAY];
+  return [made, end];
 }
 
 /**
  * Pairs reels with our Reels on Instagram. A candidate is a REELS item in
- * the reel's window (around when James tapped Posted, or from when it was
- * made until the next reel of its kind), never one he rejected for it or
+ * the reel's window (from when it was made until two days after James
+ * tapped Posted, or, untapped, until the next reel of its kind), never one he rejected for it or
  * one matched elsewhere (`taken`), with captions at least MATCH_MIN alike
  * and sharing MATCH_WORDS meaningful words. A reel whose best two
  * candidates are within MATCH_MARGIN isn't matched (`unsure`): a wrong
@@ -162,22 +161,31 @@ export function matchReels(
       const gap = Math.abs(at - (r.postedAt ?? r.createdAt).getTime());
       mine.push({ reelId: r.id, media: m, score, gap });
     }
-    mine.sort((a, b) => b.score - a.score);
-    if (mine.length > 1 && mine[0].score - mine[1].score < MATCH_MARGIN) {
-      unsure.push(r.id);
-      continue;
-    }
-    pairs.push(...mine);
+    mine.sort((a, b) => b.score - a.score || a.gap - b.gap);
+    if (mine.length) pairs.push(...mine);
   }
-  pairs.sort((a, b) => b.score - a.score || a.gap - b.gap);
-  const usedReels = new Set<string>();
+  // Reels with the strongest best candidate choose first. Each choice
+  // looks only at what's still free, so a reel that falls to its second
+  // candidate is held to the same margin against its third.
+  const byReel = new Map<string, P[]>();
+  for (const p of pairs)
+    byReel.set(p.reelId, [...(byReel.get(p.reelId) ?? []), p]);
+  const order = [...byReel.values()].sort((a, b) => b[0].score - a[0].score);
   const usedMedia = new Set<string>();
   const out: { reelId: string; media: IgMedia; score: number }[] = [];
-  for (const p of pairs) {
-    if (usedReels.has(p.reelId) || usedMedia.has(p.media.id)) continue;
-    usedReels.add(p.reelId);
-    usedMedia.add(p.media.id);
-    out.push({ reelId: p.reelId, media: p.media, score: p.score });
+  for (const mine of order) {
+    const free = mine.filter((p) => !usedMedia.has(p.media.id));
+    if (!free.length) continue;
+    if (free.length > 1 && free[0].score - free[1].score < MATCH_MARGIN) {
+      unsure.push(free[0].reelId);
+      continue;
+    }
+    usedMedia.add(free[0].media.id);
+    out.push({
+      reelId: free[0].reelId,
+      media: free[0].media,
+      score: free[0].score,
+    });
   }
   return { pairs: out, unsure };
 }

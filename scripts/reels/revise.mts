@@ -15,12 +15,13 @@ import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { flagged } from "../../src/lib/reels/package";
+import { REEL_ID } from "../../src/lib/reels/spec";
 import { getReel, specOf } from "../../src/lib/reels/store";
 
 const SPECS = join(dirname(fileURLToPath(import.meta.url)), "specs");
 const [id] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (!id) {
-  console.error("usage: pnpm reel:revise <id> [--json]");
+if (!id || !REEL_ID.test(id)) {
+  console.error("usage: pnpm reel:revise <id> [--json] [--write-spec]");
   process.exit(1);
 }
 const row = await getReel(id);

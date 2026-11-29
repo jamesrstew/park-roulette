@@ -160,17 +160,20 @@ export async function linkReel(input: {
       );
     const row = await getReel(id);
     if (!row) throw new UserError(SAID.missing);
-    if (row.igMediaId)
+    if (row.igMediaId && !row.igGoneAt)
       throw new UserError(
         "This reel is already matched. Tap Not this one first.",
       );
     const go = graphOpts();
     if (!go) throw new UserError("Instagram isn't connected here.");
     const media = await recentMedia(go, 100);
-    const hit = media.find((m) => m.permalink?.includes(`/${code}/`));
+    const hit = media.find(
+      (m) =>
+        m.permalink?.includes(`/${code}/`) && m.media_product_type === "REELS",
+    );
     if (!hit)
       throw new UserError(
-        "We couldn't find that post in our last 100. Is it from @park_roulette?",
+        "We couldn't find that reel in our last 100 posts. Is it a reel from @park_roulette?",
       );
     const done = await setReelMedia(id, hit.id, hit.permalink ?? null);
     if (done === "taken")

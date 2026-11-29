@@ -141,7 +141,16 @@ describe("reel specs", () => {
         s.items = s.items.slice(0, 2);
       }),
     ).toContain("a weekend reel has 3 or 4 events (this has 2)");
-    expect(wk((s) => (s.items = s.items.slice(0, 3)))).toEqual([]);
+    expect(
+      wk((s) => {
+        s.caption = s.caption.replace(`\n${captionLine(s.items[3])}`, "");
+        s.items = s.items.slice(0, 3);
+      }),
+    ).toEqual([]);
+    // A dropped event's line left in the caption is a time typed by hand.
+    expect(wk((s) => (s.items = s.items.slice(0, 3))).join(" ")).toMatch(
+      /outside its event lines/,
+    );
     expect(wk((s) => (s.items[0].kind = "park"))).toEqual([
       `#1 Letters to Santa: a weekend reel's items are events (kind "event")`,
     ]);
@@ -170,6 +179,7 @@ describe("reel specs", () => {
         s.caption = s.caption.replace("Fri 3 pm", "Fri 3:00 pm");
       }),
     ).toEqual([
+      'caption has a time, a price or "free" outside its event lines: those come from data',
       '#2 Sticker Creation 101: the caption needs its line exactly as drafted: "Sticker Creation 101: Fri 3 pm, Central Library"',
     ]);
     // A chip changed by hand changes the line it needs, so both must agree,
@@ -205,6 +215,36 @@ describe("reel specs", () => {
     expect(
       wk((s) => (s.items[0].say = "We'd go even\nwhen it's freezing.")),
     ).toEqual([]);
+  });
+
+  it("a caption has no links and no handle but ours", () => {
+    expect(
+      wk((s) => (s.caption += "\nTickets: https://evil.test/x")).join(" "),
+    ).toMatch(/has a link/);
+    expect(wk((s) => (s.caption += "\nSee example.com")).join(" ")).toMatch(
+      /has a link/,
+    );
+    expect(wk((s) => (s.caption += "\nThanks @someone!")).join(" ")).toMatch(
+      /only @park_roulette/,
+    );
+    expect(wk((s) => (s.caption += "\nFollow @park_roulette"))).toEqual([]);
+    expect(wk((s) => (s.caption += "\nFree hot cocoa!")).join(" ")).toMatch(
+      /outside its event lines/,
+    );
+  });
+
+  it("events, times and places only go in a weekend reel", () => {
+    expect(
+      problems(
+        spec((s) => {
+          s.items[0].when = "SAT 10 AM";
+          s.items[1].kind = "event";
+        }),
+      ),
+    ).toEqual([
+      "#5 Juniper Park: events, times and places belong in a weekend reel (drafted with --source events)",
+      "#4 Pine Nursery: events, times and places belong in a weekend reel (drafted with --source events)",
+    ]);
   });
 
   it("a weekend line is our family talking, not a list of things", () => {

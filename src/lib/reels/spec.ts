@@ -85,9 +85,12 @@ export const ReelItem = z.strictObject({
 });
 export type ReelItem = z.infer<typeof ReelItem>;
 
+/** A reel's id: also its spec's file name, Blob folder and page URL. */
+export const REEL_ID = /^[a-z0-9][a-z0-9-]{2,60}$/;
+
 export const ReelSpec = z.strictObject({
   /** "2026-11-favorites": the Blob folder, the row id and the page URL. */
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,60}$/),
+  id: z.string().regex(REEL_ID),
   kind: z.enum(REEL_KINDS).default("countdown"),
   theme: z.enum(THEMES).default("crayon"),
   /** The Monday of the week it's for (YYYY-MM-DD). */
@@ -271,8 +274,45 @@ export function renderProblems(
       `caption has ${tags.length} hashtags (Instagram takes ${LIMITS.hashtags})`,
     );
   if (!spec.songMood.trim()) out.push("songMood is empty");
+  // Our own handle only, and no links (the link is in our bio).
+  if (
+    /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|org|net|quest|us|io)\b/i.test(
+      spec.caption,
+    )
+  )
+    out.push("caption has a link: the link lives in our bio");
+  const handles = (spec.caption.match(/@[\w.]+/g) ?? []).filter(
+    (h) => h.toLowerCase() !== "@park_roulette",
+  );
+  if (handles.length)
+    out.push(
+      `caption names ${handles.join(", ")}: only @park_roulette goes in a caption`,
+    );
+
+  if (spec.kind !== "weekend")
+    for (const it of spec.items)
+      if (
+        it.kind === "event" ||
+        it.when !== undefined ||
+        it.where !== undefined ||
+        it.asListed !== undefined
+      )
+        out.push(
+          `#${it.n} ${it.name}: events, times and places belong in a weekend reel (drafted with --source events)`,
+        );
 
   if (spec.kind === "weekend") {
+    // The caption's own words (not its drafted event lines) never carry a
+    // time, a price or "free".
+    const drafted = new Set(spec.items.map(captionLine));
+    const own = spec.caption
+      .split("\n")
+      .filter((l) => !drafted.has(l))
+      .join("\n");
+    if (EVENT_DATA_WORDS.test(own))
+      out.push(
+        `caption has a time, a price or "free" outside its event lines: those come from data`,
+      );
     if (!spec.week) out.push("a weekend reel needs its week");
     else {
       const day = (n: number) =>

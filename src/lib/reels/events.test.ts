@@ -400,7 +400,7 @@ describe("publish checks a weekend reel against the stored events", () => {
       r.slug === "two" ? { ...r, confirm: "unconfirmed" as const } : r,
     );
     expect(weekendDataProblems(drafted(), canceled, { now: THU })).toEqual([
-      "#2 two: no longer on this weekend's list (canceled, unconfirmed or over)",
+      "#2 two: no longer on this weekend (canceled, moved or unconfirmed)",
     ]);
     expect(
       weekendDataProblems(
@@ -411,14 +411,27 @@ describe("publish checks a weekend reel against the stored events", () => {
     ).toEqual(['#3 three: no stored event "three"']);
   });
 
-  it("derives the same chips on Saturday as on Thursday", () => {
-    const sat = new Date("2026-12-05T18:00:00Z");
-    expect(
-      weekendDataProblems(
-        drafted(),
-        rows.filter((r) => r.slug !== "one"),
-        { now: sat },
-      ).filter((p) => !p.startsWith("#1")),
-    ).toEqual([]);
+  it("a fix on Saturday or Sunday still checks the whole weekend", () => {
+    // Friday's event is over by Sunday; the reel was right about it.
+    for (const now of [
+      new Date("2026-12-05T18:00:00Z"),
+      new Date("2026-12-06T22:00:00Z"),
+    ])
+      expect(weekendDataProblems(drafted(), rows, { now })).toEqual([]);
+    const sunCanceled = rows.map((r) =>
+      r.slug === "three"
+        ? {
+            ...r,
+            data: {
+              ...r.data,
+              statusByDay: { "2026-12-06": "canceled" as const },
+            },
+          }
+        : r,
+    );
+    expect(weekendDataProblems(drafted(), sunCanceled, { now: THU })).toEqual([
+      "#3 three: no longer on this weekend (canceled, moved or unconfirmed)",
+      '#3 three: when is "SUN"; the data says ""',
+    ]);
   });
 });

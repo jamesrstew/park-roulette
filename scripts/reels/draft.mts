@@ -50,7 +50,8 @@ import {
   SOURCES,
   type Source,
 } from "../../src/lib/reels/draft";
-import { LIMITS } from "../../src/lib/reels/spec";
+import { LIMITS, REEL_ID } from "../../src/lib/reels/spec";
+import { mustBeInside } from "./paths";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
@@ -119,7 +120,18 @@ async function tiers(cands: Candidate[]): Promise<Map<string, Tier | null>> {
 async function eventRows(): Promise<EventRow[]> {
   const file = arg("events-file");
   if (file) {
-    const raw = JSON.parse(readFileSync(resolve(file), "utf8")) as Record<
+    // A test file never stands in for the stored events in a real run.
+    if (process.env.PR_REELS_ENV_FILE)
+      fail(
+        "--events-file is for tests; the weekly run reads the stored events",
+      );
+    let path: string;
+    try {
+      path = mustBeInside(ROOT, file, "--events-file");
+    } catch (e) {
+      fail((e as Error).message);
+    }
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Record<
       string,
       unknown
     >[];
@@ -165,6 +177,8 @@ async function draftWeekend(source: Source) {
     fail(`--weekend ${weekend.from} isn't a Friday`);
   const week = weekOfWeekend(weekend.from);
   const id = arg("id") ?? `${week}-weekend`;
+  if (!REEL_ID.test(id))
+    fail(`--id is lowercase letters, digits and dashes (got "${id}")`);
   const out = join(HERE, "specs", `${id}.json`);
   if (existsSync(out) && !process.argv.includes("--force"))
     fail(`${out} already exists (--force to replace it)`);
@@ -227,6 +241,8 @@ async function main() {
   const month = now.getMonth() + 1;
   const week = arg("week") ?? nextMonday(now);
   const id = arg("id") ?? `${week}-${slugify(topic)}`;
+  if (!REEL_ID.test(id))
+    fail(`--id is lowercase letters, digits and dashes (got "${id}")`);
   const out = join(HERE, "specs", `${id}.json`);
   if (existsSync(out) && !process.argv.includes("--force"))
     fail(`${out} already exists (--force to replace it)`);

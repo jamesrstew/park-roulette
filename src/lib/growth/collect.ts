@@ -463,10 +463,11 @@ export async function collectWeek(
         return [];
       })
     : [];
-  // The dead-man check: when a reel was last published to James.
+  // The dead-man check: the day the newest reel was first made (a fix to
+  // an old reel republishes it, but isn't a new reel).
   if (o.live)
     details.reelLastMade = await one(
-      sql`select max(updated_at) as at from reels`,
+      sql`select max(created_at) as at from reels`,
     )
       .then((r) =>
         r.at
