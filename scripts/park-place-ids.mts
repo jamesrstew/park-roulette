@@ -30,8 +30,10 @@
  * 1,000 free that the app's own lookups also use) and PRINTS each one's
  * count and tier to this terminal, to check the thresholds in
  * lib/familiarity.ts against James's own sense of each place. Nothing is
- * written anywhere. It stops after N requests; without --max it only says
- * how many it would need.
+ * written anywhere. Each read is counted through the app's own budget
+ * (places_familiarity_usage, so it needs DATABASE_URL) and the run stops
+ * when that is spent or after N requests; without --max it only says how
+ * many it would need.
  *
  * Resume: parks that already have a place_id are skipped, and the file is
  * written after every match, so a stopped run picks up where it left off.
@@ -314,9 +316,32 @@ async function tiers() {
     );
     return;
   }
+  // Every read is counted in places_familiarity_usage like the app's own
+  // (the same 40 a day and 800 a month), so this needs the database the
+  // app uses: run it with the production DATABASE_URL.
+  if (!process.env.DATABASE_URL) {
+    console.error(
+      "--tiers spends from the app's familiarity budget: set DATABASE_URL (the app's database).",
+    );
+    process.exit(1);
+  }
+  const { familiarityBudget } = await import("../src/lib/familiarity-budget");
+  const budget = familiarityBudget(new Date());
   let spent = 0;
+  let stop = false;
   const spend = async () => {
-    if (spent >= MAX) throw new Error(`--max ${MAX} reached`);
+    if (spent >= MAX!) {
+      stop = true;
+      throw new Error(`--max ${MAX} reached`);
+    }
+    try {
+      await budget();
+    } catch (e) {
+      stop = true;
+      throw new Error(
+        `the familiarity budget is spent (${(e as Error).message})`,
+      );
+    }
     spent++;
   };
   console.log("Printed here only, never saved:\n");
@@ -329,7 +354,7 @@ async function tiers() {
       );
     } catch (e) {
       console.log(`  ! ${p.ref}: ${(e as Error).message}`);
-      if (spent >= MAX) break;
+      if (stop) break;
     }
   }
   console.log(`\n${spent} Enterprise requests.`);

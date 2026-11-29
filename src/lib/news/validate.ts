@@ -1424,9 +1424,10 @@ export async function validateIssue(
 
   // "You know Pine Nursery", "needs no introduction", "everyone's been":
   // telling, not showing, at any tier. A nudge, never a cut.
+  const placeNamesAll = otherPlaceNames(catalog, ctx.parks);
   for (const { key, texts } of proseUnits(issue))
     for (const t of texts)
-      for (const phrase of tellingPhrases(t))
+      for (const phrase of tellingPhrases(t, placeNamesAll))
         warnings.push({
           rule: "style",
           path: key,

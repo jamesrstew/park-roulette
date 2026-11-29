@@ -65,20 +65,19 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     expect(await q("select * from places_usage")).toEqual([]);
   });
 
-  it("older code's inserts into places_usage still work (its schema is unchanged)", async () => {
-    // Exactly what social/store.ts placesBudget and pairing-pages-data.ts
-    // spendDetail send on main.
-    await q(
-      `insert into places_usage (day, requests) values ('2026-12-03', 1)
-       on conflict (day) do update set requests = places_usage.requests + 1`,
-    );
-    await q(
-      `insert into places_usage (day, details) values ('2026-12-03', 1)
-       on conflict (day) do update set details = places_usage.details + 1`,
-    );
+  it("the pairings' own budgets (the real code) still write places_usage", async () => {
+    // social/store.ts placesBudget and pairing-pages-data.ts spendDetail,
+    // with the SQL Drizzle generates from the new schema.
+    const { placesBudget } = await import("./social/store");
+    const { spendDetail } = await import("./pairing-pages-data");
+    await placesBudget(NOW)();
+    await placesBudget(NOW)();
+    await spendDetail(NOW);
     expect(await q("select requests, details from places_usage")).toEqual([
-      { requests: 1, details: 1 },
+      { requests: 2, details: 1 },
     ]);
+    // And they never touch familiarity's table.
+    expect(await q("select * from places_familiarity_usage")).toEqual([]);
   });
 
   it("50 lookups at once against a cap of 40 spend exactly 40", async () => {

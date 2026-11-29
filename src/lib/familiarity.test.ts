@@ -343,7 +343,9 @@ describe("introduction words next to a staple", () => {
     "Pine Nursery is overlooked, but it's big.",
     "We stumbled on Pine Nursery's back field.",
     "Add it to your list: Pine Nursery.",
-    "Pine Nursery has a hidden back field.",
+    "Pine Nursery is a hidden spot on the east side.",
+    "Pine Nursery is often overlooked.",
+    "Little-known Pine Nursery has a frisbee course.",
   ])("flags: %s", (s) => {
     expect(hits(s)).toHaveLength(1);
   });
@@ -368,6 +370,15 @@ describe("introduction words next to a staple", () => {
     "Here's a little secret about Pine Nursery: the north lot plows first.",
     "Pine Nursery is packed Saturday, so try little-known Larkspur Park instead.",
     "Pine Nursery, then a stop at Hidden Hills Park.",
+    // Scrutinize round 2: these used to fail whole drafts.
+    "If you've been to Pine Nursery, you know the sledding hill.",
+    "If you've tried sledding at Pine Nursery, Saturday is the day.",
+    "Have you tried the new zipline at Pine Nursery?",
+    "Kids can hunt for hidden eggs at Pine Nursery Saturday.",
+    "Pine Nursery's big slide is a kids' favorite.",
+    "Saturday at Pine Nursery is your kids' favorite kind of snow day.",
+    "Pine Nursery has an overlooked back field that stays dry.",
+    "Little-known fact: Pine Nursery has a frisbee course.",
     // The words sit in another sentence, away from the staple.
     "Pine Nursery is the Saturday pick. Across town, a little-known pocket park waits.",
   ])("passes: %s", (s) => {
@@ -427,11 +438,13 @@ describe("the writer's message", () => {
     );
     const m = stapleIntroMessage("Weekend item 2", "fails the check", p);
     expect(m).toBe(
-      `Weekend item 2 fails the check: "If you haven't been" introduces Pine Nursery Park, a place most readers already know. In: "If you haven't been yet, Pine Nursery is the one to try.". Drop the setup and lead with this week's reason or one detail from the plan, e.g. "Pine Nursery's big field is the snow-fort spot Saturday." Don't write "you know Pine Nursery."`,
+      `Weekend item 2 fails the check: "If you haven't been" sets up Pine Nursery Park as new. In: "If you haven't been yet, Pine Nursery is the one to try.". Drop the setup and lead with this week's reason or one detail from the plan, e.g. "Pine Nursery's big field is the snow-fort spot Saturday." Don't write "you know Pine Nursery."`,
     );
-    expect(m).not.toMatch(/\d{3}|review|staple/i);
+    expect(m).not.toMatch(/\d{3}|review|staple|already know|most readers/i);
   });
 });
+
+const NAMES = ["Pine Nursery Park", "Larkspur Park", "Juniper Park"];
 
 describe("telling, at any tier (a nudge)", () => {
   it.each([
@@ -440,11 +453,16 @@ describe("telling, at any tier (a nudge)", () => {
     ["Everyone's been to Larkspur.", "Everyone's been"],
     ["Juniper Park is an old favorite.", "old favorite"],
   ])("%s", (s, phrase) => {
-    expect(tellingPhrases(s)).toEqual([phrase]);
+    expect(tellingPhrases(s, NAMES)).toEqual([phrase]);
   });
   it("leaves plain talk alone", () => {
-    expect(tellingPhrases("You know the drill: mittens.")).toEqual([]);
-    expect(tellingPhrases("Do you know where your mittens are?")).toEqual([]);
+    expect(tellingPhrases("You know the drill: mittens.", NAMES)).toEqual([]);
+    expect(
+      tellingPhrases("Do you know where your mittens are?", NAMES),
+    ).toEqual([]);
+    // "You know" before a word that isn't a place.
+    expect(tellingPhrases("You know Saturday's the day.", NAMES)).toEqual([]);
+    expect(tellingPhrases("You know Pine Nursery.", [])).toEqual([]);
   });
 });
 

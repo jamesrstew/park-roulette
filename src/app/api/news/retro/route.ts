@@ -6,7 +6,11 @@ import {
   readJson,
   socialOk,
 } from "@/lib/news/http";
-import { personalDetails, RetroSchema } from "@/lib/news/lessons";
+import {
+  personalDetails,
+  redactFamiliarity,
+  RetroSchema,
+} from "@/lib/news/lessons";
 import { storeRetro } from "@/lib/news/lessons-store";
 
 export const maxDuration = 30;
@@ -54,7 +58,8 @@ export async function POST(req: Request) {
       422,
     );
   try {
-    const r = await storeRetro(parsed.data);
+    // Never a familiarity tier (writer and social retros alike).
+    const r = await storeRetro(redactFamiliarity(parsed.data));
     return r.stored ? json(r) : json(r, 429);
   } catch (e) {
     console.error("[news] retro failed", (e as Error).message);

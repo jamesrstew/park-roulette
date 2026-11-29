@@ -334,7 +334,8 @@ const INTRO_PHRASES: PhraseRule[] = [
   {
     re: /\btucked[- ]away(?=\s*(?:[.,;:!?)]|$)|\s+(?:in|off|behind)\b)/i,
   },
-  { re: /\b(?:little|lesser)[- ]known\b/i },
+  // "Little-known fact: ..." is about a fact, not the place.
+  { re: /\b(?:little|lesser)[- ]known\b(?! facts?\b)/i },
   {
     re: /\byou (?:may|might) not (?:know|have (?:been|tried|found|seen))\b|\byou probably don't know\b/i,
   },
@@ -350,7 +351,8 @@ const INTRO_PHRASES: PhraseRule[] = [
     re: /\bintroduce (?:you|your family|your kids|y'all) to\b|\b(?:let me|let us|allow (?:me|us) to) introduce\b/i,
   },
   {
-    re: /\b(?:a|your)(?: family's| kids'| family| local)? (?:next|new)(?: family| local)? favorite\b|\b(?:your|a) (?:family's|kids') favorite\b/i,
+    // New or next only: "a kids' favorite" says it's known.
+    re: /\b(?:a|your)(?: family's| kids'| family| local)? (?:next|new)(?: family| local)? favorite\b/i,
   },
   {
     re: /\bworth (?:finding|seeking out|tracking down|hunting down|discovering)\b/i,
@@ -363,14 +365,24 @@ const INTRO_PHRASES: PhraseRule[] = [
     re: /\b(?:yet|waiting) to be (?:discovered|found)\b|\bwaiting for you to (?:discover|find)\b/i,
   },
   {
-    re: /\bif you(?:'ve| have)?(?: not|n't| never)? (?:been|tried|made it|visited)\b/i,
+    // Negated only: "if you've been to Pine Nursery, you know the hill"
+    // talks to someone who has.
+    re: /\bif you(?:'ve not|'ve never| have not| have never| never| haven't) (?:been|tried|made it|visited)\b/i,
   },
   { re: /^(?:you )?haven't been (?:to|out)\b[^.!?]*\byet\b/i },
-  { re: /\b(?:ever|have you) (?:been|tried|visited|made it)\b/i },
+  {
+    // "Have you tried the new zipline?" is about the news, not the place.
+    re: /\b(?:ever|have you) (?:been|tried|visited|made it)\b/i,
+    unless: ABOUT_NEWS,
+  },
   { re: /\bhaven't made it (?:to|out)\b/i },
-  { re: /\b(?:underrated|overlooked|unsung)\b|\bstumbled (?:on|upon)\b/i },
+  // The place itself overlooked, not "an overlooked back field".
+  {
+    re: /\b(?:underrated|unsung)\b|\b(?:often|most|so|is|gets|goes) overlooked\b|\bstumbled (?:on|upon)\b/i,
+  },
   { re: /\b(?:add|put) (?:it|this one) (?:to|on) your list\b/i },
-  { re: /\bhidden\b/i },
+  // "Hidden eggs" are fine; a hidden spot is an introduction.
+  { re: /\bhidden (?:gem|spot|treasure)s?\b/i },
 ];
 
 /**
@@ -378,6 +390,7 @@ const INTRO_PHRASES: PhraseRule[] = [
  * never a cut. "You know Pine Nursery", "needs no introduction".
  */
 const TELLING: RegExp[] = [
+  // "You know <a place>" (checked against place names below).
   /\b[Yy]ou (?:already |all )?know (?=[A-Z])/,
   /\bneeds no introduction\b/i,
   /\beveryone(?:'s| has) been\b/i,
@@ -526,10 +539,34 @@ export function stapleIntroProblems(
   return out;
 }
 
-/** "You know Pine Nursery", "needs no introduction": telling, any tier. */
-export function tellingPhrases(text: string): string[] {
+/**
+ * "You know Pine Nursery", "needs no introduction": telling, any tier.
+ * "You know" counts only before one of these place names ("you know the
+ * drill" and "You know Saturday's the day" pass).
+ */
+export function tellingPhrases(
+  text: string,
+  names: readonly string[] = [],
+): string[] {
   const t = norm(text);
-  return TELLING.flatMap((re) => t.match(re)?.[0].trim() ?? []);
+  const all = names.flatMap((n) => placeNames({ name: n }));
+  const out: string[] = [];
+  for (const re of TELLING) {
+    const m = t.match(re);
+    if (!m || m.index == null) continue;
+    if (re === TELLING[0]) {
+      const rest = t.slice(m.index + m[0].length).toLowerCase();
+      if (
+        !all.some((n) => {
+          const nn = norm(n).toLowerCase();
+          return rest.startsWith(nn) && !/\w/.test(rest[nn.length] ?? "");
+        })
+      )
+        continue;
+    }
+    out.push(m[0].trim());
+  }
+  return out;
 }
 
 export const TELLING_MESSAGE = (phrase: string) =>
@@ -550,5 +587,5 @@ export function stapleIntroMessage(
 ): string {
   const words = p.phrases.map((w) => `"${w}"`).join(", ");
   const short = placeNames({ name: p.place }).at(-1) ?? p.place;
-  return `${label} ${what}: ${words} ${p.phrases.length > 1 ? "introduce" : "introduces"} ${p.place}, a place most readers already know. In: "${p.sentence}". Drop the setup and lead with this week's reason or one detail from the plan, e.g. ${FIX_EXAMPLE} Don't write "you know ${short}."`;
+  return `${label} ${what}: ${words} ${p.phrases.length > 1 ? "set" : "sets"} up ${p.place} as new. In: "${p.sentence}". Drop the setup and lead with this week's reason or one detail from the plan, e.g. ${FIX_EXAMPLE} Don't write "you know ${short}."`;
 }

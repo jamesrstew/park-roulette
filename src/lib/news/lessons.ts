@@ -551,6 +551,31 @@ export function personalDetails(text: string): string | null {
 }
 
 /**
+ * Familiarity words a retro must not carry (Google's terms: a tier is
+ * worked out from review counts, so it's never stored). Scrubbed, not
+ * refused: the rest of the retro is still worth keeping.
+ */
+const FAMILIARITY_WORDS: RegExp[] = [
+  /\bstaples?\b/gi,
+  /\bmost readers already know(?: it)?\b/gi,
+  /\bdiscovery tier\b/gi,
+  /\b(?:familiarity )?tier (?:staple|known|discovery)\b/gi,
+];
+
+/** The retro with familiarity words replaced by "[place note]". */
+export function redactFamiliarity<T>(value: T): T {
+  const walk = (v: unknown): unknown =>
+    typeof v === "string"
+      ? FAMILIARITY_WORDS.reduce((s, re) => s.replace(re, "[place note]"), v)
+      : Array.isArray(v)
+        ? v.map(walk)
+        : v && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]))
+          : v;
+  return walk(value) as T;
+}
+
+/**
  * The summary email: no personal details, and no links but this
  * repository's (a pull request, or a file on GitHub).
  */

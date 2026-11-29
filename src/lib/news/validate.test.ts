@@ -1912,7 +1912,7 @@ describe("place familiarity: a staple is never introduced as new", () => {
     expect(fam(r)).toEqual(["weekend.1"]);
     expect(r.dropped.some((d) => d.path === "weekend.1")).toBe(false);
     expect(r.errors.find((e) => e.rule === "familiarity")?.message).toBe(
-      'Weekend item 2 fails the check: "Have you heard of" introduces The Pavilion, a place most readers already know. In: "Have you heard of The Pavilion?". Drop the setup and lead with this week\'s reason or one detail from the plan, e.g. "Pine Nursery\'s big field is the snow-fort spot Saturday." Don\'t write "you know The Pavilion."',
+      'Weekend item 2 fails the check: "Have you heard of" sets up The Pavilion as new. In: "Have you heard of The Pavilion?". Drop the setup and lead with this week\'s reason or one detail from the plan, e.g. "Pine Nursery\'s big field is the snow-fort spot Saturday." Don\'t write "you know The Pavilion."',
     );
   });
 
@@ -2017,7 +2017,7 @@ describe("place familiarity: a staple is never introduced as new", () => {
     expect(fam(r)).toHaveLength(1);
     const kept = storableReport(r);
     expect(kept.errors.some((e) => e.rule === "familiarity")).toBe(false);
-    expect(JSON.stringify(kept)).not.toMatch(/already know/);
+    expect(JSON.stringify(kept)).not.toMatch(/as new/);
     // The rest of the report is untouched.
     expect(kept.words).toBe(r.words);
   });

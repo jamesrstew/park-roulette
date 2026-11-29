@@ -1549,8 +1549,12 @@ export async function validateParkPost(
         );
   }
   // "You know Pine Nursery", "needs no introduction": a nudge, any tier.
+  const known = [
+    ...[...ctx.parks.values()].map((p) => p.name),
+    ...ctx.catalog.venues.map((v) => v.name),
+  ];
   for (const [label, text] of parts)
-    for (const phrase of tellingPhrases(text))
+    for (const phrase of tellingPhrases(text, known))
       r.warnings.push(`${label}: ${TELLING_MESSAGE(phrase)}`);
   const profile = ctx.profiles.get(d.park) ?? null;
   if (park) {
