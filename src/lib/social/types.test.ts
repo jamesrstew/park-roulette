@@ -1489,8 +1489,8 @@ describe("nothing overflows: the longest allowed copy fits at the larger type", 
     expect(JSON.stringify(long.error)).toMatch(/all steps together/);
   });
 
-  it("a typical idea gets the largest body type", () => {
-    const fit = ideaFit({
+  it("a typical idea gets the largest body type (one step less with the water-safety line)", () => {
+    const typical = {
       title: "Snow paint",
       need: "spray bottles, water, food coloring",
       steps: [
@@ -1498,9 +1498,14 @@ describe("nothing overflows: the longest allowed copy fits at the larger type", 
         "Spray stripes, letters and pictures on clean snow",
       ],
       payoff: "Watch the whole yard turn into a rainbow",
-      safety: COPY.waterSafety,
+      safety: null,
+    };
+    expect(ideaFit(typical)).toMatchObject({ body: 58, fits: true });
+    // The safety line needs its own gap (spacing review, Nov 28).
+    expect(ideaFit({ ...typical, safety: COPY.waterSafety })).toMatchObject({
+      body: 56,
+      fits: true,
     });
-    expect(fit).toMatchObject({ body: 58, fits: true });
   });
 
   it("an event with long but real-length words fits; a pathological one is caught", () => {
