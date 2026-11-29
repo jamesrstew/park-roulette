@@ -95,7 +95,7 @@ Leave `sub` and every `when` and `where` alone. Write:
 - `title`: our family's weekend, 2 lines at most, one highlighted word: `"Our *weekend*\nin Bend"`. It's the small kicker above the hook.
 - `hook`: 2 or 3 short lines (about 16 characters each: it's drawn very big, on the first frame) that make a parent want the plan, without repeating "this weekend" (the title says it): "4 things we'd\ndo with the kids."
 - **One `say` per event: why our family would go**, from its `facts`, the way we'd say it to a friend ("We'd watch the\nbig tree light up.\nBring mittens."). Say "we", "our kids" or "us" (the renderer checks), never a list of things ("Lights, music, snacks"), and never a time, a price or "free" (the chips have the time; a price never goes on screen).
-- `end`: a send, 2 lines: "Send this to your\nSaturday crew." (or another send in our voice). The card adds "More every Thursday. Link in bio." itself.
+- `end`: the drafter sets the send from the events ("Send this to your\nSaturday crew.", or "weekend crew" when they span days). You may say it another way in our voice, but keep its day word. The card adds "More every Thursday. Link in bio." itself.
 - `caption`: the hook as its first line and a blank line above the drafted event list, then a blank line, a question, a blank line, five local hashtags. Keep the event lines exactly as drafted; if you cut a name, cut it the same way in its line (the renderer prints the line it wants). No prices.
 - `songMood` and 2 or 3 `songIdeas`, as for any reel.
 

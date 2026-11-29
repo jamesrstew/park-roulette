@@ -200,6 +200,17 @@ describe("chips come from data", () => {
     expect(eventIcons("Start of the party", "")).not.toContain("star");
     expect(eventIcons("A party", "")).not.toContain("crayon");
     expect(eventIcons("Mystery thing", "Nothing to see")).toEqual(["calendar"]);
+    // Specific doodles beat the last resorts (party, the brand crayon).
+    expect(eventIcons("Sticker Creation 101", "Kids make stickers")[0]).toBe(
+      "star",
+    );
+    expect(
+      eventIcons("Celebrate Walt Disney", "Kids learn to draw cartoons")[0],
+    ).toBe("pencil");
+    expect(eventIcons("Letters to Santa", "Kids write to Santa")[0]).toBe(
+      "mail",
+    );
+    expect(eventIcons("Holiday Market", "Shop and stroll")[0]).toBe("party");
   });
 });
 

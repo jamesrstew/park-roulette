@@ -193,15 +193,11 @@ const ICON_WORDS: [RegExp, string][] = [
     /gingerbread|cookie|\bbak(e|ing)\b|cupcake|breakfast|tea party|pancake/,
     "cupcake",
   ],
-  [/parade|festival|celebrat|\bpart(y|ies)\b|carnival|market/, "party"],
   [/cocoa|cider|coffee/, "cup"],
   [/\btrains?\b|railroad/, "train"],
   [/\bswim|\bpool\b|splash/, "swim_ring"],
-  [/\bstar(s|gazing)?\b|planetarium|telescope|astronom/, "star"],
-  [
-    /\barts?\b|craft|paint|\bdraw|\bclay\b|ornament|sticker|\bmake\b|lego|\bbuild/,
-    "crayon",
-  ],
+  [/\bstar(s|gazing)?\b|planetarium|telescope|astronom|stickers?/, "star"],
+  [/\bdraw|cartoon|paint|sketch|illustrat|\bcomics?\b/, "pencil"],
   [
     /movie|\bfilm|theat|\bshows?\b|musical|concert|\bcarol|\bmusic|\bsing/,
     "ticket",
@@ -212,14 +208,26 @@ const ICON_WORDS: [RegExp, string][] = [
 ];
 
 /**
+ * Last resorts: the crayon is the brand's own motif and the party popper
+ * fits almost anything, so either is used only when nothing specific does.
+ */
+const FALLBACK_WORDS: [RegExp, string][] = [
+  [/\barts?\b|craft|\bclay\b|ornament|\bmake\b|lego|\bbuild/, "crayon"],
+  [/parade|festival|celebrat|\bpart(y|ies)\b|carnival|market/, "party"],
+];
+
+/**
  * Doodles that fit an event, best first, from its title and then our own
  * line about it ("calendar" when nothing does).
  */
 export function eventIcons(title: string, what: string): string[] {
   const out: string[] = [];
-  for (const text of [title.toLowerCase(), what.toLowerCase()])
-    for (const [re, icon] of ICON_WORDS)
-      if (re.test(text) && !out.includes(icon)) out.push(icon);
+  // Specific doodles first (the title's, then our line's), the last
+  // resorts after them.
+  for (const words of [ICON_WORDS, FALLBACK_WORDS])
+    for (const text of [title.toLowerCase(), what.toLowerCase()])
+      for (const [re, icon] of words)
+        if (re.test(text) && !out.includes(icon)) out.push(icon);
   return [...out, "calendar"];
 }
 

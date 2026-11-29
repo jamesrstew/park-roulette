@@ -68,24 +68,31 @@ of upcoming events" (James, November 2026).
   from (confirmed, kids', scheduled that day). One-offs and annual events
   come before a weekly regular, never two at one venue or of one program.
 - **The shape:** a hook card (2.6 s) whose first frame already carries
-  the hook, very big and centered, with our title as a small kicker and
-  the weekend's dates under it, and a FRI / SAT / SUN strip filling the
-  lower half: a one-day event's doodle under its day, an event that runs
-  several days drawn once on a crayon bar across them, all stamped on by
-  about half a second. Then a card per event (4.6 s each) in the order
-  they happen: its time where a countdown has its rank, the name, where,
-  one doodle and our line (in at 0.6 s), a little larger and lower in the
-  safe area than a countdown's. Then the end card, which holds 5.5 s
-  because people screenshot it: the title and the dates, every event with
-  its time in front and its place under its name (one name size for all),
-  a send ("Send this to your Saturday crew.") in its own crayon, and a
-  small "More every Thursday. Link in bio." (it may post Friday, so it
-  never says "Thursday's email"). About 26.5 seconds. Red is for the hook
-  only. The hook doesn't repeat "this weekend" (the title says it): "4
-  things we'd\ndo with the kids."
-- **Doodles:** each event gets its own (Santa letters are mail, a petting
-  zoo is the goose...), and the renderer warns when one doodle is on more
-  than two cards.
+  the hook, very big and centered, and the first event's doodle, with our
+  title as a small kicker and the weekend's dates under it, and a FRI /
+  SAT / SUN strip filling the lower half: an event that runs several days
+  drawn once on a yellow bar across them, one-day events side by side
+  under their day, all one size, each with its time underneath; the rest
+  stamp on by about a third of a second. Then a card per event (4.6 s
+  each, never shorter: James found the first reel too fast) in the order
+  they happen: its time where a countdown has its rank ("ALL WEEKEND"
+  for a Friday-to-Sunday drop-in), the name, where, one doodle and our
+  line (in at 0.6 s), a little larger and lower in the safe area than a
+  countdown's, and a second beat at about 2.2 s when the doodle wiggles.
+  Then the end card, which holds 5.5 s because people screenshot it: the
+  title, the dates with their days in a chip ("Fri Dec 4 to Sun Dec 6"),
+  every event's name big (one size for all) with its time chip and place
+  under it, a send in its own crayon whose day comes from the events
+  ("Send this to your Saturday crew.", or "weekend crew" when they span
+  days), and a small "More every Thursday. Link in bio." (it may post
+  Friday, so it never says "Thursday's email"). About 26.5 seconds. Red
+  is for the hook only. The hook doesn't repeat "this weekend" (the title
+  says it): "4 things we'd\ndo with the kids."
+- **Doodles:** each event gets its own, chosen from its title and then our
+  line (Santa letters are mail, a sticker class a star, a drawing class
+  the pencil, a petting zoo the goose...). The brand crayon and the party
+  popper are last resorts, and the renderer warns when one doodle is on
+  more than two cards.
 - **The cover is made for the profile grid,** where it shows as a 3:4
   crop about 125 px wide: two giant words ("Our weekend"), the dates in a
   big chip and one oversized doodle, near the middle, in a crayon that

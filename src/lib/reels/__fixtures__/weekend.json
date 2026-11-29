@@ -8,7 +8,7 @@
   "title": "Our *weekend*\nin Bend",
   "sub": "Dec 4 to 6",
   "hook": "4 things we'd\ndo with the kids.",
-  "end": "Send this to your\nSaturday crew.",
+  "end": "Send this to your\nweekend crew.",
   "items": [
     {
       "n": 1,
@@ -24,7 +24,7 @@
         "Setting: outdoor"
       ],
       "kind": "event",
-      "when": "FRI to SUN",
+      "when": "ALL WEEKEND",
       "where": "Old Mill District",
       "asListed": "Letters to Santa"
     },
@@ -32,7 +32,7 @@
       "n": 2,
       "slug": "sticker-creation-101-central-library-2026",
       "name": "Sticker Creation 101",
-      "icon": "crayon",
+      "icon": "star",
       "say": "Our kids would\nsticker the\nwhole house.",
       "facts": [
         "Kids turn their own drawings or paper scraps into winter stickers with help and supplies from the library.",
@@ -51,7 +51,7 @@
       "n": 3,
       "slug": "celebrate-walt-disney-teal-tea-art-lounge-2026",
       "name": "Celebrate Walt Disney",
-      "icon": "party",
+      "icon": "pencil",
       "say": "Our big kid\nwould draw\ncartoons all day.",
       "facts": [
         "Kids learn to draw cartoon characters in a classic animation style during a birthday-themed art class.",
@@ -86,7 +86,7 @@
       "asListed": "Community Christmas Tree Lighting"
     }
   ],
-  "caption": "4 things we'd do with the kids in Bend this weekend.\n\nLetters to Santa: Fri to Sun, Old Mill District\nSticker Creation 101: Fri 3 pm, Central Library\nCelebrate Walt Disney: Sat 10 am, TEAL Tea + Art Lounge\nTree Lighting: Sat 5 pm, Brandis Square\n\nWhat's your family doing this weekend? Tell us and we'll add it to the list.\n\n#bendoregon #bendparents #centraloregon #bendkids #thingstodoinbend",
+  "caption": "4 things we'd do with the kids in Bend this weekend.\n\nLetters to Santa: all weekend, Old Mill District\nSticker Creation 101: Fri 3 pm, Central Library\nCelebrate Walt Disney: Sat 10 am, TEAL Tea + Art Lounge\nTree Lighting: Sat 5 pm, Brandis Square\n\nWhat's your family doing this weekend? Tell us and we'll add it to the list.\n\n#bendoregon #bendparents #centraloregon #bendkids #thingstodoinbend",
   "songMood": "Cozy and bouncy, like a Friday afternoon with cocoa.",
   "songIdeas": [
     "cozy winter acoustic",

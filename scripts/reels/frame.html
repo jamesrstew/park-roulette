@@ -280,8 +280,8 @@
       /* a numeral inside a Gochi name or title: Shantell Sans */
       .nf {
         font-family: "Shantell Sans";
-        font-weight: 800;
-        font-size: 0.82em;
+        font-weight: 700;
+        font-size: 0.76em;
       }
       /* ---- the weekend reel (docs/reels.md, "The weekend reel") ---- */
       .wkicker {
@@ -312,6 +312,7 @@
         height: 470px;
         display: flex;
         align-items: center;
+        justify-content: center;
       }
       .whook {
         font-weight: 800;
@@ -319,6 +320,7 @@
         line-height: 1.04;
         color: #e5432f;
         white-space: nowrap;
+        text-align: center;
         transform: rotate(-2deg);
       }
       /* right: 80px keeps the strip clear of Instagram's buttons */
@@ -347,7 +349,8 @@
       .wcell {
         display: flex;
         justify-content: center;
-        align-items: center;
+        align-items: flex-start;
+        gap: 6px;
       }
       .wcell svg {
         width: var(--dd);
@@ -355,8 +358,8 @@
       }
       /* an event that runs several days: once, on a bar across them */
       .wbar {
-        background: color-mix(in srgb, var(--c) 30%, transparent);
-        border: 5px solid var(--c);
+        background: #f7c93366;
+        border: 5px solid #f7c933;
         border-radius: 40px 18px 44px 22px;
         transform: rotate(-1deg);
       }
@@ -383,51 +386,45 @@
       }
       .wrows {
         position: absolute;
-        top: 200px;
+        top: 220px;
         left: 0;
         right: 0;
       }
       .wrow {
-        display: grid;
-        grid-template-columns: 360px 566px;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 30px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-bottom: 34px;
       }
-      .wnames .name {
-        font-size: 76px;
+      .wrow .name {
+        font-size: 88px;
         line-height: 1;
       }
       .wwhere {
-        margin-top: 6px;
         font-weight: 700;
-        font-size: 34px;
+        font-size: 44px;
         color: var(--ink);
         white-space: nowrap;
       }
       .wrow .wwhen {
-        justify-self: start;
-        font-size: 40px;
-        padding: 4px 22px 8px;
+        font-size: 44px;
+        padding: 2px 22px 6px;
       }
       .wsend {
-        position: absolute;
-        top: 830px;
-        left: 0;
+        margin-top: 6px;
+        width: fit-content;
         font-weight: 800;
-        font-size: 78px;
-        line-height: 1.1;
+        font-size: 74px;
+        line-height: 1.08;
         color: #2f78d4;
         white-space: nowrap;
         transform: rotate(-2deg);
         transform-origin: left top;
       }
       .wtail {
-        position: absolute;
-        top: 1050px;
-        left: 6px;
+        margin: 16px 0 0 6px;
         font-weight: 700;
-        font-size: 46px;
+        font-size: 44px;
         line-height: 1.2;
         color: var(--ink);
       }
@@ -464,6 +461,34 @@
       .wcdoodle svg {
         width: 340px;
         height: 340px;
+      }
+      /* measured by their text, not the band (fit() reads scrollWidth) */
+      .wrow .name,
+      .wmeta {
+        width: fit-content;
+      }
+      .wmeta {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        white-space: nowrap;
+      }
+      .wdates {
+        margin-top: 14px;
+        font-size: 40px;
+        padding: 2px 24px 6px;
+        border-color: var(--ink);
+      }
+      .wdd {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .wtime {
+        margin-top: -4px;
+        font-weight: 800;
+        font-size: 36px;
+        line-height: 1;
       }
     </style>
   </head>
@@ -574,6 +599,15 @@
         return `<div class="say${who ? " pair" : ""}" data-fit="0.85" data-w="826" style="--r:${(-2 + jit(k.n + (who === "Me" ? 7 : 0)) * 3).toFixed(2)}deg;--tl:${(45 + jit(k.n + 3) * 30).toFixed(0)}%;${extra}">${tape ? '<div class="tape"></div>' : ""}${who ? `<div class="who">${who}</div>` : ""}${br(text)}</div>`;
       }
 
+      // A weekend card's second beat (about 2.2 s in): its doodle wiggles
+      // and settles, so a card that holds 4.6 s never sits still.
+      const wiggle = (t) => {
+        const d = (t - 2.2) / 0.7;
+        if (d <= 0 || d >= 1) return "";
+        const w = Math.sin(d * Math.PI * 4) * (1 - d) * 12;
+        return `transform:rotate(${(9 + w).toFixed(2)}deg) translateY(40px) scale(${(1 + Math.abs(w) / 120).toFixed(3)});`;
+      };
+
       function card(P) {
         const k = ITEMS[P.n];
         const t = P.t;
@@ -601,7 +635,7 @@
               sayBox(k, k.say, "Me", pop(at(1.6), 20), false)
             : sayBox(k, k.say, "", pop(at(weekend ? 0.6 : 0.7), 20), true);
         return `<div class="cardcol${weekend ? " wk" : ""}" style="--c:${C[k.n]}">
-    <div class="big">${rank}${crown}${doodle2}<div class="doodle" style="${pop(at(0.3))}">${icon(k.icon)}</div></div>
+    <div class="big">${rank}${crown}${doodle2}<div class="doodle" style="${pop(at(0.3)) || (weekend ? wiggle(t) : "")}">${icon(k.icon)}</div></div>
     <div class="pname" data-fit="0.7" data-w="936">${named(k.name)}</div>${chip}
     ${says}</div>`;
       }
@@ -610,6 +644,7 @@
       const DAYS = ["FRI", "SAT", "SUN"];
       const daysOf = (when) => {
         const w = String(when || "");
+        if (/^ALL WEEKEND/.test(w)) return [...DAYS];
         const m = /^(FRI|SAT|SUN) to (FRI|SAT|SUN)/.exec(w);
         if (m) return DAYS.slice(DAYS.indexOf(m[1]), DAYS.indexOf(m[2]) + 1);
         return DAYS.filter((d) => new RegExp(`\\b${d}\\b`).test(w));
@@ -628,11 +663,29 @@
         return WEEK_COLORS[Math.floor(t / 604800000) % WEEK_COLORS.length];
       };
 
-      // Weekend: the hook card. The hook is big from the first frame (it
-      // has to stop the scroll), centered between our title (the kicker)
-      // and the weekend's days. In the day strip a one-day event's doodle
-      // sits under its day, and an event that runs several days is drawn
-      // once, on a crayon bar across them; all stamped on by about 0.45 s.
+      // The time part of a chip, for under a doodle: "SAT 10 AM" -> "10 AM".
+      const timeOf = (when) =>
+        String(when || "")
+          .replace(/^ALL WEEKEND/, "")
+          .replace(/\b(FRI|SAT|SUN)\b|\+|\bto\b/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+      // "Fri Dec 4 to Sun Dec 6", from the reel's week (its Monday).
+      const longDates = () => {
+        const M = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+        const day = (n) =>
+          new Date(Date.parse(`${S.week}T12:00:00Z`) + n * 864e5);
+        const f = (d, wd) => `${wd} ${M[d.getUTCMonth()]} ${d.getUTCDate()}`;
+        return `${f(day(4), "Fri")} to ${f(day(6), "Sun")}`;
+      };
+
+      // Weekend: the hook card. The hook is big and centered from the first
+      // frame (it has to stop the scroll), between our title (the kicker)
+      // and the weekend's days. The first event's doodle is already there
+      // on frame 0; the rest stamp on by about 0.3 s. In the day strip an
+      // event that runs several days is drawn once, on a yellow bar across
+      // them; one-day events sit side by side under their day, all the same
+      // size, each with its time underneath.
       function whook(P) {
         const order = Object.values(ITEMS).sort((a, b) => a.n - b.n);
         const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.1));
@@ -641,19 +694,24 @@
         const byDay = DAYS.map((d) =>
           single.filter((k) => daysOf(k.when)[0] === d),
         );
-        // One row per several-day event, then one row for all the one-day
-        // events (a day with two shares its cell, side by side).
         const rows = multi.length + (single.length ? 1 : 0);
-        // The strip is 560 px tall: a header, then the rows share the rest.
+        // The strip is 560 px tall: a header, then the rows share the rest
+        // (a doodle's time takes about 50 px under it).
         const dd = Math.min(
-          250,
-          Math.floor((560 - 80) / Math.max(1, rows)) - 16,
+          230,
+          Math.floor((560 - 80) / Math.max(1, rows)) - 70,
         );
-        // A day column is about 270 px wide.
-        const fitIn = (n) => Math.min(dd, Math.floor(260 / Math.max(1, n)));
+        // One size for every one-day doodle: what the fullest day allows
+        // (a day column is about 270 px wide).
+        const most = Math.max(1, ...byDay.map((x) => x.length));
+        const sd = Math.min(dd, Math.floor(250 / most));
         let i = 0;
-        const doodle = (k) =>
-          `<span style="display:inline-flex;transform:rotate(${(jit(k.n) * 14).toFixed(1)}deg)"><span style="display:inline-flex;${pop(at(0.05 + 0.06 * i++), 20)}">${icon(k.icon)}</span></span>`;
+        const doodle = (k) => {
+          const delay = i === 0 ? -1 : 0.05 * i;
+          i++;
+          const time = timeOf(k.when);
+          return `<span class="wdd" style="${pop(at(delay), 20)}"><span style="display:inline-flex;transform:rotate(${(jit(k.n) * 14).toFixed(1)}deg)">${icon(k.icon)}</span>${time ? `<span class="wtime">${esc(time)}</span>` : ""}</span>`;
+        };
         const cells = [
           ...DAYS.map(
             (d, c) =>
@@ -661,11 +719,11 @@
           ),
           ...multi.map((k, r) => {
             const ds = daysOf(k.when);
-            return `<div class="wcell wbar" style="grid-column:${DAYS.indexOf(ds[0]) + 1}/${DAYS.indexOf(ds[ds.length - 1]) + 2};grid-row:${r + 2};--c:${C[k.n]}">${doodle(k)}</div>`;
+            return `<div class="wcell wbar" style="grid-column:${DAYS.indexOf(ds[0]) + 1}/${DAYS.indexOf(ds[ds.length - 1]) + 2};grid-row:${r + 2}">${doodle(k)}</div>`;
           }),
           ...byDay.map((ks, c) =>
             ks.length
-              ? `<div class="wcell" style="grid-column:${c + 1};grid-row:${multi.length + 2};--dd:${fitIn(ks.length)}px">${ks.map(doodle).join("")}</div>`
+              ? `<div class="wcell" style="grid-column:${c + 1};grid-row:${multi.length + 2};--dd:${sd}px">${ks.map(doodle).join("")}</div>`
               : "",
           ),
         ].join("");
@@ -675,24 +733,24 @@
           <div class="wstrip" style="--dd:${dd}px">${cells}</div>`;
       }
 
-      // Weekend: the end card (made to be screenshotted). The title and the
-      // dates, then each event with its time in front and its place under
-      // its name (one name size for all), then the send in its own crayon
-      // and the small "More every Thursday".
+      // Weekend: the end card (made to be screenshotted). The title, the
+      // weekend's dates with their days, then each event: its name big (one
+      // size for all), and under it its time chip and its place. Then the
+      // send in its own crayon and the small "More every Thursday".
       function wend(P) {
         const at = (s) => Math.max(0, Math.min(1, (P.t - s) / 0.13));
         const rows = Object.values(ITEMS)
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="chip wwhen" data-fit="0.8" data-w="356">${esc(k.when)}</div><div class="wnames"><div class="name" data-fit="0.55" data-w="566" data-same="wname">${named(k.name)}</div>${k.where ? `<div class="wwhere" data-fit="0.8" data-w="566">${esc(k.where)}</div>` : ""}</div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="name" data-fit="0.6" data-w="860" data-same="wname">${named(k.name)}</div><div class="wmeta" data-fit="0.75" data-w="860"><span class="chip wwhen">${esc(k.when)}</span>${k.where ? `<span class="wwhere">${esc(k.where)}</span>` : ""}</div></div>`,
           )
           .join("");
         return `<div class="wkicker small">${titled(S.title)}</div>
-          <div class="wsub small">${br(S.sub)}</div>
-          <div class="wrows">${rows}</div>
+          <div class="chip wdates">${esc(longDates())}</div>
+          <div class="wrows">${rows}
           <div class="wsend" data-fit="0.8" data-w="860" style="${pop(at(0))}">${br(S.end)}</div>
-          <div class="wtail">More every Thursday.<br/>Link in bio.</div>`;
+          <div class="wtail">More every Thursday.<br/>Link in bio.</div></div>`;
       }
 
       // Weekend: the cover. On the grid it's a 3:4 crop about 125 px wide,
@@ -729,6 +787,13 @@
             continue;
           }
           el.style.fontSize = `${(base * scale).toFixed(2)}px`;
+          // A chip's padding doesn't shrink with its text: a few more small
+          // steps, never below the floor.
+          for (let tries = 0; el.scrollWidth > max && tries < 6; tries++) {
+            const now = parseFloat(el.style.fontSize);
+            if (now * 0.96 < base * min) break;
+            el.style.fontSize = `${(now * 0.96).toFixed(2)}px`;
+          }
           if (el.scrollWidth > max)
             problems.push(
               `"${el.textContent.trim().slice(0, 40)}" still doesn't fit after shrinking.`,
