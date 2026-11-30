@@ -277,6 +277,23 @@ describe("weekendPicks", () => {
     expect(pool).toBe(1);
   });
 
+  it("leaves out an event whose data looks like a link, and takes the next", () => {
+    const rows = [
+      ev("good-one"),
+      ev("linky", { at: "kidsfun.com" }),
+      ev("another", { dates: [{ day: "2026-12-06", start: "10:00" }] }),
+    ];
+    const { picks, left } = weekendPicks(rows, {
+      now: THU,
+      weekend: WK,
+      count: 4,
+    });
+    expect(picks.map((p) => p.slug)).toEqual(["good-one", "another"]);
+    expect(left).toEqual([
+      'linky: "kidsfun.com" looks like a link or an address',
+    ]);
+  });
+
   it("puts Bend first, then one-offs before regulars, in the order they happen", () => {
     const rows = [
       ev("sisters-fair", { town: "Sisters" }),

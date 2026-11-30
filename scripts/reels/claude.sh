@@ -60,7 +60,7 @@ else
   )
 fi
 
-exec env -u PR_REELS_ENV_FILE claude -p "$PROMPT" \
+exec env -u PR_REELS_ENV_FILE -u VERCEL_ORG_ID -u VERCEL_PROJECT_ID claude -p "$PROMPT" \
   --permission-mode dontAsk \
   --setting-sources project \
   --settings "$REPO/scripts/reels/claude-settings.json" \

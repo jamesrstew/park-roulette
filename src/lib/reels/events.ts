@@ -10,7 +10,7 @@ import {
 } from "@/lib/events/model";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
-import { LIMITS, type ReelSpec, weekendLabel } from "./spec";
+import { LIMITS, LINKY, type ReelSpec, weekendLabel } from "./spec";
 
 export { nameFromTitle, weekendLabel } from "./spec";
 
@@ -285,7 +285,7 @@ export function weekendPicks(
     /** Park names on our map by slug (where an event's venue is a park). */
     parkNames?: ReadonlyMap<string, string>;
   },
-): { picks: WeekendEvent[]; pool: number } {
+): { picks: WeekendEvent[]; pool: number; left: string[] } {
   const today = pacific(o.now).date;
   const kinds = new Map(rows.map((r) => [r.slug, r.kind]));
   const stored = new Map(rows.map((r) => [r.slug, r.data]));
@@ -321,6 +321,21 @@ export function weekendPicks(
       a.slug.localeCompare(b.slug),
   );
 
+  // An event whose name, time, place or listed title looks like a link,
+  // an address or a handle can't go in a reel (render and publish refuse
+  // it, and nobody may retype it): the next one goes instead.
+  const byslug = new Map(rows.map((r) => [r.slug, r]));
+  const left: string[] = [];
+  const linky = (e: Cand) => {
+    const c = eventChips(byslug.get(e.slug)!, o.weekend, o.parkNames);
+    const bad = [cardName(e.title), c.when, c.where, c.asListed].find((v) =>
+      LINKY.test(v),
+    );
+    if (bad) left.push(`${e.slug}: "${bad}" looks like a link or an address`);
+    return !!bad;
+  };
+  const usable = new Set(order.filter((e) => !linky(e)));
+
   const chosen: Cand[] = [];
   const venues = new Set<string>();
   const stems = new Set<string>();
@@ -328,7 +343,7 @@ export function weekendPicks(
   const take = (capDays: boolean) => {
     for (const e of order) {
       if (chosen.length >= o.count) return;
-      if (chosen.includes(e)) continue;
+      if (chosen.includes(e) || !usable.has(e)) continue;
       const v = venueKey({ name: e.venue, town: e.town });
       const s = titleStem(e.title);
       if (venues.has(v) || stems.has(s)) continue;
@@ -352,7 +367,6 @@ export function weekendPicks(
     used.add(icon);
     return icon;
   });
-  const byslug = new Map(rows.map((r) => [r.slug, r]));
   const picks = chosen.map((e, i): WeekendEvent => {
     const data = stored.get(e.slug)!;
     const weekendDates = e.dates.filter((d) => daysIn(d, w).length);
@@ -378,7 +392,7 @@ export function weekendPicks(
       town: e.town,
     };
   });
-  return { picks, pool: pool.length };
+  return { picks, pool: pool.length, left };
 }
 
 /**

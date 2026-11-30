@@ -60,6 +60,10 @@ export function renderProblem(
   return null;
 }
 
+/** One email per reel version, however often it's retried (Resend). */
+export const reelEmailKey = (id: string, version: number) =>
+  `reel-${id}-v${version}`;
+
 export type UpsertInput = {
   spec: ReelSpec;
   week: string;
@@ -84,11 +88,15 @@ export type PublishDeps = {
   upsert: (
     o: UpsertInput,
   ) => Promise<{ replaced: string[]; version: number; rewrote: number[] }>;
-  send: (email: {
-    subject: string;
-    text: string;
-    html: string;
-  }) => Promise<boolean>;
+  /** The key makes a retry of the same version's email a no-op at Resend. */
+  send: (
+    email: {
+      subject: string;
+      text: string;
+      html: string;
+    },
+    idempotencyKey: string,
+  ) => Promise<boolean>;
   log: (line: string) => void;
   /** A weekend spec against the stored events (empty: it matches). */
   eventProblems?: (spec: ReelSpec) => Promise<string[]>;
@@ -234,7 +242,7 @@ export async function publishReel(
     d.log(
       `(dry run) the email, not sent:\nSubject: ${email.subject}\n\n${email.text}`,
     );
-  else emailed = await d.send(email);
+  else emailed = await d.send(email, reelEmailKey(spec.id, plan.version));
 
   return {
     id: spec.id,

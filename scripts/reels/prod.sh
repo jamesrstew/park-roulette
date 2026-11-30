@@ -3,17 +3,17 @@
 #
 #   bash scripts/reels/prod.sh <script>.mts [args...]
 #
-# Only pending, revise, history, draft and publish run this way, and each
-# sees only the env keys it needs (scripts/reels/envkeys.sh): never the
-# Instagram token, Twilio or the session secret. This is the one command
-# the unattended weekly run (scripts/reels/run.sh) lets Claude use with the
-# env; the runner's own scripts (insights, alert, check-week) aren't here.
+# For a reels run by hand, from James's linked checkout. Only pending,
+# revise, history, draft and publish run this way, and each sees only the
+# env keys it needs (scripts/reels/envkeys.sh): never the Instagram token,
+# Twilio or the session secret. The scheduled run (scripts/reels/run.sh)
+# never uses this: it runs its own steps, and headless Claude has no env.
 #
-# Under the runner, the env was pulled once into an owner-only folder
-# (PR_REELS_ENV_FILE) that the runner deletes when it ends. By hand, it's
-# pulled here into a temp folder that a trap deletes however this ends.
-# Either way it's filtered into a temp file of its own, never printed and
-# never kept.
+# The env is pulled here (through the checkout's Vercel link) into a temp
+# folder that a trap deletes however this ends, or read from
+# PR_REELS_ENV_FILE when a caller already pulled one (then James's say-so
+# flags are refused). It's filtered into a temp file of its own, never
+# printed and never kept.
 set -euo pipefail
 
 name="${1:-}"
@@ -41,6 +41,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=scripts/reels/envkeys.sh
 . "$ROOT/scripts/reels/envkeys.sh"
 export PR_VERCEL_CWD="${PR_VERCEL_CWD:-$ROOT}"
+# By hand, the checkout's link names the project, never ids from elsewhere.
+unset VERCEL_ORG_ID VERCEL_PROJECT_ID REELS_VERCEL_ORG REELS_VERCEL_PROJECT
 
 D="$(mktemp -d)"
 chmod 700 "$D"

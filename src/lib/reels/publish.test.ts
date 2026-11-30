@@ -124,6 +124,11 @@ describe("publishing a reel", () => {
     expect(d.upload).toHaveBeenCalledWith(r.paths.video, VIDEO, "video/mp4");
     expect(d.upload).toHaveBeenCalledWith(r.paths.cover, COVER, "image/png");
     expect(d.send).toHaveBeenCalledOnce();
+    // One key per version, so a retried email reaches James once.
+    expect(d.send).toHaveBeenCalledWith(
+      expect.anything(),
+      `reel-${r.id}-v${r.version}`,
+    );
     expect(r.emailed).toBe(true);
   });
 

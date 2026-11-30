@@ -8,7 +8,7 @@
 
   Installed by scripts/reels/install.sh.
   Run it:   launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
-  Result:   ~/park-roulette-data/reels/status-weekly.json says "dry-run",
+  Result:   ~/park-roulette-data/reels/status-check.json says "dry-run",
             logs in ~/park-roulette-data/reels/logs/ (launchd-check.*.log too)
 -->
 <plist version="1.0">

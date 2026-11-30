@@ -224,7 +224,10 @@ checks `vercel` is signed in, and loads three jobs: weekly, daily, and
 `reels-check` (no schedule), a dry run of the weekly run that stops
 before Claude (`run.sh weekly --dry-run`: the clone, its checks, the env
 and the runner's reads; nothing published). Kickstarting it once proves
-launchd can do all of that: `status-weekly.json` says `"dry-run"`.
+launchd can do all of that: `status-check.json` says `"dry-run"` (a dry
+run never writes the weekly status, and its failure alert says "dry
+run"). The install refuses while a run is going, and unless `origin/main`
+has the runner.
 
 Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
 (or `-daily`). Leave off `-k`: it would kill a run that's going.

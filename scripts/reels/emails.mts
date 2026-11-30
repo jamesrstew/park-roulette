@@ -12,6 +12,7 @@
  */
 import { sendOne } from "../../src/lib/news/resend";
 import { reelEmail } from "../../src/lib/reels/package";
+import { reelEmailKey } from "../../src/lib/reels/publish";
 import { parseSpec } from "../../src/lib/reels/spec";
 import { markEmailed, unemailedReels } from "../../src/lib/reels/store";
 import { SITE_URL } from "../../src/lib/site";
@@ -33,16 +34,28 @@ for (const r of await unemailedReels()) {
     updated: r.version > 1,
     rewrote: r.rewrote,
   });
-  const sent = await sendOne({
-    from: FROM,
-    to: [TO],
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-  });
-  if (sent.ok) {
-    await markEmailed(r.id, r.version);
-    console.log(`EMAILED ${r.id}`);
+  // The same key publish used: if that email did go, Resend won't send
+  // it twice.
+  const sent = await sendOne(
+    {
+      from: FROM,
+      to: [TO],
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+    },
+    reelEmailKey(r.id, r.version),
+  );
+  // "accepted": Resend already took an email with this key (publish's,
+  // whose wording can differ a little), so James has it.
+  if (sent.ok || sent.outcome === "accepted") {
+    try {
+      await markEmailed(r.id, r.version);
+      console.log(`EMAILED ${r.id}`);
+    } catch {
+      console.log(`FAILED ${r.id} (sent, but couldn't record it)`);
+      failed++;
+    }
   } else {
     console.log(`FAILED ${r.id} (Resend said ${sent.status})`);
     failed++;

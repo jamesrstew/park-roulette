@@ -1,5 +1,5 @@
 {
-  "id": "07cd42dc-eab4-459a-a4e7-ef300765e06a",
+  "id": "ab9ac4ad-e89c-42eb-85c0-a8035f696958",
   "prevId": "cbce7354-226c-417d-9d84-a30b65f91b5e",
   "version": "7",
   "dialect": "postgresql",
@@ -3389,7 +3389,8 @@
           "name": "emailed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": false,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",

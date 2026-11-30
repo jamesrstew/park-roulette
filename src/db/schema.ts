@@ -1526,9 +1526,11 @@ export const reels = pgTable(
     igGoneAt: timestamp("ig_gone_at", { withTimezone: true }),
     /**
      * When James was emailed about this version. Null: the email failed
-     * after the reel was saved, and the scheduled run sends it again.
+     * after the reel was saved, and the scheduled run sends it again
+     * (upsertReel writes null until it goes). The default covers rows
+     * written by code that predates this column.
      */
-    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    emailedAt: timestamp("emailed_at", { withTimezone: true }).defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -55,6 +55,14 @@ case "${2:-}" in
     exit 64
     ;;
 esac
+# The status file and alerts say which run this was: a dry run has its own
+# (status-check.json), so it never stands in for a real one.
+RUN_NAME="$MODE"
+RUN_LABEL="$MODE reels run"
+if [ "$DRY" = 1 ]; then
+  RUN_NAME=check
+  RUN_LABEL="$MODE dry run (reels-check)"
+fi
 
 DATA="${PR_REELS_HOME:-$HOME/park-roulette-data/reels}"
 REPO="${PR_REELS_REPO:-$DATA/repo}"
@@ -119,7 +127,7 @@ plain() {
 
 # status <status> <reason>: the status file, built by node (no quoting bugs).
 status() {
-  STATUS_FILE="$DATA/status-$MODE.json" S_STATUS="$1" S_REASON="$2" \
+  STATUS_FILE="$DATA/status-$RUN_NAME.json" S_STATUS="$1" S_REASON="$2" \
     S_MODE="$MODE" S_LOG="$LOG" S_DAY="$TODAY" node -e '
       const e = process.env;
       require("fs").writeFileSync(e.STATUS_FILE, JSON.stringify({
@@ -219,7 +227,7 @@ fail() {
   why="$(plain "$1" 300)"
   echo "FAILED: $why"
   status failed "$why"
-  alert "Reels: the $MODE run failed" "The $MODE reels run on James's Mac failed: $why"
+  alert "Reels: the $RUN_LABEL failed" "The $RUN_LABEL on James's Mac failed: $why"
   exit 1
 }
 trap 'fail "unexpected error at line $LINENO"' ERR
@@ -293,17 +301,18 @@ for tool in git node pnpm claude ffmpeg vercel perl; do
   command -v "$tool" >/dev/null || fail "$tool not found on PATH"
 done
 [ -x "$CHROME_PATH" ] || fail "no Chrome at $CHROME_PATH"
-# The project's ids (not secrets): VERCEL_ORG_ID and VERCEL_PROJECT_ID.
+# The project's ids (not secrets), for vercel env pull only: shell
+# variables, never exported (reels_env_pull hands them to vercel alone).
 PROJECT_FILE="$DATA/vercel-project"
-VERCEL_ORG_ID=""
-VERCEL_PROJECT_ID=""
+REELS_VERCEL_ORG=""
+REELS_VERCEL_PROJECT=""
 if [ -f "$PROJECT_FILE" ]; then
-  VERCEL_ORG_ID="$(sed -n 's/^VERCEL_ORG_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
-  VERCEL_PROJECT_ID="$(sed -n 's/^VERCEL_PROJECT_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
+  REELS_VERCEL_ORG="$(sed -n 's/^VERCEL_ORG_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
+  REELS_VERCEL_PROJECT="$(sed -n 's/^VERCEL_PROJECT_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
 fi
-[ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ] ||
+[ -n "$REELS_VERCEL_ORG" ] && [ -n "$REELS_VERCEL_PROJECT" ] ||
   fail "no Vercel project ids in $PROJECT_FILE (run scripts/reels/install.sh once)"
-export VERCEL_ORG_ID VERCEL_PROJECT_ID
+unset VERCEL_ORG_ID VERCEL_PROJECT_ID
 # RESEND_FAKE is for testing the runner with a stub vercel only: with the
 # real one, every email would silently vanish.
 if [ "${RESEND_FAKE:-}" = 1 ]; then
@@ -602,6 +611,16 @@ run_claude() {
   return 0
 }
 
+# The pre-polish copies (spec and render) of each reel polish touched.
+SNAP="$DATA/polish-snapshot"
+rm -rf "$SNAP"
+POLISHED_IDS=""
+restore_snapshot() {
+  cp "$SNAP/$1/spec.json" "$REPO/scripts/reels/specs/$1.json"
+  rm -rf "$REPO/.reels/$1"
+  cp -R "$SNAP/$1/render" "$REPO/.reels/$1"
+}
+
 if [ "$MODE" = weekly ]; then
   # The top 5: Claude's choice, checked, then drafted by the runner. If the
   # step fails or its answer isn't a topic, there's no top 5 this week; the
@@ -659,10 +678,10 @@ if [ "$MODE" = weekly ]; then
       "$TOPIC_FILE" "$WEEKEND_ID" "$COUNTDOWN_ID" \
       "$(for id in $CRITIQUES; do printf '"%s",' "$id"; done | sed 's/,$//')" \
       >"$BRIEF/run.json"
-    # Polish can't lose a finished reel: each spec and render is kept
-    # aside first, and put back if polish fails or leaves no clean render
-    # of its spec.
-    SNAP="$DATA/polish-snapshot"
+    # Polish can't lose a finished reel or change its facts: each spec and
+    # render is kept aside first, and put back if polish fails, changes a
+    # fact from data, or leaves no clean render of its spec. The copies
+    # stay until publishing, in case publish refuses the polished one.
     rm -rf "$SNAP"
     for id in $CRITIQUES; do
       mkdir -p "$SNAP/$id"
@@ -673,16 +692,14 @@ if [ "$MODE" = weekly ]; then
     run_claude polish soft || POLISHED=0
     for id in $CRITIQUES; do
       if [ "$POLISHED" = 1 ] && [ ! -f "$REPO/scripts/reels/specs/$id.skip" ] &&
-        (cd "$REPO" && pnpm exec tsx scripts/reels/check-render.mts ".reels/$id" "scripts/reels/specs/$id.json" >/dev/null 2>&1); then
+        (cd "$REPO" && pnpm exec tsx scripts/reels/check-render.mts ".reels/$id" "scripts/reels/specs/$id.json" --since "$SNAP/$id/spec.json" >/dev/null 2>&1); then
+        POLISHED_IDS="$POLISHED_IDS $id"
         continue
       fi
       [ -f "$REPO/scripts/reels/specs/$id.skip" ] && continue
-      echo "(polish left $id without a clean render: putting back the one from before it)"
-      cp "$SNAP/$id/spec.json" "$REPO/scripts/reels/specs/$id.json"
-      rm -rf "$REPO/.reels/$id"
-      cp -R "$SNAP/$id/render" "$REPO/.reels/$id"
+      echo "(polish left $id without a clean render of the same facts: putting back the one from before it)"
+      restore_snapshot "$id"
     done
-    rm -rf "$SNAP"
   fi
 else
   run_claude fixes
@@ -714,6 +731,14 @@ for id in $PENDING_IDS $WEEKEND_ID $COUNTDOWN_ID; do
   fi
   code=0
   runenv publish.mts ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
+  # Publish refused the polished version: the one from before polish (spec
+  # and render together, so still byte-matched) goes instead.
+  if [ "$code" != 0 ] && [ "$code" != 4 ] && case " $POLISHED_IDS " in *" $id "*) true ;; *) false ;; esac; then
+    echo "(publish refused the polished $id: publishing the one from before polish)"
+    restore_snapshot "$id"
+    code=0
+    runenv publish.mts ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
+  fi
   case "$code" in
     0) PUBLISHED="$PUBLISHED $id" ;;
     # Saved, but James's email failed: the emails step below tries again.
@@ -722,6 +747,7 @@ for id in $PENDING_IDS $WEEKEND_ID $COUNTDOWN_ID; do
   esac
 done
 send_unsent
+rm -rf "$SNAP"
 
 # The weekly run's real result: is the weekend reel published, or is there
 # a written reason it isn't?

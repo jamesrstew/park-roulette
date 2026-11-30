@@ -45,6 +45,27 @@ if [ "${1:-}" = --uninstall ]; then
   exit 0
 fi
 
+# Never while a run is going (it would be pulled out from under it).
+LOCKPID="$(head -c 20 "$DATA/lock/pid" 2>/dev/null | tr -cd '0-9' || true)"
+if [ -n "$LOCKPID" ]; then
+  case "$(ps -o command= -p "$LOCKPID" 2>/dev/null)" in
+    *scripts/reels/run.sh*)
+      echo "install: a reels run is going (pid $LOCKPID); try again when it's done" >&2
+      exit 75
+      ;;
+  esac
+fi
+
+# The jobs run origin/main: it must have the runner they start.
+git -C "$ROOT" -c core.hooksPath=/dev/null fetch --quiet origin main || {
+  echo "install: couldn't fetch origin/main" >&2
+  exit 69
+}
+git -C "$ROOT" cat-file -e origin/main:scripts/reels/run.sh 2>/dev/null || {
+  echo "install: origin/main has no scripts/reels/run.sh yet; merge the reels pipeline first" >&2
+  exit 65
+}
+
 LINK="$ROOT/.vercel/project.json"
 [ -f "$LINK" ] || {
   echo "install: $ROOT isn't linked to Vercel (no .vercel/project.json). Run this from the linked main checkout." >&2
@@ -90,4 +111,4 @@ done
 echo
 echo "Done. To prove launchd can run it (nothing is published):"
 echo "  launchctl kickstart gui/$UID_/quest.parkroulette.reels-check"
-echo "then look at $DATA/status-weekly.json (\"dry-run\") and $DATA/logs/."
+echo "then look at $DATA/status-check.json (\"dry-run\") and $DATA/logs/."

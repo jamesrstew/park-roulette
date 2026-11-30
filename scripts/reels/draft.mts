@@ -186,12 +186,13 @@ async function draftWeekend(source: Source) {
     fail(`${out} already exists (--force to replace it)`);
 
   const parks = json<ParkRow[]>("data/parks.json");
-  const { picks, pool } = weekendPicks(await eventRows(), {
+  const { picks, pool, left } = weekendPicks(await eventRows(), {
     now,
     weekend,
     count,
     parkNames: new Map(parks.map((p) => [p.slug, p.name])),
   });
+  for (const why of left) console.log(`Left out ${why}`);
   if (picks.length < 3)
     fail(
       `only ${picks.length} of the weekend's events (${weekend.from} to ${weekend.to}) can go in a reel (${pool} in the newsletter's pool). No weekend reel this week: say so in the report, and never make one by hand.`,

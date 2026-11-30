@@ -142,14 +142,17 @@ async function main() {
         if (!store) throw new Error("no database");
         return store.upsertReel(o);
       },
-      send: async (email) => {
-        const r = await sendOne({
-          from: FROM,
-          to: [TO],
-          subject: email.subject,
-          text: email.text,
-          html: email.html,
-        });
+      send: async (email, key) => {
+        const r = await sendOne(
+          {
+            from: FROM,
+            to: [TO],
+            subject: email.subject,
+            text: email.text,
+            html: email.html,
+          },
+          key,
+        );
         if (!r.ok) console.error(`Resend said ${r.status} (${r.error})`);
         if (r.ok && "logged" in r && r.logged) logged = true;
         return r.ok;
@@ -177,8 +180,13 @@ async function main() {
     },
   );
 
+  // Sent but not recorded: exit 4, and the next run's emails.mts tries
+  // again (the same idempotency key, so James gets it once).
   if (!dryRun && result.emailed && store)
-    await store.markEmailed(result.id, result.version);
+    await store.markEmailed(result.id, result.version).catch((e: Error) => {
+      console.error(`couldn't record the email: ${e.message}`);
+      result.emailed = false;
+    });
   console.log(
     `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
       `${result.wroteDb ? "" : " (row not written)"}` +

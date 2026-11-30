@@ -3,7 +3,11 @@
  * scheduled run asks after the polish step (scripts/reels/run.sh), and
  * puts the earlier render back if not. Needs no env and writes nothing.
  *
- *   tsx scripts/reels/check-render.mts .reels/<id> scripts/reels/specs/<id>.json
+ *   tsx scripts/reels/check-render.mts .reels/<id> scripts/reels/specs/<id>.json [--since <spec before polish>]
+ *
+ * With --since, the facts from data must be what they were before polish:
+ * every item's slug, kind, when, where and asListed, the item numbers, and
+ * the sub and week (only the words Claude writes may change).
  *
  * Exits 0 when it can go out, else 1 with the reason.
  */
@@ -19,7 +23,12 @@ function no(why: string): never {
   process.exit(1);
 }
 
-const [outArg, specArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const at = args.indexOf("--since");
+const sinceFile = at >= 0 ? args[at + 1] : undefined;
+if (at >= 0 && !sinceFile) no("--since needs the spec from before polish");
+const [outArg, specArg] =
+  at >= 0 ? args.filter((_, i) => i !== at && i !== at + 1) : args;
 if (!outArg || !specArg)
   no("usage: check-render.mts .reels/<id> scripts/reels/specs/<id>.json");
 let outDir: string;
@@ -44,6 +53,24 @@ if (!parsed.ok) no(parsed.problems.join("; "));
 const spec = parsed.spec;
 if (spec.id !== basename(specFile, ".json") || spec.id !== basename(outDir))
   no("the spec's id must match its file and its render folder");
+if (sinceFile) {
+  const before = parseSpec(JSON.parse(readFileSync(sinceFile, "utf8")));
+  if (!before.ok) no("the spec from before polish doesn't parse");
+  const facts = (s: typeof spec) =>
+    JSON.stringify({
+      id: s.id,
+      kind: s.kind,
+      sub: s.sub,
+      week: s.week,
+      items: s.items
+        .map((i) => [i.n, i.slug, i.kind, i.when, i.where, i.asListed])
+        .sort((a, b) => Number(a[0]) - Number(b[0])),
+    });
+  if (facts(before.spec) !== facts(spec))
+    no(
+      "polish changed facts from data (a slug, time, place, name as listed, the sub or the week)",
+    );
+}
 const problems = renderProblems(spec, isIconName);
 if (problems.length) no(problems.join("; "));
 const raw = read(join(outDir, "render.json"));

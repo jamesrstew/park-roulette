@@ -37,15 +37,18 @@ reels_env_filter() {
 }
 
 # reels_env_pull <dir>: the production env into <dir>/full.env (the dir
-# must be new and owner-only). With VERCEL_ORG_ID and VERCEL_PROJECT_ID set
-# (the scheduled run, from its data folder's vercel-project file), it's
-# pulled from <dir> itself, unlinked: nothing under ~/Documents is touched.
+# must be new and owner-only). With REELS_VERCEL_ORG and REELS_VERCEL_PROJECT
+# set (the scheduled run, from its data folder's vercel-project file; plain
+# shell variables), it's pulled from <dir> itself, unlinked, with the ids
+# as VERCEL_ORG_ID and VERCEL_PROJECT_ID for vercel alone: nothing under
+# ~/Documents is touched.
 # Otherwise Vercel reads the project link from PR_VERCEL_CWD (James's
 # checkout, by hand), never an unlinked folder (it would offer to link it).
 reels_env_pull() {
-  if [ -n "${VERCEL_ORG_ID:-}" ] && [ -n "${VERCEL_PROJECT_ID:-}" ]; then
+  if [ -n "${REELS_VERCEL_ORG:-}" ] && [ -n "${REELS_VERCEL_PROJECT:-}" ]; then
     (cd "$1" && umask 077 &&
-      vercel env pull "$1/full.env" --environment=production --yes >/dev/null 2>&1) || {
+      VERCEL_ORG_ID="$REELS_VERCEL_ORG" VERCEL_PROJECT_ID="$REELS_VERCEL_PROJECT" \
+        vercel env pull "$1/full.env" --environment=production --yes >/dev/null 2>&1) || {
       echo "reels: couldn't pull the production env (is vercel signed in, and are the ids in vercel-project right?)" >&2
       return 65
     }
