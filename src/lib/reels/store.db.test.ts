@@ -161,6 +161,22 @@ describe.skipIf(!local)("reels, against Postgres", () => {
     });
   });
 
+  it("a reel whose email failed is sent again, once per version", async () => {
+    await store.upsertReel(input());
+    expect((await store.unemailedReels()).map((r) => r.id)).toEqual([ID]);
+    await store.markEmailed(ID, 1);
+    expect(await store.unemailedReels()).toEqual([]);
+    // A new version needs its own email; marking the old one doesn't count.
+    await store.upsertReel(input({ expectedVersion: 1 }));
+    await store.markEmailed(ID, 1);
+    expect((await store.unemailedReels()).map((r) => r.version)).toEqual([2]);
+    await store.markEmailed(ID, 2);
+    // Posted reels never get one.
+    await store.upsertReel(input({ expectedVersion: 2 }));
+    await store.setPosted(ID, true);
+    expect(await store.unemailedReels()).toEqual([]);
+  });
+
   it("matches a reel once, then keeps a snapshot per read", async () => {
     await store.upsertReel(input());
     // Ready (Posted not tapped) reels are matched too, with no posted time.

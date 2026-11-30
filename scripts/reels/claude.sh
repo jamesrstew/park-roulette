@@ -56,7 +56,7 @@ else
     "Bash(cd:*)" "Bash(pushd:*)" "Bash(popd:*)"
     "Bash(bash:*)" "Bash(sh:*)" "Bash(zsh:*)" "Bash(env:*)" "Bash(export:*)"
     "Bash(node:*)" "Bash(npx:*)" "Bash(pnpm reel:*)" "Bash(pnpm exec:*)"
-    "Bash(git:*)" "Bash(vercel:*)" "Bash(curl:*)" "Bash(wget:*)"
+    "Bash(git:*)" "Bash(vercel:*)" "Bash(curl:*)" "Bash(wget:*)" "Bash(lsof:*)"
   )
 fi
 

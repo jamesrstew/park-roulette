@@ -10,10 +10,8 @@
   work. If the Mac is asleep, launchd runs it on wake. Skips itself while
   the weekly run is going.
 
-  Install (once):
-            mkdir -p ~/park-roulette-data/reels/logs
-            cp launchd/quest.parkroulette.reels-daily.plist ~/Library/LaunchAgents/
-            launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-daily.plist
+  Install (once): bash scripts/reels/install.sh, from the linked main
+            checkout in Terminal.
   Run now:  launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-daily   (no -k: it would kill a run in progress)
   Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-daily
   Status:   ~/park-roulette-data/reels/status-daily.json, logs in ~/park-roulette-data/reels/logs/

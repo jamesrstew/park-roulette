@@ -8,7 +8,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { Cloud, Pines } from "@/components/Scribbles";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
-import { plainTitle } from "@/lib/reels/spec";
+import { reelName } from "@/lib/reels/spec";
 import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
 import {
   latestInsights,
@@ -61,11 +61,7 @@ async function Reels() {
     return {
       ...r,
       // A weekend reel's title is the same every week: its dates say which.
-      title: !spec
-        ? r.topic
-        : spec.kind === "weekend"
-          ? `Our weekend, ${spec.sub}`
-          : plainTitle(spec.title).replace(/\n/g, " "),
+      title: spec ? reelName(spec) : r.topic,
       fixes,
       chip: fixes ? FIX : STATUS[r.status],
       kind: spec?.kind ?? "countdown",
@@ -76,6 +72,18 @@ async function Reels() {
           : null,
     };
   });
+  // A title more than one row shares (a top 5 we make again): those rows
+  // lead with their date.
+  const seen = new Map<string, number>();
+  for (const r of rows) seen.set(r.title, (seen.get(r.title) ?? 0) + 1);
+  const dateOf = (r: (typeof rows)[number]) =>
+    r.status === "posted" && r.postedAt
+      ? r.postedAt.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: "America/Los_Angeles",
+        })
+      : `Week of ${weekLabel(r.week)}`;
   // The one to post now: the newest that isn't posted.
   const current = rows.find((r) => r.status !== "posted");
   const rest = rows.filter((r) => r !== current);
@@ -169,6 +177,11 @@ async function Reels() {
                   />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
+                  {(seen.get(r.title) ?? 0) > 1 ? (
+                    <span className="font-hand text-xl leading-tight text-ink">
+                      {dateOf(r)}
+                    </span>
+                  ) : null}
                   <span className="font-hand text-2xl leading-tight text-balance">
                     {r.title}
                   </span>

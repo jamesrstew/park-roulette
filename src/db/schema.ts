@@ -1524,6 +1524,11 @@ export const reels = pgTable(
     igRejected: jsonb("ig_rejected").$type<string[]>().notNull().default([]),
     /** Meta says the matched Reel is gone (deleted or archived): stop reading it. */
     igGoneAt: timestamp("ig_gone_at", { withTimezone: true }),
+    /**
+     * When James was emailed about this version. Null: the email failed
+     * after the reel was saved, and the scheduled run sends it again.
+     */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

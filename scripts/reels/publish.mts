@@ -27,6 +27,10 @@
  * changed (--keep-flagged sends it anyway). --dry-run uploads, deletes and
  * emails nothing (it prints the email) and writes the row only to a local
  * database.
+ *
+ * Exit codes: 0 published and emailed; 4 published (saved) but the email
+ * failed (the scheduled run sends it again: scripts/reels/emails.mts);
+ * anything else, not published.
  */
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -45,6 +49,9 @@ import { mustBeInside, RENDERS, SPECS } from "./paths";
 /** The alerts sender and inbox (lib/alerts.ts), without its Next imports. */
 const FROM = "Park Roulette <alerts@parkroulette.quest>";
 const TO = process.env.ALERT_EMAIL || "hello@parkroulette.quest";
+
+/** Saved, but James's email didn't go (run.sh retries it). */
+const EMAIL_FAILED = 4;
 
 function fail(msg: string): never {
   console.error(`\nreel:publish: ${msg}`);
@@ -91,6 +98,7 @@ async function main() {
   const local = !!url && isLocalDb(url);
   const store = url ? await import("../../src/lib/reels/store") : null;
 
+  let logged = false;
   const result = await publishReel(
     {
       spec,
@@ -143,6 +151,7 @@ async function main() {
           html: email.html,
         });
         if (!r.ok) console.error(`Resend said ${r.status} (${r.error})`);
+        if (r.ok && "logged" in r && r.logged) logged = true;
         return r.ok;
       },
       log: (line) => console.log(line),
@@ -168,13 +177,15 @@ async function main() {
     },
   );
 
+  if (!dryRun && result.emailed && store)
+    await store.markEmailed(result.id, result.version);
   console.log(
     `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
       `${result.wroteDb ? "" : " (row not written)"}` +
-      `${dryRun ? " [dry run]" : result.emailed ? `, emailed ${TO}` : ", EMAIL FAILED"}` +
+      `${dryRun ? " [dry run]" : !result.emailed ? ", EMAIL FAILED" : logged ? ", email logged only (RESEND_FAKE or no key), not sent" : `, emailed ${TO}`}` +
       `\n  ${SITE_URL}/admin/reels/${result.id}`,
   );
-  if (!dryRun && !result.emailed) process.exit(1);
+  if (!dryRun && !result.emailed) process.exit(EMAIL_FAILED);
   process.exit(0);
 }
 

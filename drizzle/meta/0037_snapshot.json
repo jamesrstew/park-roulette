@@ -1,5 +1,5 @@
 {
-  "id": "724ecb66-513a-4bc3-be91-02e936b545ff",
+  "id": "07cd42dc-eab4-459a-a4e7-ef300765e06a",
   "prevId": "cbce7354-226c-417d-9d84-a30b65f91b5e",
   "version": "7",
   "dialect": "postgresql",
@@ -3381,6 +3381,12 @@
         },
         "ig_gone_at": {
           "name": "ig_gone_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emailed_at": {
+          "name": "emailed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

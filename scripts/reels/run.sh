@@ -38,14 +38,31 @@ set -euo pipefail
 
 MODE="${1:-}"
 case "$MODE" in weekly | daily) ;; *)
-  echo "usage: run.sh weekly|daily" >&2
+  echo "usage: run.sh weekly|daily [--dry-run]" >&2
   exit 64
   ;;
+esac
+# --dry-run: everything up to Claude (the lock, the clone, the checks, the
+# production env and the runner's reads), then stop: no Claude, nothing
+# published, no Instagram numbers written. For proving launchd can run it
+# (scripts/reels/install.sh installs a job for it).
+DRY=0
+case "${2:-}" in
+  "") ;;
+  --dry-run) DRY=1 ;;
+  *)
+    echo "usage: run.sh weekly|daily [--dry-run]" >&2
+    exit 64
+    ;;
 esac
 
 DATA="${PR_REELS_HOME:-$HOME/park-roulette-data/reels}"
 REPO="${PR_REELS_REPO:-$DATA/repo}"
-export PR_VERCEL_CWD="${PR_VERCEL_CWD:-$HOME/Documents/GitHub/park-roulette}"
+# The Vercel project, by its ids (written once by scripts/reels/install.sh):
+# vercel env pull runs from an unlinked folder under $DATA, so a run never
+# touches ~/Documents (macOS keeps launchd jobs out of it). The CLI's login
+# is in ~/Library/Application Support/com.vercel.cli.
+unset PR_VERCEL_CWD
 export CHROME_PATH="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 unset PR_REELS_ENV_FILE
 # The longest one Claude step may take before everything it started is
@@ -82,11 +99,14 @@ G() { git -C "$REPO" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
 # The text is an argument to the script, never part of it, so nothing in
 # it (a quote, a "do shell script") can run.
-notify() {
+notify() { notify_raw "$(plain "$1" 200)"; }
+# notify_raw <text>: only for text the runner built itself (a validated id
+# in a link); it's still an argument, never script.
+notify_raw() {
   /usr/bin/osascript \
     -e 'on run argv' \
     -e 'display notification (item 1 of argv) with title "Park Roulette reels"' \
-    -e 'end run' -- "$(plain "$1" 200)" >/dev/null 2>&1 || true
+    -e 'end run' -- "$1" >/dev/null 2>&1 || true
 }
 
 # plain <text> [max]: text from a file Claude could have written, made
@@ -204,23 +224,35 @@ fail() {
 }
 trap 'fail "unexpected error at line $LINENO"' ERR
 
-# A second weekly start (the 9:37 backup) does nothing once one finished today.
-if [ "$MODE" = weekly ] && [ -f "$DATA/status-weekly.json" ]; then
-  if node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.day===process.argv[2]&&s.status==="ok"?0:1)' \
-    "$DATA/status-weekly.json" "$TODAY" 2>/dev/null; then
-    echo "This week's run already finished today; nothing to do."
-    exit 0
-  fi
+# A second weekly start (the 9:37 backup) does nothing once one finished
+# today: checked now, and again once this run holds the lock (the first
+# may have finished while this one waited for it).
+finished_today() {
+  [ "$MODE" = weekly ] && [ "$DRY" = 0 ] && [ -f "$DATA/status-weekly.json" ] &&
+    node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.day===process.argv[2]&&s.status==="ok"?0:1)' \
+      "$DATA/status-weekly.json" "$TODAY" 2>/dev/null
+}
+if finished_today; then
+  echo "This week's run already finished today; nothing to do."
+  exit 0
 fi
 
 # One run at a time. A daily run skips while another is going; the weekly
 # run waits for a daily one to finish (up to an hour), then says so.
-# A lock is stale when the run that holds it is gone (its pid), or, as a
-# fallback, when it's over 4 hours old.
+# A lock with a pid is held while that pid is a reels run (run.sh), and
+# stale once it isn't (gone, or the number reused). A lock with no pid (a
+# run that couldn't stop what Claude started leaves it that way) is held
+# until it's 4 hours old.
 lock_stale() {
   local pid
-  pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+  if [ -f "$LOCK/pid" ]; then
+    pid="$(head -c 20 "$LOCK/pid" | tr -cd '0-9')"
+    [ -n "$pid" ] || return 0
+    case "$(ps -o command= -p "$pid" 2>/dev/null)" in
+      *scripts/reels/run.sh*) return 1 ;;
+      *) return 0 ;;
+    esac
+  fi
   [ -n "$(find "$LOCK" -maxdepth 0 -mmin +240 2>/dev/null)" ]
 }
 if [ "$MODE" = weekly ]; then
@@ -246,6 +278,10 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 HAVE_LOCK=1
 echo "$$" >"$LOCK/pid"
+if finished_today; then
+  echo "This week's run finished while this one waited; nothing to do."
+  exit 0
+fi
 # An env folder a killed run left behind goes now, before anything else.
 rm -rf "$DATA"/env.*
 # Logs and archived specs older than about three months go.
@@ -257,8 +293,21 @@ for tool in git node pnpm claude ffmpeg vercel perl; do
   command -v "$tool" >/dev/null || fail "$tool not found on PATH"
 done
 [ -x "$CHROME_PATH" ] || fail "no Chrome at $CHROME_PATH"
-[ -f "$PR_VERCEL_CWD/.vercel/project.json" ] ||
-  fail "$PR_VERCEL_CWD isn't linked to Vercel (vercel env pull reads the link there)"
+# The project's ids (not secrets): VERCEL_ORG_ID and VERCEL_PROJECT_ID.
+PROJECT_FILE="$DATA/vercel-project"
+VERCEL_ORG_ID="$(sed -n 's/^VERCEL_ORG_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" 2>/dev/null | head -1)"
+VERCEL_PROJECT_ID="$(sed -n 's/^VERCEL_PROJECT_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" 2>/dev/null | head -1)"
+[ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ] ||
+  fail "no Vercel project ids in $PROJECT_FILE (run scripts/reels/install.sh once)"
+export VERCEL_ORG_ID VERCEL_PROJECT_ID
+# RESEND_FAKE is for testing the runner with a stub vercel only: with the
+# real one, every email would silently vanish.
+if [ "${RESEND_FAKE:-}" = 1 ]; then
+  case "$(command -v vercel)" in
+    "${PR_REELS_EXTRA_PATH:-/nonexistent}"/*) ;;
+    *) fail "RESEND_FAKE is set but vercel isn't a test stub (PR_REELS_EXTRA_PATH); unset it" ;;
+  esac
+fi
 
 # The network may still be waking up: try for about five minutes.
 fetched=0
@@ -333,7 +382,7 @@ TAG="$STAMP-$$"
 # --- Before Claude: every production step is the runner's -------------------
 
 env_open || fail "couldn't pull the production env"
-if [ "$MODE" = daily ]; then
+if [ "$MODE" = daily ] && [ "$DRY" = 0 ]; then
   # Instagram numbers: a warning, until three runs in a row fail.
   FAILS_FILE="$DATA/insights-failures"
   code=0
@@ -379,6 +428,12 @@ if [ "$MODE" = weekly ]; then
   [ "$(printf '%s' "$CHECK" | json_field countdown)" = true ] && HAVE_COUNTDOWN=1
   if [ "$HAVE_WEEKEND" = 1 ]; then
     echo "This week's weekend reel ($WID) is already made."
+  elif [ "$(date +%u)" -ge 6 ]; then
+    # Woke on a Saturday or Sunday: this weekend is half gone, and next
+    # weekend's reel waits for its own Thursday.
+    printf '%s\n' "the weekly run only started on $(date +%A), too late for this weekend" \
+      >"$REPO/scripts/reels/specs/$WID.skip"
+    echo "No weekend reel this week: the run only started on $(date +%A)."
   else
     # The weekend reel's draft, from the stored events. Only "not enough
     # events" (exit 3) means no weekend reel; anything else fails the run.
@@ -405,6 +460,14 @@ else
     >"$BRIEF/run.json"
 fi
 env_close
+
+if [ "$DRY" = 1 ]; then
+  echo "Dry run: the clone, its checks, the production env and the runner's reads all worked. Stopping before Claude (nothing published)."
+  status dry-run "everything before Claude worked"
+  notify "Reels $MODE dry run worked (launchd, the clone, the env)"
+  echo "== Done ($(date)): dry run"
+  exit 0
+fi
 
 if [ "$MODE" = daily ] && [ -z "$PENDING_IDS" ]; then
   echo "No reels waiting on a fix."
@@ -504,7 +567,7 @@ run_claude() {
   TRUSTED=1
   if [ "$code" != 0 ]; then
     local why="claude exited $code"
-    [ "$code" = 142 ] && why="Claude ran past ${LIMIT}s; it and everything it started were stopped"
+    [ "$code" = 142 ] && why="Claude ran past ${limit}s; it and everything it started were stopped"
     local soft="${2:-}"
     [ "$step" = critique ] && soft="${3:-}"
     [ "$soft" = soft ] && {
@@ -573,7 +636,30 @@ if [ "$MODE" = weekly ]; then
       "$TOPIC_FILE" "$WEEKEND_ID" "$COUNTDOWN_ID" \
       "$(for id in $CRITIQUES; do printf '"%s",' "$id"; done | sed 's/,$//')" \
       >"$BRIEF/run.json"
-    run_claude polish
+    # Polish can't lose a finished reel: each spec and render is kept
+    # aside first, and put back if polish fails or leaves no clean render
+    # of its spec.
+    SNAP="$DATA/polish-snapshot"
+    rm -rf "$SNAP"
+    for id in $CRITIQUES; do
+      mkdir -p "$SNAP/$id"
+      cp "$REPO/scripts/reels/specs/$id.json" "$SNAP/$id/spec.json"
+      cp -R "$REPO/.reels/$id" "$SNAP/$id/render"
+    done
+    POLISHED=1
+    run_claude polish soft || POLISHED=0
+    for id in $CRITIQUES; do
+      if [ "$POLISHED" = 1 ] && [ ! -f "$REPO/scripts/reels/specs/$id.skip" ] &&
+        (cd "$REPO" && pnpm exec tsx scripts/reels/check-render.mts ".reels/$id" "scripts/reels/specs/$id.json" >/dev/null 2>&1); then
+        continue
+      fi
+      [ -f "$REPO/scripts/reels/specs/$id.skip" ] && continue
+      echo "(polish left $id without a clean render: putting back the one from before it)"
+      cp "$SNAP/$id/spec.json" "$REPO/scripts/reels/specs/$id.json"
+      rm -rf "$REPO/.reels/$id"
+      cp -R "$SNAP/$id/render" "$REPO/.reels/$id"
+    done
+    rm -rf "$SNAP"
   fi
 else
   run_claude fixes
@@ -603,12 +689,26 @@ for id in $PENDING_IDS $WEEKEND_ID $COUNTDOWN_ID; do
     PROBLEMS="$PROBLEMS $id (no finished render)"
     continue
   fi
-  if runenv publish.mts ".reels/$id" "scripts/reels/specs/$id.json"; then
-    PUBLISHED="$PUBLISHED $id"
-  else
-    PROBLEMS="$PROBLEMS $id (publish refused it)"
-  fi
+  code=0
+  runenv publish.mts ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
+  case "$code" in
+    0) PUBLISHED="$PUBLISHED $id" ;;
+    # Saved, but James's email failed: the emails step below tries again.
+    4) PUBLISHED="$PUBLISHED $id" ;;
+    *) PROBLEMS="$PROBLEMS $id (publish refused it)" ;;
+  esac
 done
+# Any reel saved but never emailed (this run's, or an earlier one's): send
+# it now. Still failing: a notification with the link, so James can open
+# the reel himself, and the next run tries again.
+UNSENT=""
+code=0
+runenv emails.mts >"$BRIEF/emails.txt" 2>&1 || code=$?
+sed -n 's/^EMAILED //p' "$BRIEF/emails.txt" | sed 's/^/Emailed James about /'
+if [ "$code" != 0 ]; then
+  UNSENT="$(sed -n 's/^FAILED \([a-z0-9][a-z0-9-]*\).*/\1/p' "$BRIEF/emails.txt" | tr '\n' ' ')"
+  [ -n "$UNSENT" ] || UNSENT="(couldn't check)"
+fi
 
 # The weekly run's real result: is the weekend reel published, or is there
 # a written reason it isn't?
@@ -633,8 +733,16 @@ if [ "$MODE" = weekly ] && [ -n "${WID:-}" ]; then
     fail "the run ended without publishing $WID and without a reason ($WID.skip)${PROBLEMS:+; also:$PROBLEMS}"
   fi
 fi
+if [ -n "$UNSENT" ]; then
+  echo "Published, but James's email failed for: $UNSENT (the next run tries again)"
+  for id in $UNSENT; do
+    case "$id" in
+      [a-z0-9]*) notify_raw "Reel ready, but its email failed: parkroulette.quest/admin/reels/$id" ;;
+    esac
+  done
+fi
 [ -z "$PROBLEMS" ] || fail "not published:$PROBLEMS"
 
-status ok "published:${PUBLISHED:- nothing}"
+status ok "published:${PUBLISHED:- nothing}${UNSENT:+; email failed for $UNSENT}"
 notify "Reels $MODE run done"
 echo "== Done ($(date)): published${PUBLISHED:- nothing}"

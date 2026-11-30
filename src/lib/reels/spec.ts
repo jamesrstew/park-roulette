@@ -164,7 +164,7 @@ export function weekendLabel(w: { from: string; to: string }): string {
 
 /**
  * A when chip in caption case: "SAT 10 AM" is "Sat 10 am", and "ALL
- * WEEKEND · 11–4" is "all weekend 11–4".
+ * WEEKEND · 11AM–4PM" is "all weekend 11am–4pm".
  */
 export function softWhen(when: string): string {
   return when
@@ -209,6 +209,14 @@ export const linesOf = (s: string) => s.split("\n");
 /** The title without its *highlight* marks. */
 export const plainTitle = (s: string) => s.replace(/\*/g, "");
 
+/**
+ * A reel's name on James's pages, one line: its title, and for a weekend
+ * reel (the same title every week) its dates ("Our weekend in Bend, Dec 4
+ * to 6").
+ */
+export const reelName = (spec: Pick<ReelSpec, "title" | "kind" | "sub">) =>
+  `${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind === "weekend" && spec.sub ? `, ${spec.sub}` : ""}`;
+
 /** Items in the order they're shown: #5 first in a countdown. */
 export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
   const items = [...spec.items];
@@ -222,6 +230,10 @@ export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
  * means ready. `isIcon` checks icon names (the renderer passes the real
  * kit's check; tests may pass their own).
  */
+/** A link, a web or email address, a handle, or a domain-like word. */
+export const LINKY =
+  /:\/\/|www\.|@|\b[a-z0-9-]+\.(com|org|net|edu|gov|quest|us|io|co|app|dev|ly|me|info|biz|xyz|link|site|tv|gg|ai)\b/i;
+
 export function renderProblems(
   spec: ReelSpec,
   isIcon: (name: string) => boolean,
@@ -278,6 +290,36 @@ export function renderProblems(
       `caption has ${tags.length} hashtags (Instagram takes ${LIMITS.hashtags})`,
     );
   if (!spec.songMood.trim()) out.push("songMood is empty");
+  // Nothing on screen or in James's email can be a link, an address or a
+  // handle: those come from data or the renderer (our footer), never a
+  // spec. The caption has its own rule (our handle is fine there).
+  const fields: [string, string | undefined][] = [
+    ["title", spec.title],
+    ["sub", spec.sub],
+    ["hook", spec.hook],
+    ["drum", spec.drum],
+    ["end", spec.end],
+    ["songMood", spec.songMood],
+    ["topic", spec.topic],
+    ["source", spec.source],
+    ...spec.songIdeas.map((v, i): [string, string] => [
+      `songIdeas ${i + 1}`,
+      v,
+    ]),
+    ...spec.items.flatMap((it): [string, string | undefined][] => [
+      [`#${it.n} name`, it.name],
+      [`#${it.n} say`, it.say],
+      [`#${it.n} sayKid`, it.sayKid],
+      [`#${it.n} when`, it.when],
+      [`#${it.n} where`, it.where],
+      [`#${it.n} asListed`, it.asListed],
+    ]),
+  ];
+  for (const [where, v] of fields)
+    if (v && LINKY.test(v))
+      out.push(
+        `${where} has a link, an address or a handle ("${v.match(LINKY)![0]}"): never in a reel`,
+      );
   // Our own handle only, and no links (the link is in our bio).
   if (
     /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|org|net|quest|us|io)\b/i.test(

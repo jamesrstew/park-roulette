@@ -146,7 +146,21 @@ describe("chips come from data", () => {
         ],
         WK,
       ),
-    ).toBe("ALL WEEKEND · 11–4");
+    ).toBe("ALL WEEKEND · 11AM–4PM");
+    // A day of 12 hours or more isn't opening hours.
+    expect(
+      whenChip(
+        [
+          {
+            day: "2026-11-27",
+            end_day: "2026-12-13",
+            start: "08:00",
+            end: "20:00",
+          },
+        ],
+        WK,
+      ),
+    ).toBe("ALL WEEKEND 8 AM");
     // Different hours on one day: no hours.
     expect(
       whenChip(

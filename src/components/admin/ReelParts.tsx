@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Icon, type IconName } from "@/components/icons";
 import { CRAYONS } from "@/lib/crayons";
+import { COPY_LINK_HOW } from "@/lib/reels/insights";
 import {
   linkReel,
   markAllTrue,
@@ -604,7 +605,7 @@ export function LinkReelForm({ id }: { id: string }) {
     try {
       const text = (await navigator.clipboard.readText()).trim();
       if (text) setLink(text);
-      else setError("Nothing copied yet. Tap Share, then Copy link.");
+      else setError(`Nothing copied yet. ${COPY_LINK_HOW}`);
     } catch {
       field.current?.focus();
       setError("Long-press the box and tap Paste.");

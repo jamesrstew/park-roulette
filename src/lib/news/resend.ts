@@ -121,7 +121,6 @@ function logOnly(emails: OutEmail[], why: string): SendResult {
   };
 }
 
-/** One email (confirmations, dry runs, a chunk sent one at a time). */
 /**
  * RESEND_FAKE=1 logs instead of sending, for testing the scheduled reels
  * run (scripts/reels/run.sh) with stub keys. Never on Vercel.
@@ -130,6 +129,7 @@ export function fakeResend(): boolean {
   return process.env.RESEND_FAKE === "1" && !process.env.VERCEL;
 }
 
+/** One email (confirmations, dry runs, a chunk sent one at a time). */
 export async function sendOne(
   email: OutEmail,
   idempotencyKey?: string,

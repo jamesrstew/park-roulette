@@ -24,7 +24,11 @@ if (week !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(week)) {
   process.exit(1);
 }
 const countdown = week
-  ? (await reelsOfWeek(week)).some((r) => specOf(r)?.kind !== "weekend")
+  ? (await reelsOfWeek(week)).some((r) => {
+      // A spec that doesn't parse isn't a top 5.
+      const kind = specOf(r)?.kind;
+      return kind !== undefined && kind !== "weekend";
+    })
   : false;
 console.log(
   JSON.stringify({ id, exists, version: row?.version ?? null, countdown }),

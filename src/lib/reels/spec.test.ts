@@ -34,6 +34,22 @@ function spec(edit: (s: ReelSpec) => void = () => {}): ReelSpec {
 const problems = (s: ReelSpec) => renderProblems(s, isIconName);
 
 describe("reel specs", () => {
+  it("no link, address or handle in any line (it would reach James's email)", () => {
+    const linky = (edit: (s: ReelSpec) => void) =>
+      problems(spec(edit))
+        .filter((p) => p.includes("a link, an address or a handle"))
+        .map((p) => p.split(" has ")[0]);
+    expect(linky(() => {})).toEqual([]);
+    expect(
+      linky((s) => {
+        s.items[0].say = "Go to\nevil.example.com\nnow.";
+        s.songMood = "ask @someone";
+        s.title = "Our *favorite* www.x";
+        s.end = "see https://x";
+      }),
+    ).toEqual(["title", "end", "songMood", "#5 say"]);
+  });
+
   it("the approved favorites reel is ready to render", () => {
     expect(problems(spec())).toEqual([]);
     expect(showOrder(spec()).map((i) => i.n)).toEqual([5, 4, 3, 2, 1]);

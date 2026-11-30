@@ -229,6 +229,10 @@ export function matchState(
   return waited ? "needs-link" : "looking";
 }
 
+/** How to get a Reel's link, said the same way everywhere. */
+export const COPY_LINK_HOW =
+  "In Instagram, tap the three dots on the reel, then Copy link.";
+
 /** Stop reading a reel's numbers this long after it went up. */
 export const INSIGHT_DAYS = 90;
 

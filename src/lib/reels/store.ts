@@ -101,6 +101,8 @@ export async function upsertReel(
       rewrote: plan.rewrote,
       status: "ready" as const,
       postedAt: null,
+      // Set once James's email for this version goes out (markEmailed).
+      emailedAt: null,
       updatedAt: sql`now()`,
     };
     if (old) await tx.update(reels).set(values).where(eq(reels.id, o.spec.id));
@@ -112,6 +114,30 @@ export async function upsertReel(
       : [];
     return { replaced, version: plan.version, rewrote: plan.rewrote };
   });
+}
+
+/** James's email for this version went out. */
+export async function markEmailed(id: string, version: number) {
+  await db
+    .update(reels)
+    .set({ emailedAt: sql`now()` })
+    .where(and(eq(reels.id, id), eq(reels.version, version)));
+}
+
+/**
+ * Reels saved but never emailed (the email failed after the save), not
+ * yet posted: the scheduled run sends them again (scripts/reels/emails.mts).
+ */
+export async function unemailedReels() {
+  return db
+    .select({
+      id: reels.id,
+      spec: reels.spec,
+      version: reels.version,
+      rewrote: reels.rewrote,
+    })
+    .from(reels)
+    .where(and(eq(reels.status, "ready"), isNull(reels.emailedAt)));
 }
 
 /** What a re-publish starts from (it's checked again under a lock). */

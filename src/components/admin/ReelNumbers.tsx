@@ -4,6 +4,7 @@ import { Icon } from "@/components/icons";
 import { Cloud } from "@/components/Scribbles";
 import {
   type BeatMark,
+  COPY_LINK_HOW,
   compareReels,
   fmtCount,
   type ReelNumbers as Numbers,
@@ -137,9 +138,8 @@ async function Numbers_(p: ReelNumbersProps) {
                 : "We couldn't find it on Instagram."}
             </p>
             <p className="text-sm text-ink">
-              Paste the post&apos;s link below. In Instagram, tap the three dots
-              on the reel, then Copy link. Its numbers show up after the next
-              check (8 am or 6 pm).
+              Paste the post&apos;s link below. {COPY_LINK_HOW} Its numbers show
+              up after the next check (8 am or 6 pm).
             </p>
             <LinkReelForm id={p.id} />
           </div>
@@ -233,6 +233,12 @@ async function Numbers_(p: ReelNumbersProps) {
           {best ? <Icon name="star" size={18} /> : null}
           {context}
         </p>
+      ) : null}
+      {context && mineAtAge ? (
+        <p className="-mt-1 text-sm text-ink-soft">
+          In its first 7 days: {fmtCount(mineAtAge.saved)} saves,{" "}
+          {fmtCount(mineAtAge.shares)} shares.
+        </p>
       ) : tooEarly ? (
         <p className="flex items-center gap-1.5 text-sm text-ink-soft">
           <Icon name="calendar" size={18} /> {tooEarly}
@@ -252,12 +258,6 @@ async function Numbers_(p: ReelNumbersProps) {
           tilt="rotate-1"
         />
       </div>
-      {context && mineAtAge ? (
-        <p className="-mt-1 text-sm text-ink-soft">
-          In its first 7 days: {fmtCount(mineAtAge.saved)} saves,{" "}
-          {fmtCount(mineAtAge.shares)} shares.
-        </p>
-      ) : null}
       {sentence ? <p className="text-lg leading-snug">{sentence}</p> : null}
       {shown.length ? (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">

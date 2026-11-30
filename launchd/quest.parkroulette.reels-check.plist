@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  A dry run of the weekly reels run, started only by hand, to prove launchd
+  can run it (docs/reels.md, "The scheduler"): the clone, its checks, the
+  production env pulled from the data folder and the runner's reads, then
+  it stops before Claude. Nothing is published or posted. No schedule.
+
+  Installed by scripts/reels/install.sh.
+  Run it:   launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
+  Result:   ~/park-roulette-data/reels/status-weekly.json says "dry-run",
+            logs in ~/park-roulette-data/reels/logs/ (launchd-check.*.log too)
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>quest.parkroulette.reels-check</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git -c core.hooksPath=/dev/null clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { G="git -C $R -c core.hooksPath=/dev/null -c core.fsmonitor=false"; $G fetch --quiet origin main &amp;&amp; $G reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" weekly --dry-run</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-check.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-check.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

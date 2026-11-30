@@ -80,8 +80,9 @@ of upcoming events" (James, November 2026).
   stamp on by about a third of a second. Then a card per event (4.6 s
   each, never shorter: James found the first reel too fast) in the order
   they happen: its time where a countdown has its rank ("ALL WEEKEND"
-  for a Friday-to-Sunday drop-in, "ALL WEEKEND · 11–4" when the stored
-  hours are the same every day), the name, where, one doodle and our
+  for a Friday-to-Sunday drop-in, "ALL WEEKEND · 11AM–4PM" when the stored
+  hours are the same every day and under 12, in that one form on the
+  card, the hook and the end card), the name, where, one doodle and our
   line (in at 0.6 s), a little larger and lower in the safe area than a
   countdown's, and a second beat at about 2.2 s when the doodle wiggles.
   Then the end card, which holds 5.5 s because people screenshot it: the
@@ -182,8 +183,14 @@ through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
   `origin/main` every time (it waits up to five minutes for the network),
   with `node_modules` installed fresh, so it always runs what's merged.
   Before any env is pulled, the clone must match `origin/main` exactly.
-  The clone is never linked to Vercel: the env is pulled from James's
-  linked main checkout into an owner-only folder, and each script gets
+  The clone is never linked to Vercel, and a run never touches
+  `~/Documents` (macOS keeps launchd jobs out of it): the env is pulled
+  from an owner-only folder under `~/park-roulette-data` with the
+  project's ids (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, not secrets) from
+  `~/park-roulette-data/reels/vercel-project`, which the install writes
+  once; the CLI's login is in `~/Library/Application Support/
+com.vercel.cli`. Every pull must have the keys the run needs, or it
+  stops naming the missing one. Each script gets
   only the keys it needs (`scripts/reels/envkeys.sh`): the Instagram
   token only ever reaches `reel:insights`, and Twilio and the session
   secret reach nothing. Nothing is committed or pushed: changed specs are
@@ -204,17 +211,39 @@ through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
 - Testing the runner: `RESEND_FAKE=1` makes every email a log line
   (ignored on Vercel), so stubbed runs never call Resend.
 
-Install (once, from the main checkout):
+Install (once, in Terminal, from the linked main checkout):
 
 ```
-mkdir -p ~/park-roulette-data/reels/logs
-cp launchd/quest.parkroulette.reels-*.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-weekly.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/quest.parkroulette.reels-daily.plist
+bash scripts/reels/install.sh --print   # what it would do
+bash scripts/reels/install.sh
+launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
 ```
 
-Run one now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
+The install makes `~/park-roulette-data/reels`, writes the project ids,
+checks `vercel` is signed in, and loads three jobs: weekly, daily, and
+`reels-check` (no schedule), a dry run of the weekly run that stops
+before Claude (`run.sh weekly --dry-run`: the clone, its checks, the env
+and the runner's reads; nothing published). Kickstarting it once proves
+launchd can do all of that: `status-weekly.json` says `"dry-run"`.
+
+Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
 (or `-daily`). Leave off `-k`: it would kill a run that's going.
+`bash scripts/reels/install.sh --uninstall` removes the jobs.
+
+- A lock names its run's pid: it's held while that pid is a `run.sh`. A
+  lock with no pid (a run that couldn't stop what Claude started) is held
+  until it's 4 hours old. A weekly start that finds the week's run
+  finished today (before or after waiting for the lock) does nothing.
+- If the weekly run only starts on a Saturday or Sunday, there's no
+  weekend reel that week (a `.skip` says why); next weekend's waits for
+  its Thursday.
+- Polish can't lose a finished reel: the runner keeps each spec and
+  render aside first, and puts them back if polish fails or leaves no
+  clean render (`scripts/reels/check-render.mts`).
+- A reel saved whose email failed (`reel:publish` exit 4) counts as
+  published; `scripts/reels/emails.mts` sends any unsent reel email on
+  every run (`reels.emailed_at`), and a notification links James to the
+  reel until it goes.
 
 ## The numbers
 

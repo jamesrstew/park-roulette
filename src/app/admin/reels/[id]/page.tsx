@@ -16,7 +16,7 @@ import { CrayonLoading } from "@/components/Loading";
 import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
-import { plainTitle, showOrder } from "@/lib/reels/spec";
+import { reelName, showOrder } from "@/lib/reels/spec";
 import { ReelNumbers } from "@/components/admin/ReelNumbers";
 import { getReel, specOf } from "@/lib/reels/store";
 import { beatMarks } from "@/lib/reels/timeline";
@@ -284,7 +284,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           accent="reel"
           color="red"
           underline="yellow"
-          subtitle={`${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind === "weekend" ? `, ${spec.sub}` : ""}`}
+          subtitle={reelName(spec)}
         />
         <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-ink-soft">
           {posted && row.postedAt ? null : (
