@@ -93,7 +93,7 @@ async function Reels() {
   }
   const kept = (id: string) => {
     const n = stats.get(id)?.metrics;
-    if (!n) return "No numbers yet";
+    if (!n) return "Numbers by tomorrow";
     const one = (v: number | null | undefined, word: string) =>
       `${fmtCount(v)} ${v === 1 ? word : `${word}s`}`;
     return `${one(n.saved, "save")} · ${one(n.shares, "share")}`;
@@ -114,6 +114,9 @@ async function Reels() {
         underline="pink"
         subtitle="One a week, ready to post"
       />
+      <p className="-mt-6 text-center text-sm text-ink-soft">
+        Next one Thursday morning.
+      </p>
 
       {current ? (
         <section className="doodle-box flex rotate-[-0.6deg] flex-col gap-3 p-4">
@@ -147,29 +150,49 @@ async function Reels() {
                 href={`/admin/reels/${r.id}`}
                 className={`doodle-box flex min-h-16 items-center gap-3 p-3 ${i % 2 ? "rotate-[0.6deg]" : "rotate-[-0.6deg]"}`}
               >
-                <Icon
-                  name={r.status === "posted" ? "stamp" : "video"}
-                  size={34}
+                {/* Its cover, through the signed file route (never a Blob
+                    URL), as a background: a cover that can't load leaves
+                    the paper fill, never a broken-image icon. */}
+                <span
+                  aria-hidden
+                  className="h-[78px] w-11 shrink-0 rounded-md border-2 border-ink bg-paper-dark bg-cover bg-center"
+                  style={{
+                    backgroundImage: `url(/admin/reels/${r.id}/cover?v=${r.version})`,
+                  }}
                 />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-hand text-2xl leading-tight text-balance">
                     {r.title}
                   </span>
                   <span className="text-sm text-ink-soft">
-                    Week of {weekLabel(r.week)}
+                    {r.status === "posted" && r.postedAt
+                      ? `Posted ${r.postedAt.toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          timeZone: "America/Los_Angeles",
+                        })}`
+                      : `Week of ${weekLabel(r.week)}`}
                   </span>
-                  {bestIds.has(r.id) ? (
+                  {bestIds.has(r.id) && atAge.get(r.id) ? (
                     <span className="flex items-center gap-1 text-sm font-bold text-ink">
-                      <Icon name="star" size={18} /> Best yet
+                      <Icon name="star" size={18} /> Best first week:{" "}
+                      {fmtCount(atAge.get(r.id)!.saved)} saves,{" "}
+                      {fmtCount(atAge.get(r.id)!.shares)} shares
                     </span>
                   ) : null}
                   {r.status === "posted" ? (
                     <span className="text-sm font-bold text-ink">
                       {kept(r.id)}
+                      {stats.has(r.id) ? (
+                        <span className="font-normal text-ink-soft">
+                          {" "}
+                          so far
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                 </span>
-                <StatusChip s={r.chip} />
+                {r.status === "posted" ? null : <StatusChip s={r.chip} />}
               </Link>
             </li>
           ))}

@@ -240,6 +240,8 @@ export function reelSentence(
   n: ReelNumbers,
   lengthSeconds: number,
   beats: readonly BeatMark[] = [],
+  /** Our other reels' average watch, same kind (ms), for one comparison. */
+  pastWatch: readonly number[] = [],
 ): string | null {
   const parts: string[] = [];
   if (n.reach != null)
@@ -250,14 +252,23 @@ export function reelSentence(
   if (avg != null) {
     const s = avg / 1000;
     const at = [...beats].reverse().find((b) => b.start <= s);
-    const where = !at
-      ? ""
-      : at.label
-        ? `, until ${at.label}`
-        : ", leaving during the opening";
     parts.push(
-      `On average ${n.reach != null ? "they" : "people"} watched ${Math.max(1, Math.round(s))} of ${Math.round(lengthSeconds)} seconds${where}.`,
+      `On average people watched ${Math.max(1, Math.round(s))} of ${Math.round(lengthSeconds)} seconds.`,
     );
+    // Where that is in the reel, then one comparison or one next step.
+    if (at && !at.label)
+      parts.push(
+        "That's during the opening, so a punchier first line could keep more of them.",
+      );
+    else if (at?.label === "the end card")
+      parts.push("That's all the way to the end card.");
+    else if (at?.label) parts.push(`That's during ${at.label}.`);
+    const others = [...pastWatch].sort((a, b) => a - b);
+    if (others.length >= 2 && at?.label) {
+      const mid = others[Math.floor(others.length / 2)];
+      if (avg >= mid * 1.2) parts.push("Longer than usual for us.");
+      else if (avg <= mid * 0.8) parts.push("Shorter than usual for us.");
+    }
   }
   return parts.length ? parts.join(" ") : null;
 }

@@ -604,8 +604,8 @@ export function LinkReelForm({ id }: { id: string }) {
         submit();
       }}
     >
-      <label htmlFor={`link-${id}`} className="text-sm font-bold text-ink">
-        Paste its link
+      <label htmlFor={`link-${id}`} className="sr-only">
+        The reel&apos;s Instagram link
       </label>
       <input
         id={`link-${id}`}

@@ -125,13 +125,11 @@ async function Numbers_(p: ReelNumbersProps) {
                 : "We couldn't find it on Instagram."}
             </p>
             <p className="text-sm text-ink">
-              Paste the post&apos;s link. Its numbers show up after the next
+              Paste the post&apos;s link below. In Instagram, tap the three dots
+              on the reel, then Copy link. Its numbers show up after the next
               check (8 am or 6 pm).
             </p>
             <LinkReelForm id={p.id} />
-            <p className="text-sm text-ink-soft">
-              In Instagram: tap the three dots on the reel, then Copy link.
-            </p>
           </div>
         ) : (
           <p className="doodle-box-alt p-3 text-center leading-snug">
@@ -184,15 +182,25 @@ async function Numbers_(p: ReelNumbersProps) {
         mineAtAge,
         sameKind.flatMap((id) => (atAge.has(id) ? [atAge.get(id)!] : [])),
       )
-    : comparableAt && comparableAt > p.now
+    : null;
+  const tooEarly =
+    !mineAtAge && comparableAt && comparableAt > p.now
       ? `Too early to compare. Check back ${comparableAt.toLocaleDateString(
           "en-US",
           { weekday: "long", timeZone: PACIFIC },
         )}.`
       : null;
+  const best = context === "Best first week yet!";
+  // Average watch of our other reels of this kind, for one comparison.
+  const pastWatch = others
+    .filter((r) => r.id !== p.id && r.kind === p.kind)
+    .flatMap((r) => {
+      const w = r.stats?.metrics.ig_reels_avg_watch_time;
+      return w == null ? [] : [w];
+    });
 
   const n: Numbers = stats.metrics;
-  const sentence = reelSentence(n, p.seconds, p.beats);
+  const sentence = reelSentence(n, p.seconds, p.beats, pastWatch);
   const small = [
     { label: "comments", value: n.comments },
     { label: "likes", value: n.likes },
@@ -205,24 +213,34 @@ async function Numbers_(p: ReelNumbersProps) {
     n.reach == null;
   return (
     <Shell>
-      {context ? (
-        <p
-          className={`chip self-start text-base font-bold ${context === "Best yet!" ? "bg-crayon-yellow" : ""}`}
-        >
-          {context === "Best yet!" ? <Icon name="star" size={18} /> : null}
-          {context}
+      {context && mineAtAge ? (
+        <div className="flex flex-col gap-1">
+          <p
+            className={`chip self-start text-base font-bold ${best ? "bg-crayon-yellow" : ""}`}
+          >
+            {best ? <Icon name="star" size={18} /> : null}
+            {context}
+          </p>
+          <p className="text-sm text-ink">
+            Its first week: {fmtCount(mineAtAge.saved)} saves ·{" "}
+            {fmtCount(mineAtAge.shares)} shares.
+          </p>
+        </div>
+      ) : tooEarly ? (
+        <p className="flex items-center gap-1.5 text-sm text-ink-soft">
+          <Icon name="calendar" size={18} /> {tooEarly}
         </p>
       ) : null}
       <div className="grid grid-cols-2 gap-3">
         <Big
           value={n.saved}
-          label="Saves"
+          label="Saves so far"
           color="text-crayon-green"
           tilt="-rotate-1"
         />
         <Big
           value={n.shares}
-          label="Shares"
+          label="Shares so far"
           color="text-crayon-blue"
           tilt="rotate-1"
         />

@@ -290,13 +290,20 @@ describe("the reel page's hero", () => {
   ];
   it("says who saw it and how far they watched, in the reel's own beats", () => {
     expect(reelSentence(n, 37.4, beats)).toBe(
-      "1,290 people saw it. On average they watched 8 of 37 seconds, until #4.",
+      "1,290 people saw it. On average people watched 8 of 37 seconds. That's during #4.",
     );
     expect(reelSentence({ ig_reels_avg_watch_time: 1500 }, 37.4, beats)).toBe(
-      "On average people watched 2 of 37 seconds, leaving during the opening.",
+      "On average people watched 2 of 37 seconds. That's during the opening, so a punchier first line could keep more of them.",
     );
     expect(reelSentence({ ig_reels_avg_watch_time: 35000 }, 37.4, beats)).toBe(
-      "On average people watched 35 of 37 seconds, until the end card.",
+      "On average people watched 35 of 37 seconds. That's all the way to the end card.",
+    );
+    // One comparison with our other reels of its kind.
+    expect(reelSentence(n, 37.4, beats, [5000, 6000, 6500])).toMatch(
+      /Longer than usual for us\.$/,
+    );
+    expect(reelSentence(n, 37.4, beats, [12000, 14000])).toMatch(
+      /Shorter than usual for us\.$/,
     );
     expect(reelSentence({ views: 9 }, 24)).toBeNull();
   });

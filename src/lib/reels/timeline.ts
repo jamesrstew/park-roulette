@@ -157,7 +157,9 @@ export function beatMarks(spec: Pick<ReelSpec, "kind" | "items">): {
     else if (b.kind === "card")
       beats.push({
         label:
-          spec.kind === "countdown" ? `#${b.n}` : `the ${ORDINAL[b.n]} event`,
+          spec.kind === "countdown"
+            ? `#${b.n}, the ${ORDINAL[6 - b.n]} park`
+            : `the ${ORDINAL[b.n]} event`,
         start,
       });
     else if (b.kind === "end") beats.push({ label: "the end card", start });
