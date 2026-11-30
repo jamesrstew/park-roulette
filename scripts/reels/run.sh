@@ -550,7 +550,11 @@ if [ "$MODE" = weekly ]; then
     "$TOPIC_FILE" "$WEEKEND_ID" "$COUNTDOWN_ID" \
     "$(for id in $PENDING_IDS; do printf '"%s",' "$id"; done | sed 's/,$//')" \
     >"$BRIEF/run.json"
-  run_claude write
+  if [ -n "$WEEKEND_ID$COUNTDOWN_ID$PENDING_IDS" ]; then
+    run_claude write
+  else
+    echo "Nothing new to write this week."
+  fi
   # A fresh pair of eyes on each new render (read-only), then Claude fixes
   # what's real. A critique that fails is skipped; the reel still goes.
   CRITIQUES=""
