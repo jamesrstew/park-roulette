@@ -120,11 +120,6 @@ async function tiers(cands: Candidate[]): Promise<Map<string, Tier | null>> {
 async function eventRows(): Promise<EventRow[]> {
   const file = arg("events-file");
   if (file) {
-    // A test file never stands in for the stored events in a real run.
-    if (process.env.PR_REELS_ENV_FILE)
-      fail(
-        "--events-file is for tests; the weekly run reads the stored events",
-      );
     let path: string;
     try {
       path = mustBeInside(ROOT, file, "--events-file");

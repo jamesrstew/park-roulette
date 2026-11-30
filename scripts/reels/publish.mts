@@ -29,7 +29,7 @@
  * database.
  */
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { del, put } from "@vercel/blob";
 import { isIconName } from "../../src/components/icons/index";
 import { isLocalDb } from "../../src/lib/local-db";
@@ -81,6 +81,13 @@ async function main() {
     fail((e as Error).message);
   }
   const spec: unknown = JSON.parse(await readFile(specFile, "utf8"));
+  // The spec's id names its file and its render folder: a spec can't
+  // publish over another reel by changing the id inside it.
+  const id = (spec as { id?: unknown })?.id;
+  if (id !== basename(specFile, ".json") || id !== basename(outDir))
+    fail(
+      `the spec's id ("${String(id).slice(0, 60)}") must match its file (${basename(specFile)}) and its render folder (${basename(outDir)})`,
+    );
   const local = !!url && isLocalDb(url);
   const store = url ? await import("../../src/lib/reels/store") : null;
 

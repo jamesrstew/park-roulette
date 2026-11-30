@@ -7,8 +7,8 @@
 # step that needs the production env itself, before and after this, and
 # the env doesn't exist while Claude runs. Claude can:
 #   - read files inside the clone;
-#   - write only scripts/reels/specs/*.json, scripts/reels/specs/*.skip and
-#     data/reels-backlog.json (one level: nothing under a sub-folder);
+#   - write only scripts/reels/specs/*.json and scripts/reels/specs/*.skip
+#     (one level: nothing under a sub-folder);
 #   - run only the render, by the clone's absolute path, so a `cd` can't
 #     point it at anything else;
 #   - start the design-critique subagent.
@@ -23,6 +23,7 @@ cd "$REPO"
 exec env -u PR_REELS_ENV_FILE claude -p "$PROMPT" \
   --permission-mode dontAsk \
   --setting-sources project \
+  --settings "$REPO/scripts/reels/claude-settings.json" \
   --strict-mcp-config \
   --no-session-persistence \
   --output-format text \
@@ -30,7 +31,6 @@ exec env -u PR_REELS_ENV_FILE claude -p "$PROMPT" \
   "Read(./**)" \
   "Edit(./scripts/reels/specs/*.json)" \
   "Edit(./scripts/reels/specs/*.skip)" \
-  "Edit(./data/reels-backlog.json)" \
   "TodoWrite" "Agent" "Task" \
   "Bash(pnpm --dir $REPO reel:render:*)" \
   --disallowedTools \

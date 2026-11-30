@@ -207,6 +207,27 @@ export function igShortcode(link: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Where a posted reel stands on Instagram: matched, still being looked for
+ * (its first two days), needing James to paste its link, or gone.
+ */
+export function matchState(
+  r: {
+    status: string;
+    postedAt: Date | null;
+    igMediaId: string | null;
+    igGoneAt: Date | null;
+  },
+  now: Date,
+): "matched" | "looking" | "needs-link" | "gone" | "not-posted" {
+  if (r.igMediaId && r.igGoneAt) return "gone";
+  if (r.igMediaId) return "matched";
+  if (r.status !== "posted") return "not-posted";
+  const waited =
+    !!r.postedAt && now.getTime() - r.postedAt.getTime() > 2 * 86_400_000;
+  return waited ? "needs-link" : "looking";
+}
+
 /** Stop reading a reel's numbers this long after it went up. */
 export const INSIGHT_DAYS = 90;
 
@@ -252,17 +273,15 @@ export function reelSentence(
   if (avg != null) {
     const s = avg / 1000;
     const at = [...beats].reverse().find((b) => b.start <= s);
-    parts.push(
-      `On average people watched ${Math.max(1, Math.round(s))} of ${Math.round(lengthSeconds)} seconds.`,
-    );
+    const secs = `${Math.max(1, Math.round(s))} of ${Math.round(lengthSeconds)} seconds`;
     // Where that is in the reel, then one comparison or one next step.
     if (at && !at.label)
       parts.push(
-        "That's during the opening, so a punchier first line could keep more of them.",
+        `The average viewer stayed ${secs}, leaving during the opening, so a punchier first line could keep more of them.`,
       );
-    else if (at?.label === "the end card")
-      parts.push("That's all the way to the end card.");
-    else if (at?.label) parts.push(`That's during ${at.label}.`);
+    else if (at?.label)
+      parts.push(`The average viewer stayed ${secs}, until ${at.label}.`);
+    else parts.push(`The average viewer stayed ${secs}.`);
     const others = [...pastWatch].sort((a, b) => a - b);
     if (others.length >= 2 && at?.label) {
       const mid = others[Math.floor(others.length / 2)];

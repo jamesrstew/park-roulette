@@ -9,7 +9,7 @@ import { Cloud, Pines } from "@/components/Scribbles";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { plainTitle } from "@/lib/reels/spec";
-import { fmtCount, keepScore } from "@/lib/reels/insights";
+import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
 import {
   latestInsights,
   listReels,
@@ -69,6 +69,11 @@ async function Reels() {
       fixes,
       chip: fixes ? FIX : STATUS[r.status],
       kind: spec?.kind ?? "countdown",
+      // A top 5's #1, for its row.
+      top:
+        spec?.kind === "countdown"
+          ? (spec.items.find((it) => it.n === 1)?.name ?? null)
+          : null,
     };
   });
   // The one to post now: the newest that isn't posted.
@@ -91,6 +96,7 @@ async function Reels() {
     const top = scored.reduce((a, b) => (b.score > a.score ? b : a));
     if (top.score > 0) bestIds.add(top.id);
   }
+  const now = new Date();
   const kept = (id: string) => {
     const n = stats.get(id)?.metrics;
     if (!n) return "Numbers by tomorrow";
@@ -112,11 +118,8 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="One a week, ready to post"
+        subtitle="Every Thursday, ready to post."
       />
-      <p className="-mt-6 text-center text-sm text-ink-soft">
-        Next one Thursday morning.
-      </p>
 
       {current ? (
         <section className="doodle-box flex rotate-[-0.6deg] flex-col gap-3 p-4">
@@ -155,16 +158,22 @@ async function Reels() {
                     the paper fill, never a broken-image icon. */}
                 <span
                   aria-hidden
-                  className="h-[78px] w-11 shrink-0 rounded-md border-2 border-ink bg-paper-dark bg-cover bg-center"
-                  style={{
-                    backgroundImage: `url(/admin/reels/${r.id}/cover?v=${r.version})`,
-                  }}
-                />
+                  className="relative grid h-[78px] w-11 shrink-0 place-items-center overflow-hidden rounded-md border-2 border-ink bg-paper-dark"
+                >
+                  <Icon name="video" size={22} />
+                  <span
+                    className="absolute inset-0 bg-cover bg-center"
+                    style={{
+                      backgroundImage: `url(/admin/reels/${r.id}/cover?v=${r.version})`,
+                    }}
+                  />
+                </span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="font-hand text-2xl leading-tight text-balance">
                     {r.title}
                   </span>
                   <span className="text-sm text-ink-soft">
+                    {r.kind === "weekend" ? "Weekend" : "Top 5"} ·{" "}
                     {r.status === "posted" && r.postedAt
                       ? `Posted ${r.postedAt.toLocaleDateString("en-US", {
                           month: "short",
@@ -173,6 +182,9 @@ async function Reels() {
                         })}`
                       : `Week of ${weekLabel(r.week)}`}
                   </span>
+                  {r.top && r.status === "posted" ? (
+                    <span className="text-sm text-ink">#1: {r.top}</span>
+                  ) : null}
                   {bestIds.has(r.id) && atAge.get(r.id) ? (
                     <span className="flex items-center gap-1 text-sm font-bold text-ink">
                       <Icon name="star" size={18} /> Best first week:{" "}
@@ -180,7 +192,20 @@ async function Reels() {
                       {fmtCount(atAge.get(r.id)!.shares)} shares
                     </span>
                   ) : null}
-                  {r.status === "posted" ? (
+                  {r.status === "posted" &&
+                  ["needs-link", "gone"].includes(matchState(r, now)) ? (
+                    <span
+                      className="self-start rounded-full border-2 px-2.5 py-0.5 text-sm font-bold"
+                      style={{
+                        borderColor: CRAYONS.orange,
+                        color: CRAYONS.orange,
+                      }}
+                    >
+                      {matchState(r, now) === "gone"
+                        ? "It's gone from Instagram"
+                        : "Needs its link"}
+                    </span>
+                  ) : r.status === "posted" ? (
                     <span className="text-sm font-bold text-ink">
                       {kept(r.id)}
                       {stats.has(r.id) ? (

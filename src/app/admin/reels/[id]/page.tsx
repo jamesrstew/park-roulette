@@ -130,6 +130,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         id={row.id}
         posted={posted}
         postedAt={row.postedAt}
+        igPostedAt={row.igPostedAt}
         igMediaId={row.igMediaId}
         igPermalink={row.igPermalink}
         igGone={!!row.igGoneAt}
@@ -202,7 +203,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           label="Save cover"
           color="purple"
           thumb={cover}
-          help="Tap Share, then Save Image. In Instagram: Edit cover, then Add from camera roll. It never gives away #1."
+          help={`Tap Share, then Save Image. In Instagram: Edit cover, then Add from camera roll.${spec.kind === "countdown" ? " It never gives away #1." : ""}`}
         />
         <CopyButton
           text={row.caption}

@@ -42,6 +42,8 @@ export async function listReels(limit = 30) {
       spec: reels.spec,
       postedAt: reels.postedAt,
       updatedAt: reels.updatedAt,
+      igMediaId: reels.igMediaId,
+      igGoneAt: reels.igGoneAt,
     })
     .from(reels)
     .orderBy(desc(reels.week), desc(reels.createdAt))
@@ -294,6 +296,7 @@ export async function unmatchReel(id: string): Promise<boolean> {
       .set({
         igMediaId: null,
         igPermalink: null,
+        igPostedAt: null,
         igGoneAt: null,
         igRejected: sql`${reels.igRejected} || ${JSON.stringify([row.m])}::jsonb`,
       })
@@ -320,7 +323,7 @@ export async function reelsToMeasure(now = new Date()) {
       and(
         isNotNull(reels.igMediaId),
         isNull(reels.igGoneAt),
-        sql`coalesce(${reels.postedAt}, ${reels.createdAt}) >= ${since.toISOString()}::timestamptz`,
+        sql`coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) >= ${since.toISOString()}::timestamptz`,
       ),
     ) as Promise<{ id: string; igMediaId: string }[]>;
 }

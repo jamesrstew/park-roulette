@@ -52,7 +52,7 @@ LIMIT="${PR_REELS_LIMIT:-$([ "$MODE" = weekly ] && echo 5400 || echo 2700)}"
 # launchd) and PR_REELS_EXTRA_PATH for stub commands.
 REF="${PR_REELS_REF:-main}"
 # The only paths Claude may change; anything else changed fails the run.
-ALLOWED_RE='^(scripts/reels/specs/[0-9]{4}-[a-z0-9-]+\.(json|skip)|data/reels-backlog\.json)$'
+ALLOWED_RE='^scripts/reels/specs/[0-9]{4}-[a-z0-9-]+\.(json|skip)$'
 
 mkdir -p "$DATA/logs"
 STAMP="$(date +%Y-%m-%d-%H%M)"
@@ -77,8 +77,21 @@ export PATH
 # git with no hooks and no fsmonitor, whatever the clone's config says.
 G() { git -C "$REPO" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
+# The text is an argument to the script, never part of it, so nothing in
+# it (a quote, a "do shell script") can run.
 notify() {
-  /usr/bin/osascript -e "display notification \"$1\" with title \"Park Roulette reels\"" >/dev/null 2>&1 || true
+  /usr/bin/osascript \
+    -e 'on run argv' \
+    -e 'display notification (item 1 of argv) with title "Park Roulette reels"' \
+    -e 'end run' -- "$(plain "$1" 200)" >/dev/null 2>&1 || true
+}
+
+# plain <text> [max]: text from a file Claude could have written, made
+# harmless for a notification, the status file, a log line or an email:
+# letters, digits, spaces and . , : ; ( ) ' - only, cut short.
+plain() {
+  printf '%s' "$1" | tr '\n\t' '  ' | LC_ALL=C tr -cd "A-Za-z0-9 .,:;()'-" |
+    head -c "${2:-120}"
 }
 
 # status <status> <reason>: the status file, built by node (no quoting bugs).
@@ -109,14 +122,32 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The clone is trusted (it can run code with the env) only between a
+# passing verify and the next Claude step.
+TRUSTED=0
+# The keys this run can't do without (ALERT_EMAIL is optional: the alert
+# falls back to hello@parkroulette.quest).
+REQUIRED_KEYS="DATABASE_URL NEXT_PUBLIC_SITE_URL BLOB_READ_WRITE_TOKEN RESEND_API_KEY"
+
 # The production env exists only between env_open and env_close.
 env_open() {
   [ -z "$ENVDIR" ] || return 0
+  [ "$TRUSTED" = 1 ] || {
+    echo "env_open: the clone hasn't passed its checks" >&2
+    return 1
+  }
   ENVDIR="$(mktemp -d "$DATA/env.XXXXXX")"
   chmod 700 "$ENVDIR"
-  # shellcheck source=scripts/reels/envkeys.sh
-  . "$REPO/scripts/reels/envkeys.sh"
-  reels_env_pull "$ENVDIR"
+  reels_env_pull "$ENVDIR" || return 1
+  local missing=""
+  for k in $REQUIRED_KEYS; do
+    grep -Eq "^$k=\"?[^\"[:space:]]" "$ENVDIR/full.env" || missing="$missing $k"
+  done
+  if [ -n "$missing" ]; then
+    echo "env_open: the production env is missing:$missing" >&2
+    env_close
+    return 1
+  fi
 }
 env_close() {
   [ -n "$ENVDIR" ] && rm -rf "$ENVDIR"
@@ -156,13 +187,14 @@ alert() {
     echo "The last lines (secrets redacted):"
     tail -n 25 "$LOG" 2>/dev/null | redact || true
   )"
-  if [ -f "$REPO/scripts/reels/envkeys.sh" ] && [ -d "$REPO/node_modules" ] &&
-    env_open >/dev/null 2>&1; then
+  # Only a clone that passed its checks runs code with the env, even to
+  # email: otherwise the notification and status file carry it.
+  if [ "$TRUSTED" = 1 ] && env_open >/dev/null 2>&1; then
     printf '%s\n' "$body" | runenv alert.mts "$1" >/dev/null 2>&1 ||
       echo "(couldn't email this; the notification and status file have it)"
     env_close
   else
-    echo "(couldn't open the env to email this; the notification and status file have it)"
+    echo "(no email for this one: the notification and status file have it)"
   fi
 }
 fail() {
@@ -170,9 +202,11 @@ fail() {
   FAILING=1
   trap - ERR
   env_close
-  echo "FAILED: $1"
-  status failed "$1"
-  alert "Reels: the $MODE run failed" "The $MODE reels run on James's Mac failed: $1"
+  local why
+  why="$(plain "$1" 300)"
+  echo "FAILED: $why"
+  status failed "$why"
+  alert "Reels: the $MODE run failed" "The $MODE reels run on James's Mac failed: $why"
   exit 1
 }
 trap 'fail "unexpected error at line $LINENO"' ERR
@@ -188,16 +222,24 @@ fi
 
 # One run at a time. A daily run skips while another is going; the weekly
 # run waits for a daily one to finish (up to an hour), then says so.
+# A lock is stale when the run that holds it is gone (its pid), or, as a
+# fallback, when it's over 4 hours old.
+lock_stale() {
+  local pid
+  pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+  [ -n "$(find "$LOCK" -maxdepth 0 -mmin +240 2>/dev/null)" ]
+}
 if [ "$MODE" = weekly ]; then
   for _ in $(seq 1 60); do
     [ -d "$LOCK" ] || break
-    [ -n "$(find "$LOCK" -maxdepth 0 -mmin +240 2>/dev/null)" ] && break
+    lock_stale && break
     echo "Another reels run is going; waiting a minute."
     sleep 60
   done
 fi
 if ! mkdir "$LOCK" 2>/dev/null; then
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +240 2>/dev/null)" ]; then
+  if lock_stale; then
     echo "A stale lock from a run that died: taking it."
     rm -rf "$LOCK"
     mkdir "$LOCK"
@@ -210,6 +252,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   fi
 fi
 HAVE_LOCK=1
+echo "$$" >"$LOCK/pid"
 # An env folder a killed run left behind goes now, before anything else.
 rm -rf "$DATA"/env.*
 
@@ -266,8 +309,17 @@ verify_clean() {
 
 G clean --quiet -fdx -e /node_modules -e /.reels
 rm -rf "$REPO/.reels/brief"
+# Renders older than three weeks go (their reels are long published).
+find "$REPO/.reels" -mindepth 1 -maxdepth 1 -type d -mtime +21 -exec rm -rf {} + 2>/dev/null || true
+# Project settings would widen what headless Claude may do: never.
+for f in .claude/settings.json .claude/settings.local.json; do
+  [ ! -e "$REPO/$f" ] || fail "the clone has $f; the scheduled run refuses project settings"
+done
 reinstall || fail "pnpm install failed"
 verify_clean || fail "the clone doesn't match origin/$REF before the run"
+# shellcheck source=scripts/reels/envkeys.sh
+. "$REPO/scripts/reels/envkeys.sh"
+TRUSTED=1
 
 BRIEF="$REPO/.reels/brief"
 mkdir -p "$BRIEF"
@@ -313,7 +365,7 @@ if [ "$MODE" = weekly ]; then
   WEEKEND_ID="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-weekend.txt" | head -1)"
   if [ "$code" != 0 ] || [ -z "$WEEKEND_ID" ]; then
     WID="$(runenv check-week.mts | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).id))')"
-    WHY="$(grep 'reel:draft:' "$BRIEF/draft-weekend.txt" | head -1 | sed 's/^.*reel:draft: //' | head -c 280)"
+    WHY="$(plain "$(grep 'reel:draft:' "$BRIEF/draft-weekend.txt" | head -1 | sed 's/^.*reel:draft: //')" 200)"
     printf '%s\n' "${WHY:-the drafter stopped}" >"$REPO/scripts/reels/specs/$WID.skip"
     echo "No weekend reel this week: ${WHY:-the drafter stopped}"
   fi
@@ -366,12 +418,16 @@ sweep() {
   [ -z "$(tagged)" ]
 }
 
-# run_claude <prompt>: one headless step; the env must be closed.
+# run_claude <step> [soft]: one headless step; the env must be closed.
+# The clone isn't trusted again until the checks pass and node_modules is
+# fresh. With "soft", Claude itself failing (an error, a timeout) is
+# reported and returns 1 instead of ending the run; the checks never are.
 run_claude() {
   [ -z "$ENVDIR" ] || fail "refusing to start Claude while the env exists"
   local out="$DATA/logs/$MODE-$STAMP.claude-$1.txt"
   local code=0
   echo "-- Claude: /reel-week $1"
+  TRUSTED=0
   PR_REELS_RUN="$TAG" /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$LIMIT" \
     bash "$REPO/scripts/reels/claude.sh" "$REPO" "/reel-week $1" \
     </dev/null >"$out" 2>&1 || code=$?
@@ -380,42 +436,56 @@ run_claude() {
     HAVE_LOCK=0
     fail "processes Claude started wouldn't stop; the lock stays held"
   fi
-  [ "$code" = 142 ] && fail "Claude ran past ${LIMIT}s; it and everything it started were stopped"
-  [ "$code" = 0 ] || fail "claude exited $code"
-  # Nothing but the specs and the backlog may have changed, ignored files
+  # Nothing but the specs may have changed, ignored files
   # included (only node_modules and the renders may be there).
   local bad
   bad="$(G status --porcelain --untracked-files=all | cut -c4- | grep -Ev "$ALLOWED_RE" || true)"
-  [ -z "$bad" ] || fail "files outside the specs changed: $(echo "$bad" | head -5 | tr '\n' ' ')"
-  G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ':!data/reels-backlog.json' ||
+  [ -z "$bad" ] || fail "files outside the specs changed: $(plain "$(echo "$bad" | head -5)" 200)"
+  G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ||
     fail "tracked files outside the specs differ from origin/$REF"
   bad="$(ignored_extra)"
-  [ -z "$bad" ] || fail "unexpected files appeared: $(echo "$bad" | head -5 | tr '\n' ' ')"
+  [ -z "$bad" ] || fail "unexpected files appeared: $(plain "$(echo "$bad" | head -5)" 200)"
+  reinstall || fail "pnpm install failed after Claude"
+  [ -z "$(ignored_extra)" ] || fail "unexpected files in the clone after Claude"
+  TRUSTED=1
+  if [ "$code" != 0 ]; then
+    local why="claude exited $code"
+    [ "$code" = 142 ] && why="Claude ran past ${LIMIT}s; it and everything it started were stopped"
+    [ "${2:-}" = soft ] && {
+      echo "($why)"
+      return 1
+    }
+    fail "$why"
+  fi
   return 0
 }
 
 if [ "$MODE" = weekly ]; then
-  run_claude topic
-  # The top 5: Claude's choice, checked, then drafted by the runner.
-  if [ -f "$REPO/$TOPIC_FILE" ]; then
+  # The top 5: Claude's choice, checked, then drafted by the runner. If the
+  # step fails or its answer isn't a topic, there's no top 5 this week; the
+  # weekend reel goes on.
+  PICK=SKIP
+  if run_claude topic soft && [ -f "$REPO/$TOPIC_FILE" ]; then
     PICK="$(node -e '
       const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
       if (j.skip) { console.log("SKIP"); process.exit(0); }
-      const ok = typeof j.topic === "string" && /^[A-Za-z0-9 ,&'"'"'-]{3,60}$/.test(j.topic)
+      const ok = typeof j.topic === "string" && /^[A-Za-z][A-Za-z0-9 ,&'"'"'-]{2,59}$/.test(j.topic)
         && ["parks", "indoor"].includes(j.source ?? "parks");
       if (!ok) process.exit(3);
-      console.log(`${j.source ?? "parks"}\t${j.topic}`);' "$REPO/$TOPIC_FILE")" ||
-      fail "the top 5 choice in $TOPIC_FILE isn't a topic and source"
-    if [ "$PICK" != SKIP ]; then
-      env_open || fail "couldn't pull the production env"
-      code=0
-      runenv draft.mts --source "${PICK%%$'\t'*}" --topic "${PICK#*$'\t'}" --force \
-        >"$BRIEF/draft-countdown.txt" 2>&1 || code=$?
-      env_close
-      COUNTDOWN_ID="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-countdown.txt" | head -1)"
-      [ "$code" = 0 ] && [ -n "$COUNTDOWN_ID" ] ||
-        echo "(the top 5 draft stopped: $(grep 'reel:draft:' "$BRIEF/draft-countdown.txt" | head -1))"
-    fi
+      console.log(`${j.source ?? "parks"}\t${j.topic}`);' "$REPO/$TOPIC_FILE" 2>/dev/null)" ||
+      PICK=SKIP
+  fi
+  [ "$PICK" = SKIP ] && echo "No top 5 this week."
+  if [ "$PICK" != SKIP ]; then
+    # (node_modules was reinstalled when the topic step's checks passed.)
+    env_open || fail "couldn't pull the production env"
+    code=0
+    runenv draft.mts --source "${PICK%%$'\t'*}" --topic "${PICK#*$'\t'}" --force \
+      >"$BRIEF/draft-countdown.txt" 2>&1 || code=$?
+    env_close
+    COUNTDOWN_ID="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-countdown.txt" | head -1)"
+    [ "$code" = 0 ] && [ -n "$COUNTDOWN_ID" ] ||
+      echo "(the top 5 draft stopped: $(plain "$(grep 'reel:draft:' "$BRIEF/draft-countdown.txt" | head -1)" 200))"
   fi
   printf '{"topicFile":"%s","weekendId":"%s","countdownId":"%s","fixes":[%s]}\n' \
     "$TOPIC_FILE" "$WEEKEND_ID" "$COUNTDOWN_ID" \
@@ -439,9 +509,6 @@ if [ -n "$CHANGED" ]; then
 fi
 
 # --- After Claude: fresh node_modules, then the runner publishes --------------
-
-reinstall || fail "pnpm install failed after Claude"
-[ -z "$(ignored_extra)" ] || fail "unexpected files in the clone after Claude"
 
 PUBLISHED=""
 PROBLEMS=""
@@ -475,7 +542,7 @@ env_close
 if [ "$MODE" = weekly ] && [ -n "${WID:-}" ]; then
   SKIP="$REPO/scripts/reels/specs/$WID.skip"
   if [ -f "$SKIP" ]; then
-    WHY="$(head -c 300 "$SKIP" | tr '\n' ' ')"
+    WHY="$(plain "$(head -c 400 "$SKIP")" 120)"
     echo "No weekend reel this week: $WHY"
     notify "Reels: no weekend reel this week ($WHY)"
   else

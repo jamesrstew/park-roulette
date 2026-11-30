@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "deny": [
+      "Bash(cd:*)",
+      "Bash(git:*)",
+      "Bash(vercel:*)",
+      "Bash(curl:*)",
+      "WebFetch",
+      "WebSearch"
+    ]
+  },
+  "disableAllHooks": true
+}

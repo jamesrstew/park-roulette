@@ -259,6 +259,8 @@ async function main() {
     join(out, "render.json"),
     JSON.stringify(summary, null, 2) + "\n",
   );
+  // The frames are encoded: they'd only fill the disk.
+  rmSync(dir, { recursive: true, force: true });
   console.log(
     `${spec.id}: ${summary.seconds} s, ${summary.unique} distinct frames, zones clean\n` +
       `  ${join(out, "reel.mp4")}\n  ${join(out, "cover.png")}\n  ${join(out, "sheet.png")}\n` +

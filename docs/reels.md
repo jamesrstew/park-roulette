@@ -69,7 +69,8 @@ of upcoming events" (James, November 2026).
   come before a weekly regular, never two at one venue or of one program.
 - **The shape:** a hook card (2.6 s) whose first frame already carries
   the hook, very big and centered, and the first event's doodle, with our
-  title as a small kicker and the weekend's dates under it, and a FRI /
+  title as a big kicker and the weekend's dates under it in the cover's
+  chip (so the hook and the cover rhyme), and a FRI /
   SAT / SUN strip filling the lower half: an event that runs several days
   drawn once on a yellow bar across them, one-day events side by side
   under their day, all one size, each with its time underneath; the rest
@@ -81,12 +82,14 @@ of upcoming events" (James, November 2026).
   countdown's, and a second beat at about 2.2 s when the doodle wiggles.
   Then the end card, which holds 5.5 s because people screenshot it: the
   title, the dates with their days in a chip ("Fri Dec 4 to Sun Dec 6"),
-  every event's name big (one size for all) with its time chip and place
-  under it, a send in its own crayon whose day comes from the events
-  ("Send this to your Saturday crew.", or "weekend crew" when they span
-  days), and a small "More every Thursday. Link in bio." (it may post
-  Friday, so it never says "Thursday's email"). About 26.5 seconds. Red
-  is for the hook only. The hook doesn't repeat "this weekend" (the title
+  each event's doodle beside its name (big, one size for all) with its
+  time chip and place under it, a send in its own crayon whose day comes
+  from the events ("Send this to your Saturday crew.", or "weekend crew"
+  when they span days), and a small crayon with "More every Thursday at
+  parkroulette.quest", so a screenshot says where it came from (it may
+  post Friday, so it never says "Thursday's email"). About 26.5 seconds.
+  Red text is for the hook only; each event's chips and box take its own
+  crayon, in turn (red, blue, green, purple). The hook doesn't repeat "this weekend" (the title
   says it): "4 things we'd\ndo with the kids."
 - **Doodles:** each event gets its own, chosen from its title and then our
   line (Santa letters are mail, a sticker class a star, a drawing class
@@ -139,11 +142,14 @@ through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
   5. Checks, then env: publish every finished, clean render, then the
      weekend check. The env is deleted.
 - **What Claude can do** (`scripts/reels/claude.sh`): read inside the
-  clone, write only `scripts/reels/specs/<id>.json` and `.skip` (one level)
-  and `data/reels-backlog.json`, run only the render by the clone's
+  clone, write only `scripts/reels/specs/<id>.json` and `.skip` (one level;
+  new topic ideas go in its report, not the backlog), run only the render
+  by the clone's
   absolute path, and start the critique subagent. `dontAsk` refuses the
   rest (no `cd`, no other commands, no git), only the project's settings
-  load and there are no MCP servers. A real `claude -p` probe confirmed
+  and an explicit `scripts/reels/claude-settings.json` load (hooks off),
+  there are no MCP servers, and a clone with its own `.claude/settings.json`
+  is refused. A real `claude -p` probe confirmed
   every write outside those files, `cd`, `env`, `node`, reads outside the
   clone and chained writes are refused. Afterward the runner fails the run
   on any change outside those paths (ignored files included: only

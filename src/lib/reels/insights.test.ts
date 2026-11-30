@@ -5,6 +5,7 @@ import {
   captionSimilarity,
   igShortcode,
   MATCH_WORDS,
+  matchState,
   fmtCount,
   fmtWatch,
   type IgMedia,
@@ -290,13 +291,13 @@ describe("the reel page's hero", () => {
   ];
   it("says who saw it and how far they watched, in the reel's own beats", () => {
     expect(reelSentence(n, 37.4, beats)).toBe(
-      "1,290 people saw it. On average people watched 8 of 37 seconds. That's during #4.",
+      "1,290 people saw it. The average viewer stayed 8 of 37 seconds, until #4.",
     );
     expect(reelSentence({ ig_reels_avg_watch_time: 1500 }, 37.4, beats)).toBe(
-      "On average people watched 2 of 37 seconds. That's during the opening, so a punchier first line could keep more of them.",
+      "The average viewer stayed 2 of 37 seconds, leaving during the opening, so a punchier first line could keep more of them.",
     );
     expect(reelSentence({ ig_reels_avg_watch_time: 35000 }, 37.4, beats)).toBe(
-      "On average people watched 35 of 37 seconds. That's all the way to the end card.",
+      "The average viewer stayed 35 of 37 seconds, until the end card.",
     );
     // One comparison with our other reels of its kind.
     expect(reelSentence(n, 37.4, beats, [5000, 6000, 6500])).toMatch(
@@ -327,6 +328,26 @@ describe("the reel page's hero", () => {
     expect(compareReels({ saved: 5 }, [zero, zero])).toBeNull();
     // Reels whose saves Instagram didn't give don't count toward the two.
     expect(compareReels(n, [{ saved: 1 }, { shares: 2 }, zero])).toBeNull();
+  });
+});
+
+describe("where a posted reel stands on Instagram", () => {
+  const now = new Date("2026-11-29T12:00:00Z");
+  const r = (o: Partial<Parameters<typeof matchState>[0]>) => ({
+    status: "posted",
+    postedAt: new Date("2026-11-28T12:00:00Z"),
+    igMediaId: null,
+    igGoneAt: null,
+    ...o,
+  });
+  it("looks for two days, then asks for its link; matched or gone says so", () => {
+    expect(matchState(r({}), now)).toBe("looking");
+    expect(
+      matchState(r({ postedAt: new Date("2026-11-26T11:00:00Z") }), now),
+    ).toBe("needs-link");
+    expect(matchState(r({ igMediaId: "1" }), now)).toBe("matched");
+    expect(matchState(r({ igMediaId: "1", igGoneAt: now }), now)).toBe("gone");
+    expect(matchState(r({ status: "ready" }), now)).toBe("not-posted");
   });
 });
 

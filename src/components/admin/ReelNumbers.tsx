@@ -7,6 +7,7 @@ import {
   compareReels,
   fmtCount,
   type ReelNumbers as Numbers,
+  matchState,
   reelSentence,
 } from "@/lib/reels/insights";
 import {
@@ -33,6 +34,8 @@ export type ReelNumbersProps = {
   kind: string;
   posted: boolean;
   postedAt: Date | null;
+  /** When the matched Reel went up on Instagram. */
+  igPostedAt: Date | null;
   igMediaId: string | null;
   igPermalink: string | null;
   igGone: boolean;
@@ -104,9 +107,18 @@ async function Numbers_(p: ReelNumbersProps) {
   // Not matched to Instagram yet (or its Reel is gone).
   if (!p.igMediaId || p.igGone) {
     if (!p.posted && !p.igGone) return null;
-    const waited =
-      p.igGone ||
-      (!!p.postedAt && p.now.getTime() - p.postedAt.getTime() > 2 * DAY);
+    // The same rule as the list's chip (lib/reels/insights.ts matchState).
+    const waited = ["needs-link", "gone"].includes(
+      matchState(
+        {
+          status: p.posted ? "posted" : "ready",
+          postedAt: p.postedAt,
+          igMediaId: p.igMediaId,
+          igGoneAt: p.igGone ? p.now : null,
+        },
+        p.now,
+      ),
+    );
     return (
       <Shell>
         {waited ? (
@@ -168,7 +180,8 @@ async function Numbers_(p: ReelNumbersProps) {
     );
 
   // Compared at the same age, with reels of the same kind only.
-  const since = p.postedAt ?? null;
+  // Its age counts from when the Reel went up on Instagram, else the tap.
+  const since = p.igPostedAt ?? p.postedAt ?? null;
   const comparableAt = since
     ? new Date(since.getTime() + COMPARE_DAYS * DAY)
     : null;
@@ -214,18 +227,13 @@ async function Numbers_(p: ReelNumbersProps) {
   return (
     <Shell>
       {context && mineAtAge ? (
-        <div className="flex flex-col gap-1">
-          <p
-            className={`chip self-start text-base font-bold ${best ? "bg-crayon-yellow" : ""}`}
-          >
-            {best ? <Icon name="star" size={18} /> : null}
-            {context}
-          </p>
-          <p className="text-sm text-ink">
-            Its first week: {fmtCount(mineAtAge.saved)} saves ·{" "}
-            {fmtCount(mineAtAge.shares)} shares.
-          </p>
-        </div>
+        <p
+          className={`chip self-start text-base leading-snug font-bold ${best ? "bg-crayon-yellow" : ""}`}
+        >
+          {best ? <Icon name="star" size={18} /> : null}
+          {context} {fmtCount(mineAtAge.saved)} saves,{" "}
+          {fmtCount(mineAtAge.shares)} shares in 7 days.
+        </p>
       ) : tooEarly ? (
         <p className="flex items-center gap-1.5 text-sm text-ink-soft">
           <Icon name="calendar" size={18} /> {tooEarly}

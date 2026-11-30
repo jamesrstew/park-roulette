@@ -292,7 +292,7 @@
         transform: rotate(-1.5deg);
       }
       .wkicker.small {
-        font-size: 58px;
+        font-size: 84px;
       }
       .wsub {
         margin: 14px 0 0 4px;
@@ -306,10 +306,10 @@
       /* the hook, centered between the kicker and the strip */
       .whookwrap {
         position: absolute;
-        top: 230px;
+        top: 340px;
         left: 0;
         right: 0;
-        height: 470px;
+        height: 380px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -379,36 +379,35 @@
         height: 310px;
       }
       .wk .say {
-        font-size: 74px;
+        font-size: 72px;
       }
       .wk .chip {
         font-size: 52px;
       }
       .wrows {
-        position: absolute;
-        top: 220px;
-        left: 0;
-        right: 0;
+        /* in the flow under the title and the dates */
+        margin-top: 24px;
       }
       .wrow {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-bottom: 34px;
+        display: grid;
+        grid-template-columns: 84px auto;
+        align-items: center;
+        column-gap: 14px;
+        margin-bottom: 26px;
       }
       .wrow .name {
-        font-size: 88px;
+        font-size: 98px;
         line-height: 1;
       }
       .wwhere {
         font-weight: 700;
-        font-size: 44px;
+        font-size: 1em;
         color: var(--ink);
         white-space: nowrap;
       }
       .wrow .wwhen {
-        font-size: 44px;
-        padding: 2px 22px 6px;
+        font-size: 0.95em;
+        padding: 0.04em 0.45em 0.12em;
       }
       .wsend {
         margin-top: 6px;
@@ -422,7 +421,10 @@
         transform-origin: left top;
       }
       .wtail {
-        margin: 16px 0 0 6px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin: 16px 0 0 2px;
         font-weight: 700;
         font-size: 44px;
         line-height: 1.2;
@@ -468,16 +470,18 @@
         width: fit-content;
       }
       .wmeta {
+        font-size: 48px;
         display: flex;
         align-items: center;
-        gap: 18px;
+        gap: 0.35em;
         white-space: nowrap;
       }
       .wdates {
         margin-top: 14px;
         font-size: 40px;
         padding: 2px 24px 6px;
-        border-color: var(--ink);
+        border: 6px solid var(--wc);
+        border-radius: 999px 40px 999px 60px;
       }
       .wdd {
         display: inline-flex;
@@ -487,8 +491,34 @@
       .wtime {
         margin-top: -4px;
         font-weight: 800;
-        font-size: 36px;
+        font-size: 34px;
         line-height: 1;
+      }
+      .wkicker.wkicker-lg {
+        font-size: 118px;
+      }
+      /* the hook's dates, in the cover's chip, so hook and cover rhyme */
+      .wchip {
+        margin-top: 18px;
+        width: fit-content;
+        font-weight: 800;
+        font-size: 56px;
+        line-height: 1.1;
+        color: var(--wc);
+        background: #fff;
+        border: 7px solid var(--wc);
+        border-radius: 999px 40px 999px 60px;
+        padding: 2px 34px 8px;
+        transform: rotate(-2deg);
+      }
+      .wrowdoodle svg {
+        width: 78px;
+        height: 78px;
+      }
+      .wtail svg {
+        width: 64px;
+        height: 64px;
+        flex: none;
       }
     </style>
   </head>
@@ -596,7 +626,7 @@
       }
 
       function sayBox(k, text, who, extra, tape) {
-        return `<div class="say${who ? " pair" : ""}" data-fit="0.85" data-w="826" style="--r:${(-2 + jit(k.n + (who === "Me" ? 7 : 0)) * 3).toFixed(2)}deg;--tl:${(45 + jit(k.n + 3) * 30).toFixed(0)}%;${extra}">${tape ? '<div class="tape"></div>' : ""}${who ? `<div class="who">${who}</div>` : ""}${br(text)}</div>`;
+        return `<div class="say${who ? " pair" : ""}" data-fit="0.85" data-w="${S.kind === "weekend" ? 760 : 826}" style="--r:${(-2 + jit(k.n + (who === "Me" ? 7 : 0)) * 3).toFixed(2)}deg;--tl:${(45 + jit(k.n + 3) * 30).toFixed(0)}%;${extra}">${tape ? '<div class="tape"></div>' : ""}${who ? `<div class="who">${who}</div>` : ""}${br(text)}</div>`;
       }
 
       // A weekend card's second beat (about 2.2 s in): its doodle wiggles
@@ -704,7 +734,7 @@
         // One size for every one-day doodle: what the fullest day allows
         // (a day column is about 270 px wide).
         const most = Math.max(1, ...byDay.map((x) => x.length));
-        const sd = Math.min(dd, Math.floor(250 / most));
+        const sd = Math.min(dd, 130, Math.floor(250 / most));
         let i = 0;
         const doodle = (k) => {
           const delay = i === 0 ? -1 : 0.05 * i;
@@ -727,8 +757,8 @@
               : "",
           ),
         ].join("");
-        return `<div class="wkicker">${titled(S.title)}</div>
-          <div class="wsub">${br(S.sub)}</div>
+        return `<div class="wkicker wkicker-lg">${titled(S.title)}</div>
+          <div class="wchip" style="--wc:${weekColor()}">${esc(S.sub)}</div>
           <div class="whookwrap"><div class="whook" data-fit="0.75" data-w="936">${br(S.hook)}</div></div>
           <div class="wstrip" style="--dd:${dd}px">${cells}</div>`;
       }
@@ -743,14 +773,14 @@
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="name" data-fit="0.6" data-w="860" data-same="wname">${named(k.name)}</div><div class="wmeta" data-fit="0.75" data-w="860"><span class="chip wwhen">${esc(k.when)}</span>${k.where ? `<span class="wwhere">${esc(k.where)}</span>` : ""}</div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="wrowdoodle">${icon(k.icon)}</div><div class="wrowtext"><div class="name" data-fit="0.6" data-w="760" data-same="wname">${named(k.name)}</div><div class="wmeta" data-fit="0.75" data-w="760"><span class="chip wwhen">${esc(k.when)}</span>${k.where ? `<span class="wwhere">${esc(k.where)}</span>` : ""}</div></div></div>`,
           )
           .join("");
         return `<div class="wkicker small">${titled(S.title)}</div>
-          <div class="chip wdates">${esc(longDates())}</div>
+          <div class="chip wdates" style="--wc:${weekColor()}">${esc(longDates())}</div>
           <div class="wrows">${rows}
           <div class="wsend" data-fit="0.8" data-w="860" style="${pop(at(0))}">${br(S.end)}</div>
-          <div class="wtail">More every Thursday.<br/>Link in bio.</div></div>`;
+          <div class="wtail">${icon("crayon")}<span>More every Thursday at<br/>parkroulette.quest</span></div></div>`;
       }
 
       // Weekend: the cover. On the grid it's a 3:4 crop about 125 px wide,
