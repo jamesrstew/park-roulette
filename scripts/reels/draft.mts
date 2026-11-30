@@ -58,9 +58,16 @@ const ROOT = resolve(HERE, "../..");
 const json = <T,>(p: string): T =>
   JSON.parse(readFileSync(join(ROOT, p), "utf8")) as T;
 
-function fail(msg: string): never {
+/**
+ * The exit code for "not enough of the weekend's events for a reel": the
+ * one failure the scheduled run (run.sh) turns into a .skip. Any other
+ * failure fails the run.
+ */
+const NOT_ENOUGH_EVENTS = 3;
+
+function fail(msg: string, code = 1): never {
   console.error(`\nreel:draft: ${msg}`);
-  process.exit(1);
+  process.exit(code);
 }
 
 function arg(name: string): string | undefined {
@@ -188,6 +195,7 @@ async function draftWeekend(source: Source) {
   if (picks.length < 3)
     fail(
       `only ${picks.length} of the weekend's events (${weekend.from} to ${weekend.to}) can go in a reel (${pool} in the newsletter's pool). No weekend reel this week: say so in the report, and never make one by hand.`,
+      NOT_ENOUGH_EVENTS,
     );
   const spec = draftSpec({
     id,

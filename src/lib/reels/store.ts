@@ -30,6 +30,11 @@ export async function getReel(id: string): Promise<ReelRow | null> {
   return row ?? null;
 }
 
+/** Every reel row for a week (the scheduled run's "already made?" check). */
+export async function reelsOfWeek(week: string): Promise<ReelRow[]> {
+  return db.select().from(reels).where(eq(reels.week, week));
+}
+
 export async function listReels(limit = 30) {
   return db
     .select({
@@ -412,6 +417,7 @@ export type PostedReel = {
   topic: string;
   kind: string;
   title: string;
+  /** When it went up: Instagram's time once matched, else when James said. */
   postedAt: Date | null;
   permalink: string | null;
   stats: ReelStats | null;
@@ -429,6 +435,7 @@ export async function postedReels(limit = 8): Promise<PostedReel[]> {
       topic: reels.topic,
       spec: reels.spec,
       postedAt: reels.postedAt,
+      igPostedAt: reels.igPostedAt,
       permalink: reels.igPermalink,
     })
     .from(reels)
@@ -444,7 +451,7 @@ export async function postedReels(limit = 8): Promise<PostedReel[]> {
       topic: r.topic,
       kind: spec?.kind ?? "countdown",
       title: spec ? spec.title.replace(/\*/g, "").replace(/\n/g, " ") : r.topic,
-      postedAt: r.postedAt,
+      postedAt: r.igPostedAt ?? r.postedAt,
       permalink: r.permalink,
       stats: stats.get(r.id) ?? null,
     };

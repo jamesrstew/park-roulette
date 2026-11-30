@@ -122,12 +122,21 @@ function logOnly(emails: OutEmail[], why: string): SendResult {
 }
 
 /** One email (confirmations, dry runs, a chunk sent one at a time). */
+/**
+ * RESEND_FAKE=1 logs instead of sending, for testing the scheduled reels
+ * run (scripts/reels/run.sh) with stub keys. Never on Vercel.
+ */
+export function fakeResend(): boolean {
+  return process.env.RESEND_FAKE === "1" && !process.env.VERCEL;
+}
+
 export async function sendOne(
   email: OutEmail,
   idempotencyKey?: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<SendResult> {
   if (!process.env.RESEND_API_KEY) return logOnly([email], "no RESEND_API_KEY");
+  if (fakeResend()) return logOnly([email], "RESEND_FAKE");
   return post("/emails", email, idempotencyKey, fetchImpl);
 }
 
@@ -139,5 +148,6 @@ export async function sendBatch(
 ): Promise<SendResult> {
   if (emails.length > 100) throw new Error("Resend batches hold 100 emails");
   if (!process.env.RESEND_API_KEY) return logOnly(emails, "no RESEND_API_KEY");
+  if (fakeResend()) return logOnly(emails, "RESEND_FAKE");
   return post("/emails/batch", emails, idempotencyKey, fetchImpl);
 }

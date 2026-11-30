@@ -223,8 +223,9 @@ export function matchState(
   if (r.igMediaId && r.igGoneAt) return "gone";
   if (r.igMediaId) return "matched";
   if (r.status !== "posted") return "not-posted";
-  const waited =
-    !!r.postedAt && now.getTime() - r.postedAt.getTime() > 2 * 86_400_000;
+  // Posted with no time on record: nothing to wait for, so ask for it.
+  if (!r.postedAt) return "needs-link";
+  const waited = now.getTime() - r.postedAt.getTime() > 2 * 86_400_000;
   return waited ? "needs-link" : "looking";
 }
 

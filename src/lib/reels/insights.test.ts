@@ -348,6 +348,7 @@ describe("where a posted reel stands on Instagram", () => {
     expect(matchState(r({ igMediaId: "1" }), now)).toBe("matched");
     expect(matchState(r({ igMediaId: "1", igGoneAt: now }), now)).toBe("gone");
     expect(matchState(r({ status: "ready" }), now)).toBe("not-posted");
+    expect(matchState(r({ postedAt: null }), now)).toBe("needs-link");
   });
 });
 
