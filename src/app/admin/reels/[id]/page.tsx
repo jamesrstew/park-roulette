@@ -284,10 +284,12 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           accent="reel"
           color="red"
           underline="yellow"
-          subtitle={plainTitle(spec.title).replace(/\n/g, " ")}
+          subtitle={`${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind === "weekend" ? `, ${spec.sub}` : ""}`}
         />
         <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-ink-soft">
-          <span>Week of {dayLabel(row.week)}</span>
+          {posted && row.postedAt ? null : (
+            <span>Week of {dayLabel(row.week)}</span>
+          )}
           {posted && row.postedAt ? (
             <span className="inline-flex items-center gap-1 rounded-full border-2 border-crayon-green px-2.5 py-0.5 text-base font-bold text-crayon-green">
               <Icon name="stamp" size={16} /> Posted{" "}

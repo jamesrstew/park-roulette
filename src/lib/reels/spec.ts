@@ -162,9 +162,13 @@ export function weekendLabel(w: { from: string; to: string }): string {
     : `${a} to ${b}`;
 }
 
-/** A when chip in caption case: "SAT 10 AM" is "Sat 10 am". */
+/**
+ * A when chip in caption case: "SAT 10 AM" is "Sat 10 am", and "ALL
+ * WEEKEND · 11–4" is "all weekend 11–4".
+ */
 export function softWhen(when: string): string {
   return when
+    .replace(/ · /g, " ")
     .split(" ")
     .map((t) =>
       /^(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(t)

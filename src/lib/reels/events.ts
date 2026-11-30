@@ -97,10 +97,17 @@ export function sendLine(picks: readonly Pick<WeekendEvent, "when">[]): string {
   return `Send this to your\n${one ?? "weekend"} crew.`;
 }
 
+/** "11", "4", "10:30": a time of day with no am or pm, for opening hours. */
+function shortClock(t: string): string {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""}`;
+}
+
 /**
  * The card's time, from the stored dates only: "SAT 10 AM", "SAT 10 AM +
  * 2 PM", "SAT + SUN 11 AM" (same start both days), "ALL WEEKEND" (Friday
- * to Sunday: a drop-in), "SAT" (no time printed), with a shared start
+ * to Sunday: a drop-in; "ALL WEEKEND · 11–4" when its hours are the same
+ * every day), "SAT" (no time printed), with a shared start
  * time when there is one. Never longer than WHEN_CHARS: past that, the
  * times go and the days stay.
  */
@@ -109,7 +116,7 @@ export function whenChip(
   w: { from: string; to: string },
 ): string {
   const occ = dates.flatMap((d) =>
-    daysIn(d, w).map((day) => ({ day, start: d.start })),
+    daysIn(d, w).map((day) => ({ day, start: d.start, end: d.end })),
   );
   if (!occ.length) return "";
   const days = [...new Set(occ.map((o) => o.day))].sort();
@@ -123,6 +130,19 @@ export function whenChip(
           : `${DAY3[weekdayOf(days[0])]} to ${DAY3[weekdayOf(days.at(-1)!)]}`;
   const starts = [...new Set(occ.map((o) => o.start ?? ""))];
   const t = (s: string) => clock(s).toUpperCase();
+  // A drop-in with the same hours every day: "ALL WEEKEND · 11–4".
+  const ends = [...new Set(occ.map((o) => o.end ?? ""))];
+  if (
+    days.length === 3 &&
+    starts.length === 1 &&
+    ends.length === 1 &&
+    starts[0] &&
+    ends[0] &&
+    ends[0] > starts[0]
+  ) {
+    const hours = `${label} · ${shortClock(starts[0])}–${shortClock(ends[0])}`;
+    if (hours.length <= WHEN_CHARS + 2) return hours;
+  }
   let full = label;
   if (!starts.includes("")) {
     if (starts.length === 1) full = `${label} ${t(starts[0])}`;

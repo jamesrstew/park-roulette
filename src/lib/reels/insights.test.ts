@@ -306,6 +306,27 @@ describe("the reel page's hero", () => {
     expect(reelSentence(n, 37.4, beats, [12000, 14000])).toMatch(
       /Shorter than usual for us\.$/,
     );
+    // Gone by the first card: most never saw the rest, and "longer than
+    // usual" isn't said.
+    expect(
+      reelSentence(
+        { ig_reels_avg_watch_time: 5000 },
+        37.4,
+        beats,
+        [2000, 2500, 3000],
+      ),
+    ).toBe(
+      "The average viewer stayed 5 of 37 seconds, until #5, so most never saw #4 to #1.",
+    );
+    expect(
+      reelSentence({ ig_reels_avg_watch_time: 5000 }, 26, [
+        { label: null, start: 0 },
+        { label: "the first event", start: 2.6 },
+        { label: "the second event", start: 7.2 },
+      ]),
+    ).toBe(
+      "The average viewer stayed 5 of 26 seconds, until the first event, so most never saw the other events.",
+    );
     expect(reelSentence({ views: 9 }, 24)).toBeNull();
   });
   it("compares saves and shares with our other reels (two or more)", () => {

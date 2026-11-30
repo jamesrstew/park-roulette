@@ -329,7 +329,7 @@
         left: 0;
         right: 80px;
         top: 730px;
-        height: 560px;
+        height: 850px;
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         grid-auto-rows: min-content;
@@ -351,6 +351,14 @@
         justify-content: center;
         align-items: flex-start;
         gap: 6px;
+      }
+      /* one-day events: down their day's column */
+      .wcell.wday {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: flex-start;
+        padding-left: 6px;
+        gap: 16px;
       }
       .wcell svg {
         width: var(--dd);
@@ -420,10 +428,8 @@
         transform: rotate(-2deg);
         transform-origin: left top;
       }
+      /* the footer: plain words, so it never reads as a fifth event */
       .wtail {
-        display: flex;
-        align-items: center;
-        gap: 14px;
         margin: 16px 0 0 2px;
         font-weight: 700;
         font-size: 44px;
@@ -485,14 +491,28 @@
       }
       .wdd {
         display: inline-flex;
-        flex-direction: column;
         align-items: center;
+        gap: 12px;
+      }
+      .chip:has(.whours) {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+        /* a two-line chip: rounder corners, so more room inside them */
+        padding: 12px 44px 12px 48px;
+        border-radius: 60px 30px 60px 40px;
+      }
+      .whours {
+        display: block;
+        font-size: 0.72em;
+        line-height: 1.05;
       }
       .wtime {
-        margin-top: -4px;
+        margin-top: 2px;
         font-weight: 800;
-        font-size: 34px;
+        font-size: 42px;
         line-height: 1;
+        white-space: nowrap;
       }
       .wkicker.wkicker-lg {
         font-size: 118px;
@@ -514,11 +534,6 @@
       .wrowdoodle svg {
         width: 78px;
         height: 78px;
-      }
-      .wtail svg {
-        width: 64px;
-        height: 64px;
-        flex: none;
       }
     </style>
   </head>
@@ -648,7 +663,7 @@
             ? `<span style="display:inline-flex;${pop(at(0.15), 30)}">${icon("crown")}</span>`
             : "";
         const rank = weekend
-          ? `<div class="chip when" data-fit="0.7" data-w="600">${esc(k.when)}</div>`
+          ? `<div class="chip when" data-fit="0.7" data-w="600">${whenHtml(k.when)}</div>`
           : `#${k.n}`;
         const doodle2 = k.icon2
           ? `<div class="doodle2" style="${pop(at(0.45))}">${icon(k.icon2)}</div>`
@@ -669,6 +684,15 @@
     <div class="pname" data-fit="0.7" data-w="936">${named(k.name)}</div>${chip}
     ${says}</div>`;
       }
+
+      // A card's time chip: "ALL WEEKEND · 11–4" puts its hours on a
+      // second, smaller line (one line would be too wide beside the doodle).
+      const whenHtml = (when) => {
+        const [days, hours] = String(when || "").split(" · ");
+        return hours
+          ? `${esc(days)}<span class="whours">${esc(hours)}</span>`
+          : esc(days);
+      };
 
       // Weekend: which of FRI, SAT, SUN an event's time chip covers.
       const DAYS = ["FRI", "SAT", "SUN"];
@@ -697,7 +721,7 @@
       const timeOf = (when) =>
         String(when || "")
           .replace(/^ALL WEEKEND/, "")
-          .replace(/\b(FRI|SAT|SUN)\b|\+|\bto\b/g, "")
+          .replace(/\b(FRI|SAT|SUN)\b|\+|·|\bto\b/g, "")
           .replace(/\s+/g, " ")
           .trim();
       // "Fri Dec 4 to Sun Dec 6", from the reel's week (its Monday).
@@ -725,21 +749,23 @@
           single.filter((k) => daysOf(k.when)[0] === d),
         );
         const rows = multi.length + (single.length ? 1 : 0);
-        // The strip is 560 px tall: a header, then the rows share the rest
-        // (a doodle's time takes about 50 px under it).
-        const dd = Math.min(
-          230,
-          Math.floor((560 - 80) / Math.max(1, rows)) - 70,
-        );
-        // One size for every one-day doodle: what the fullest day allows
-        // (a day column is about 270 px wide).
+        // The strip runs from 730 px to Instagram's caption (1580 px): a
+        // header, the bars, then the one-day events stacked down their
+        // day's column. Each doodle has its time (42 px) beside it, so a
+        // stack stays short. One size for every one-day doodle, up to 130 px:
+        // what the fullest day allows in the room under the bars. A time too
+        // long to sit beside its doodle in a column means no times on the
+        // hook (the cards have them).
+        const dd = 130;
         const most = Math.max(1, ...byDay.map((x) => x.length));
-        const sd = Math.min(dd, 130, Math.floor(250 / most));
+        const room = 820 - 100 - multi.length * (dd + 40);
+        const sd = Math.min(130, Math.floor(room / most) - 16);
+        const times = single.every((k) => timeOf(k.when).length <= 6);
         let i = 0;
         const doodle = (k) => {
           const delay = i === 0 ? -1 : 0.05 * i;
           i++;
-          const time = timeOf(k.when);
+          const time = times ? timeOf(k.when) : "";
           return `<span class="wdd" style="${pop(at(delay), 20)}"><span style="display:inline-flex;transform:rotate(${(jit(k.n) * 14).toFixed(1)}deg)">${icon(k.icon)}</span>${time ? `<span class="wtime">${esc(time)}</span>` : ""}</span>`;
         };
         const cells = [
@@ -753,7 +779,7 @@
           }),
           ...byDay.map((ks, c) =>
             ks.length
-              ? `<div class="wcell" style="grid-column:${c + 1};grid-row:${multi.length + 2};--dd:${sd}px">${ks.map(doodle).join("")}</div>`
+              ? `<div class="wcell wday" style="grid-column:${c + 1};grid-row:${multi.length + 2};--dd:${sd}px">${ks.map(doodle).join("")}</div>`
               : "",
           ),
         ].join("");
@@ -780,7 +806,7 @@
           <div class="chip wdates" style="--wc:${weekColor()}">${esc(longDates())}</div>
           <div class="wrows">${rows}
           <div class="wsend" data-fit="0.8" data-w="860" style="${pop(at(0))}">${br(S.end)}</div>
-          <div class="wtail">${icon("crayon")}<span>More every Thursday at<br/>parkroulette.quest</span></div></div>`;
+          <div class="wtail">More every Thursday at<br/>parkroulette.quest</div></div>`;
       }
 
       // Weekend: the cover. On the grid it's a 3:4 crop about 125 px wide,

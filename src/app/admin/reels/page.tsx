@@ -194,13 +194,7 @@ async function Reels() {
                   ) : null}
                   {r.status === "posted" &&
                   ["needs-link", "gone"].includes(matchState(r, now)) ? (
-                    <span
-                      className="self-start rounded-full border-2 px-2.5 py-0.5 text-sm font-bold"
-                      style={{
-                        borderColor: CRAYONS.orange,
-                        color: CRAYONS.orange,
-                      }}
-                    >
+                    <span className="self-start rounded-full border-2 border-ink bg-crayon-orange px-2.5 py-0.5 text-sm font-bold text-ink">
                       {matchState(r, now) === "gone"
                         ? "It's gone from Instagram"
                         : "Needs its link"}

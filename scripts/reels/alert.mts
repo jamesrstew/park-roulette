@@ -34,7 +34,7 @@ if (!r.ok) {
 }
 console.log(
   "logged" in r && r.logged
-    ? "alert: no RESEND_API_KEY here, so nothing was sent"
+    ? "alert: logged only (no RESEND_API_KEY, or RESEND_FAKE), so nothing was sent"
     : `alert: emailed ${TO}`,
 );
 process.exit(0);

@@ -280,13 +280,23 @@ export function reelSentence(
       parts.push(
         `The average viewer stayed ${secs}, leaving during the opening, so a punchier first line could keep more of them.`,
       );
-    else if (at?.label)
-      parts.push(`The average viewer stayed ${secs}, until ${at.label}.`);
-    else parts.push(`The average viewer stayed ${secs}.`);
+    else if (at?.label) {
+      // Gone by the first card: most never saw the rest.
+      const first = at === beats.find((b) => b.label);
+      const rest = at.label.startsWith("#")
+        ? ", so most never saw #4 to #1"
+        : ", so most never saw the other events";
+      parts.push(
+        `The average viewer stayed ${secs}, until ${at.label}${first ? rest : ""}.`,
+      );
+    } else parts.push(`The average viewer stayed ${secs}.`);
     const others = [...pastWatch].sort((a, b) => a - b);
     if (others.length >= 2 && at?.label) {
       const mid = others[Math.floor(others.length / 2)];
-      if (avg >= mid * 1.2) parts.push("Longer than usual for us.");
+      const pastFirst = at !== beats.find((b) => b.label);
+      // "Longer" only means something once they got past the first card.
+      if (avg >= mid * 1.2 && pastFirst)
+        parts.push("Longer than usual for us.");
       else if (avg <= mid * 0.8) parts.push("Shorter than usual for us.");
     }
   }

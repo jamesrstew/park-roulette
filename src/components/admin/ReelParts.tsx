@@ -596,6 +596,20 @@ export function LinkReelForm({ id }: { id: string }) {
       if (!r.ok) setError(r.error);
       else setLink("");
     });
+  // One tap from Instagram's "Copy link"; if the phone won't let us read
+  // the clipboard, the box is right there for a long-press paste.
+  const field = useRef<HTMLInputElement>(null);
+  const paste = async () => {
+    setError(null);
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) setLink(text);
+      else setError("Nothing copied yet. Tap Share, then Copy link.");
+    } catch {
+      field.current?.focus();
+      setError("Long-press the box and tap Paste.");
+    }
+  };
   return (
     <form
       className="flex w-full flex-col gap-2 text-left"
@@ -607,16 +621,26 @@ export function LinkReelForm({ id }: { id: string }) {
       <label htmlFor={`link-${id}`} className="sr-only">
         The reel&apos;s Instagram link
       </label>
-      <input
-        id={`link-${id}`}
-        className="field min-h-11"
-        type="url"
-        inputMode="url"
-        placeholder="https://www.instagram.com/reel/..."
-        value={link}
-        onChange={(e) => setLink(e.target.value)}
-        required
-      />
+      <div className="flex gap-2">
+        <input
+          id={`link-${id}`}
+          ref={field}
+          className="field min-h-11 min-w-0 flex-1"
+          type="url"
+          inputMode="url"
+          placeholder="https://www.instagram.com/reel/..."
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          required
+        />
+        <button
+          type="button"
+          className="crayon-btn wax shrink-0 bg-crayon-yellow px-4 text-base text-ink"
+          onClick={paste}
+        >
+          <Icon name="copy" size={20} /> Paste
+        </button>
+      </div>
       <button
         type="submit"
         className="crayon-btn wax w-full bg-crayon-blue text-lg text-white"

@@ -133,6 +133,31 @@ describe("chips come from data", () => {
         WK,
       ),
     ).toBe("ALL WEEKEND 4 PM");
+    // The same opening hours every day of the weekend.
+    expect(
+      whenChip(
+        [
+          {
+            day: "2026-11-27",
+            end_day: "2026-12-13",
+            start: "11:00",
+            end: "16:00",
+          },
+        ],
+        WK,
+      ),
+    ).toBe("ALL WEEKEND · 11–4");
+    // Different hours on one day: no hours.
+    expect(
+      whenChip(
+        [
+          { day: "2026-12-04", start: "11:00", end: "16:00" },
+          { day: "2026-12-05", start: "11:00", end: "16:00" },
+          { day: "2026-12-06", start: "12:00", end: "16:00" },
+        ],
+        WK,
+      ),
+    ).toBe("ALL WEEKEND");
     // Dates outside the weekend don't count.
     expect(
       whenChip(

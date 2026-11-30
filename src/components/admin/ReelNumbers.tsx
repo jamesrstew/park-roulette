@@ -231,8 +231,7 @@ async function Numbers_(p: ReelNumbersProps) {
           className={`chip self-start text-base leading-snug font-bold ${best ? "bg-crayon-yellow" : ""}`}
         >
           {best ? <Icon name="star" size={18} /> : null}
-          {context} {fmtCount(mineAtAge.saved)} saves,{" "}
-          {fmtCount(mineAtAge.shares)} shares in 7 days.
+          {context}
         </p>
       ) : tooEarly ? (
         <p className="flex items-center gap-1.5 text-sm text-ink-soft">
@@ -253,6 +252,12 @@ async function Numbers_(p: ReelNumbersProps) {
           tilt="rotate-1"
         />
       </div>
+      {context && mineAtAge ? (
+        <p className="-mt-1 text-sm text-ink-soft">
+          In its first 7 days: {fmtCount(mineAtAge.saved)} saves,{" "}
+          {fmtCount(mineAtAge.shares)} shares.
+        </p>
+      ) : null}
       {sentence ? <p className="text-lg leading-snug">{sentence}</p> : null}
       {shown.length ? (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
