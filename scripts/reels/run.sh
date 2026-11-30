@@ -111,9 +111,9 @@ notify_raw() {
 
 # plain <text> [max]: text from a file Claude could have written, made
 # harmless for a notification, the status file, a log line or an email:
-# letters, digits, spaces and . , : ; ( ) ' - only, cut short.
+# letters, digits, spaces and . , : ; ( ) ' / _ - only, cut short.
 plain() {
-  printf '%s' "$1" | tr '\n\t' '  ' | LC_ALL=C tr -cd "A-Za-z0-9 .,:;()'-" |
+  printf '%s' "$1" | tr '\n\t' '  ' | LC_ALL=C tr -cd "A-Za-z0-9 .,:;()'/_-" |
     head -c "${2:-120}"
 }
 
