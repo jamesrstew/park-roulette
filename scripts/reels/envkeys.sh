@@ -20,6 +20,8 @@ reels_env_keys() {
       echo "DATABASE_URL IG_ACCESS_TOKEN IG_USER_ID IG_APP_SECRET $site" ;;
     alert.mts)
       echo "RESEND_API_KEY ALERT_EMAIL NEWS_FROM NEWS_REPLY_TO" ;;
+    emails.mts)
+      echo "DATABASE_URL RESEND_API_KEY ALERT_EMAIL NEWS_FROM NEWS_REPLY_TO $site" ;;
     *) echo "" ;;
   esac
 }
@@ -35,9 +37,20 @@ reels_env_filter() {
 }
 
 # reels_env_pull <dir>: the production env into <dir>/full.env (the dir
-# must be new and owner-only). Vercel reads the project link from
-# PR_VERCEL_CWD, never an unlinked folder (it would offer to link it).
+# must be new and owner-only). With VERCEL_ORG_ID and VERCEL_PROJECT_ID set
+# (the scheduled run, from its data folder's vercel-project file), it's
+# pulled from <dir> itself, unlinked: nothing under ~/Documents is touched.
+# Otherwise Vercel reads the project link from PR_VERCEL_CWD (James's
+# checkout, by hand), never an unlinked folder (it would offer to link it).
 reels_env_pull() {
+  if [ -n "${VERCEL_ORG_ID:-}" ] && [ -n "${VERCEL_PROJECT_ID:-}" ]; then
+    (cd "$1" && umask 077 &&
+      vercel env pull "$1/full.env" --environment=production --yes >/dev/null 2>&1) || {
+      echo "reels: couldn't pull the production env (is vercel signed in, and are the ids in vercel-project right?)" >&2
+      return 65
+    }
+    return 0
+  fi
   local linked="${PR_VERCEL_CWD:-$(pwd)}"
   if [ ! -f "$linked/.vercel/project.json" ]; then
     echo "reels: $linked isn't linked to Vercel; set PR_VERCEL_CWD to the linked main checkout (never link another folder)" >&2
