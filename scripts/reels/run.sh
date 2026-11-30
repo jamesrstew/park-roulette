@@ -295,8 +295,12 @@ done
 [ -x "$CHROME_PATH" ] || fail "no Chrome at $CHROME_PATH"
 # The project's ids (not secrets): VERCEL_ORG_ID and VERCEL_PROJECT_ID.
 PROJECT_FILE="$DATA/vercel-project"
-VERCEL_ORG_ID="$(sed -n 's/^VERCEL_ORG_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" 2>/dev/null | head -1)"
-VERCEL_PROJECT_ID="$(sed -n 's/^VERCEL_PROJECT_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" 2>/dev/null | head -1)"
+VERCEL_ORG_ID=""
+VERCEL_PROJECT_ID=""
+if [ -f "$PROJECT_FILE" ]; then
+  VERCEL_ORG_ID="$(sed -n 's/^VERCEL_ORG_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
+  VERCEL_PROJECT_ID="$(sed -n 's/^VERCEL_PROJECT_ID=\([A-Za-z0-9_]\{1,64\}\)$/\1/p' "$PROJECT_FILE" | head -1)"
+fi
 [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ] ||
   fail "no Vercel project ids in $PROJECT_FILE (run scripts/reels/install.sh once)"
 export VERCEL_ORG_ID VERCEL_PROJECT_ID
@@ -399,6 +403,25 @@ if [ "$MODE" = daily ] && [ "$DRY" = 0 ]; then
   esac
 fi
 
+# Any reel saved but never emailed (an earlier run's, or this one's after
+# it publishes): sent now. Still failing: a notification with the link, so
+# James can open the reel himself, and the next run tries again.
+UNSENT=""
+send_unsent() {
+  local code=0 id
+  runenv emails.mts >"$BRIEF/emails.txt" 2>&1 || code=$?
+  sed -n 's/^EMAILED //p' "$BRIEF/emails.txt" | sed 's/^/Emailed James about /'
+  UNSENT=""
+  [ "$code" = 0 ] && return 0
+  UNSENT="$(sed -n 's/^FAILED \([a-z0-9][a-z0-9-]*\).*/\1/p' "$BRIEF/emails.txt" | tr '\n' ' ')"
+  echo "James's email failed for: ${UNSENT:-(could not check)} (the next run tries again)"
+  for id in $UNSENT; do
+    notify_raw "Reel ready, but its email failed: parkroulette.quest/admin/reels/$id"
+  done
+  [ -n "$UNSENT" ] || UNSENT="(couldn't check)"
+}
+[ "$DRY" = 1 ] || send_unsent
+
 runenv pending.mts --json >"$BRIEF/pending.json" ||
   fail "couldn't check for flagged reels"
 PENDING_IDS="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(j))process.exit(1);for(const r of j)if(/^[a-z0-9][a-z0-9-]{2,60}$/.test(r.id))console.log(r.id)' "$BRIEF/pending.json")" ||
@@ -474,7 +497,7 @@ if [ "$MODE" = daily ] && [ -z "$PENDING_IDS" ]; then
   [ "${NOTE_INSIGHTS:-0}" = 1 ] &&
     alert "Reels: Instagram numbers failed 3 runs in a row" \
       "reel:insights has failed on the last 3 daily runs. The reels themselves are fine; the numbers on the reel pages and in the growth digest have stopped updating."
-  status ok "nothing flagged"
+  status ok "nothing flagged${UNSENT:+; email failed for $UNSENT}"
   echo "== Done ($(date))"
   exit 0
 fi
@@ -698,17 +721,7 @@ for id in $PENDING_IDS $WEEKEND_ID $COUNTDOWN_ID; do
     *) PROBLEMS="$PROBLEMS $id (publish refused it)" ;;
   esac
 done
-# Any reel saved but never emailed (this run's, or an earlier one's): send
-# it now. Still failing: a notification with the link, so James can open
-# the reel himself, and the next run tries again.
-UNSENT=""
-code=0
-runenv emails.mts >"$BRIEF/emails.txt" 2>&1 || code=$?
-sed -n 's/^EMAILED //p' "$BRIEF/emails.txt" | sed 's/^/Emailed James about /'
-if [ "$code" != 0 ]; then
-  UNSENT="$(sed -n 's/^FAILED \([a-z0-9][a-z0-9-]*\).*/\1/p' "$BRIEF/emails.txt" | tr '\n' ' ')"
-  [ -n "$UNSENT" ] || UNSENT="(couldn't check)"
-fi
+send_unsent
 
 # The weekly run's real result: is the weekend reel published, or is there
 # a written reason it isn't?
@@ -732,14 +745,6 @@ if [ "$MODE" = weekly ] && [ -n "${WID:-}" ]; then
   else
     fail "the run ended without publishing $WID and without a reason ($WID.skip)${PROBLEMS:+; also:$PROBLEMS}"
   fi
-fi
-if [ -n "$UNSENT" ]; then
-  echo "Published, but James's email failed for: $UNSENT (the next run tries again)"
-  for id in $UNSENT; do
-    case "$id" in
-      [a-z0-9]*) notify_raw "Reel ready, but its email failed: parkroulette.quest/admin/reels/$id" ;;
-    esac
-  done
 fi
 [ -z "$PROBLEMS" ] || fail "not published:$PROBLEMS"
 
