@@ -482,6 +482,12 @@
         gap: 0.35em;
         white-space: nowrap;
       }
+      /* a time chip with hours: its place goes on the next line */
+      .wmeta.wrap {
+        flex-wrap: wrap;
+        max-width: 760px;
+        row-gap: 6px;
+      }
       .wdates {
         margin-top: 14px;
         font-size: 40px;
@@ -799,7 +805,7 @@
           .sort((a, b) => a.n - b.n)
           .map(
             (k) =>
-              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="wrowdoodle">${icon(k.icon)}</div><div class="wrowtext"><div class="name" data-fit="0.6" data-w="760" data-same="wname">${named(k.name)}</div><div class="wmeta" data-fit="0.75" data-w="760"><span class="chip wwhen">${esc(k.when)}</span>${k.where ? `<span class="wwhere">${esc(k.where)}</span>` : ""}</div></div></div>`,
+              `<div class="wrow" style="--c:${C[k.n]};transform:rotate(${(jit(k.n + 9) * 1.2).toFixed(2)}deg)"><div class="wrowdoodle">${icon(k.icon)}</div><div class="wrowtext"><div class="name" data-fit="0.6" data-w="760" data-same="wname">${named(k.name)}</div><div class="wmeta${String(k.when || "").includes(" · ") ? " wrap" : ""}" data-fit="0.75" data-w="760"><span class="chip wwhen">${esc(k.when)}</span>${k.where ? `<span class="wwhere">${esc(k.where)}</span>` : ""}</div></div></div>`,
           )
           .join("");
         return `<div class="wkicker small">${titled(S.title)}</div>
