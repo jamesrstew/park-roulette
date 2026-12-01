@@ -19,10 +19,12 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm format:check",
     "prepare": "git config core.hooksPath .githooks || true",
     "reel:render": "tsx scripts/reels/render.mts",
-    "reel:draft": "tsx --conditions react-server scripts/reels/draft.mts",
+    "reel:draft": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/draft.mts",
     "reel:publish": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/publish.mts",
     "reel:revise": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/revise.mts",
-    "reel:pending": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/pending.mts"
+    "reel:pending": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/pending.mts",
+    "reel:insights": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/insights.mts",
+    "reel:history": "tsx --conditions react-server --env-file-if-exists=.env.local scripts/reels/history.mts"
   },
   "dependencies": {
     "@react-leaflet/core": "3.0.0",

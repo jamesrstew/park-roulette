@@ -12,9 +12,14 @@ import {
   type FeedbackResult,
   getReel,
   setLineFeedback,
+  setReelMedia,
+  unmatchReel,
   setPosted,
   specOf,
 } from "./reels/store";
+import { igShortcode } from "./reels/insights";
+import { recentMedia } from "./social/graph";
+import { graphOpts } from "./social/settings";
 
 /**
  * /admin/reels/<id>: James's verdict on each line (True, or a note on
@@ -115,5 +120,74 @@ export async function markReelPosted(
     return { ok: true };
   } catch (e) {
     return fail("markReelPosted", e);
+  }
+}
+
+/**
+ * "Not this one": the matched Instagram Reel isn't this reel. Its numbers
+ * go, and that Reel is never matched to this reel again.
+ */
+export async function notThisReel(id: string): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    if (!(await unmatchReel(Id.parse(id))))
+      throw new UserError("It isn't matched to anything right now.");
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("notThisReel", e);
+  }
+}
+
+/**
+ * "Paste its link": James links a reel to its Instagram post himself,
+ * when the matcher couldn't find it. The link must be one of our own
+ * recent posts (looked up in our media list, never fetched).
+ */
+export async function linkReel(input: {
+  id: string;
+  link: string;
+}): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const { id, link } = z
+      .strictObject({ id: Id, link: z.string().trim().max(300) })
+      .parse(input);
+    const code = igShortcode(link);
+    if (!code)
+      throw new UserError(
+        "That doesn't look like an Instagram post link. Copy it from the post's Share menu.",
+      );
+    const row = await getReel(id);
+    if (!row) throw new UserError(SAID.missing);
+    if (row.igMediaId && !row.igGoneAt)
+      throw new UserError(
+        "This reel is already matched. Tap Not this one first.",
+      );
+    const go = graphOpts();
+    if (!go) throw new UserError("Instagram isn't connected here.");
+    const media = await recentMedia(go, 100);
+    const hit = media.find(
+      (m) =>
+        m.permalink?.includes(`/${code}/`) && m.media_product_type === "REELS",
+    );
+    if (!hit)
+      throw new UserError(
+        "We couldn't find that reel in our last 100 posts. Is it a reel from @park_roulette?",
+      );
+    const at = hit.timestamp ? new Date(hit.timestamp) : null;
+    const done = await setReelMedia(
+      id,
+      hit.id,
+      hit.permalink ?? null,
+      at && !Number.isNaN(at.getTime()) ? at : null,
+    );
+    if (done === "taken")
+      throw new UserError("That post is already linked to another reel.");
+    if (!done) throw new UserError("This reel was just matched. Reload.");
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("linkReel", e);
   }
 }

@@ -49,7 +49,7 @@ describe.skipIf(!local)("reels, against Postgres", () => {
       db.execute(sql.raw(s)) as unknown as Promise<Record<string, unknown>[]>;
   });
   beforeEach(async () => {
-    await q("truncate reels");
+    await q("truncate reels cascade");
   });
 
   it("inserts version 1, then replaces it under a lock as version 2", async () => {
@@ -158,6 +158,128 @@ describe.skipIf(!local)("reels, against Postgres", () => {
       version: 2,
       status: "ready",
       postedAt: null,
+    });
+  });
+
+  it("a reel whose email failed is sent again, once per version", async () => {
+    await store.upsertReel(input());
+    expect((await store.unemailedReels()).map((r) => r.id)).toEqual([ID]);
+    await store.markEmailed(ID, 1);
+    expect(await store.unemailedReels()).toEqual([]);
+    // A new version needs its own email; marking the old one doesn't count.
+    await store.upsertReel(input({ expectedVersion: 1 }));
+    await store.markEmailed(ID, 1);
+    expect((await store.unemailedReels()).map((r) => r.version)).toEqual([2]);
+    await store.markEmailed(ID, 2);
+    // Posted reels never get one.
+    await store.upsertReel(input({ expectedVersion: 2 }));
+    await store.setPosted(ID, true);
+    expect(await store.unemailedReels()).toEqual([]);
+  });
+
+  it("matches a reel once, then keeps a snapshot per read", async () => {
+    await store.upsertReel(input());
+    // Ready (Posted not tapped) reels are matched too, with no posted time.
+    expect(await store.unmatchedReels()).toMatchObject([
+      { id: ID, kind: "countdown", postedAt: null, rejected: [] },
+    ]);
+    await store.setPosted(ID, true);
+    expect((await store.unmatchedReels()).map((r) => r.id)).toEqual([ID]);
+    expect(await store.setReelMedia(ID, "1789", "https://ig.test/r/1")).toBe(
+      true,
+    );
+    // A second run never re-matches it.
+    expect(await store.setReelMedia(ID, "999", null)).toBe(false);
+    expect(await store.unmatchedReels()).toEqual([]);
+    expect(await store.matchedMedia()).toEqual(new Set(["1789"]));
+    expect(await store.reelsToMeasure()).toEqual([
+      { id: ID, igMediaId: "1789" },
+    ]);
+    // Past 90 days, it's no longer read.
+    expect(
+      await store.reelsToMeasure(new Date(Date.now() + 91 * 86_400_000)),
+    ).toEqual([]);
+
+    await store.saveReelInsights(ID, "1789", { views: 10, saved: 1 });
+    await q("select pg_sleep(0.02)");
+    await store.saveReelInsights(ID, "1789", { views: 25, saved: 3 });
+    const latest = await store.latestInsights([ID, "nope"]);
+    expect(latest.get(ID)?.metrics).toEqual({ views: 25, saved: 3 });
+    expect(latest.has("nope")).toBe(false);
+    const [posted] = await store.postedReels();
+    expect(posted).toMatchObject({
+      id: ID,
+      kind: "countdown",
+      permalink: "https://ig.test/r/1",
+      stats: { metrics: { views: 25, saved: 3 } },
+    });
+  });
+
+  it("Not this one forgets the match and its numbers, for good", async () => {
+    await store.upsertReel(input());
+    await store.setReelMedia(ID, "1789", "https://ig.test/r/1");
+    await store.saveReelInsights(ID, "1789", { views: 10 });
+    expect(await store.unmatchReel(ID)).toBe(true);
+    expect(await store.unmatchReel(ID)).toBe(false);
+    expect((await store.latestInsights([ID])).has(ID)).toBe(false);
+    expect(await store.unmatchedReels()).toMatchObject([
+      { id: ID, rejected: ["1789"] },
+    ]);
+  });
+
+  it("a media id is one reel's, and a gone Reel isn't read again", async () => {
+    await store.upsertReel(input());
+    await store.upsertReel(
+      input({ spec: { ...SPEC, id: "2026-12-07-other" } }),
+    );
+    expect(await store.setReelMedia(ID, "1789", null)).toBe(true);
+    expect(await store.setReelMedia("2026-12-07-other", "1789", null)).toBe(
+      "taken",
+    );
+    await store.markMediaGone(ID);
+    expect(await store.reelsToMeasure()).toEqual([]);
+    // Gone from Instagram: James can link it again, and it's read again.
+    expect(await store.setReelMedia(ID, "2001", "https://ig.test/r/2")).toBe(
+      true,
+    );
+    expect(await store.reelsToMeasure()).toEqual([
+      { id: ID, igMediaId: "2001" },
+    ]);
+    // While matched and not gone, it can't be overwritten.
+    expect(await store.setReelMedia(ID, "3001", null)).toBe(false);
+  });
+
+  it("reads each reel's numbers a week after its Reel went up", async () => {
+    await store.upsertReel(input());
+    await store.setPosted(ID, true);
+    // The Reel went up 10 days ago (James tapped Posted later: ignored).
+    await store.setReelMedia(
+      ID,
+      "m",
+      null,
+      new Date(Date.now() - 10 * 86_400_000),
+    );
+    const snap = (media: string, daysAgo: number, views: number) =>
+      q(
+        `insert into reel_insights (reel_id, ig_media_id, metrics, fetched_at)
+         values ('${ID}', '${media}', '{"views": ${views}}', now() - interval '${daysAgo} days')`,
+      );
+    await snap("m", 9.5, 100);
+    await snap("wrong", 3.5, 555);
+    await snap("m", 3, 700);
+    await snap("m", 0.5, 900);
+    // Day 7 is three days ago: the first snapshot of its own Reel from then.
+    expect((await store.numbersAtAge([ID])).get(ID)).toEqual({ views: 700 });
+    // Read only on day 9.5 (outside days 7 to 9): not the same age.
+    await q(
+      `delete from reel_insights where reel_id = '${ID}' and metrics->>'views' = '700'`,
+    );
+    expect((await store.numbersAtAge([ID])).has(ID)).toBe(false);
+    // Too young for day 14.
+    expect((await store.numbersAtAge([ID], 14)).has(ID)).toBe(false);
+    // The newest numbers are its own Reel's too.
+    expect((await store.latestInsights([ID])).get(ID)?.metrics).toEqual({
+      views: 900,
     });
   });
 });

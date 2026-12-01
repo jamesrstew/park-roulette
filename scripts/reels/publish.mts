@@ -27,9 +27,13 @@
  * changed (--keep-flagged sends it anyway). --dry-run uploads, deletes and
  * emails nothing (it prints the email) and writes the row only to a local
  * database.
+ *
+ * Exit codes: 0 published and emailed; 4 published (saved) but the email
+ * failed (the scheduled run sends it again: scripts/reels/emails.mts);
+ * anything else, not published.
  */
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { del, put } from "@vercel/blob";
 import { isIconName } from "../../src/components/icons/index";
 import { isLocalDb } from "../../src/lib/local-db";
@@ -40,10 +44,14 @@ import {
   type RenderSummary,
 } from "../../src/lib/reels/publish";
 import { SITE_URL } from "../../src/lib/site";
+import { mustBeInside, RENDERS, SPECS } from "./paths";
 
 /** The alerts sender and inbox (lib/alerts.ts), without its Next imports. */
 const FROM = "Park Roulette <alerts@parkroulette.quest>";
 const TO = process.env.ALERT_EMAIL || "hello@parkroulette.quest";
+
+/** Saved, but James's email didn't go (run.sh retries it). */
+const EMAIL_FAILED = 4;
 
 function fail(msg: string): never {
   console.error(`\nreel:publish: ${msg}`);
@@ -52,6 +60,11 @@ function fail(msg: string): never {
 
 async function main() {
   const args = process.argv.slice(2);
+  // Exactly these flags, in exactly this spelling (prod.sh refuses James's
+  // two say-so flags in any spelling in a shared-env run).
+  const FLAGS = new Set(["--dry-run", "--keep-flagged", "--force-posted"]);
+  const odd = args.filter((a) => a.startsWith("-") && !FLAGS.has(a));
+  if (odd.length) fail(`unknown flag ${odd.join(", ")}`);
   const dryRun = args.includes("--dry-run");
   const [outArg, specArg] = args.filter((a) => !a.startsWith("--"));
   if (!outArg || !specArg)
@@ -66,11 +79,26 @@ async function main() {
     resendKey: process.env.RESEND_API_KEY,
   });
   if (guard) fail(guard);
-  const outDir = resolve(outArg);
-  const spec: unknown = JSON.parse(await readFile(specArg, "utf8"));
+  let outDir: string;
+  let specFile: string;
+  try {
+    outDir = mustBeInside(RENDERS, outArg, "the render folder");
+    specFile = mustBeInside(SPECS, specArg, "the spec");
+  } catch (e) {
+    fail((e as Error).message);
+  }
+  const spec: unknown = JSON.parse(await readFile(specFile, "utf8"));
+  // The spec's id names its file and its render folder: a spec can't
+  // publish over another reel by changing the id inside it.
+  const id = (spec as { id?: unknown })?.id;
+  if (id !== basename(specFile, ".json") || id !== basename(outDir))
+    fail(
+      `the spec's id ("${String(id).slice(0, 60)}") must match its file (${basename(specFile)}) and its render folder (${basename(outDir)})`,
+    );
   const local = !!url && isLocalDb(url);
   const store = url ? await import("../../src/lib/reels/store") : null;
 
+  let logged = false;
   const result = await publishReel(
     {
       spec,
@@ -114,28 +142,58 @@ async function main() {
         if (!store) throw new Error("no database");
         return store.upsertReel(o);
       },
-      send: async (email) => {
-        const r = await sendOne({
-          from: FROM,
-          to: [TO],
-          subject: email.subject,
-          text: email.text,
-          html: email.html,
-        });
+      send: async (email, key) => {
+        const r = await sendOne(
+          {
+            from: FROM,
+            to: [TO],
+            subject: email.subject,
+            text: email.text,
+            html: email.html,
+          },
+          key,
+        );
         if (!r.ok) console.error(`Resend said ${r.status} (${r.error})`);
+        if (r.ok && "logged" in r && r.logged) logged = true;
         return r.ok;
       },
       log: (line) => console.log(line),
+      // With a database, a weekend reel is checked against its events.
+      eventProblems: url
+        ? async (s) => {
+            const { storedEvents } =
+              await import("../../src/lib/reels/events-data");
+            const { weekendDataProblems } =
+              await import("../../src/lib/reels/events");
+            const parks = JSON.parse(
+              await readFile(
+                join(import.meta.dirname, "../../data/parks.json"),
+                "utf8",
+              ),
+            ) as { slug: string; name: string }[];
+            return weekendDataProblems(s, await storedEvents(), {
+              now: new Date(),
+              parkNames: new Map(parks.map((p) => [p.slug, p.name])),
+            });
+          }
+        : undefined,
     },
   );
 
+  // Sent but not recorded: exit 4, and the next run's emails.mts tries
+  // again (the same idempotency key, so James gets it once).
+  if (!dryRun && result.emailed && store)
+    await store.markEmailed(result.id, result.version).catch((e: Error) => {
+      console.error(`couldn't record the email: ${e.message}`);
+      result.emailed = false;
+    });
   console.log(
     `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
       `${result.wroteDb ? "" : " (row not written)"}` +
-      `${dryRun ? " [dry run]" : result.emailed ? `, emailed ${TO}` : ", EMAIL FAILED"}` +
+      `${dryRun ? " [dry run]" : !result.emailed ? ", EMAIL FAILED" : logged ? ", email logged only (RESEND_FAKE or no key), not sent" : `, emailed ${TO}`}` +
       `\n  ${SITE_URL}/admin/reels/${result.id}`,
   );
-  if (!dryRun && !result.emailed) process.exit(1);
+  if (!dryRun && !result.emailed) process.exit(EMAIL_FAILED);
   process.exit(0);
 }
 

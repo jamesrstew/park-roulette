@@ -1,3 +1,4 @@
+import { fmtCount, fmtWatch } from "@/lib/reels/insights";
 import { weekLabel, weekOf } from "./week";
 import {
   EMAIL_ROWS,
@@ -645,6 +646,65 @@ export function ideas(cur: Snapshot, history: Snapshot[]): Idea[] {
   return out.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
+export type ReelRow = {
+  title: string;
+  /** "Posted Nov 27" or "Not marked posted". */
+  when: string;
+  /** "1,834 views · 27 saves · 14 shares · 8.4 s avg watch", or why not. */
+  line: string;
+};
+
+const shortDay = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+/** The Reels section: each recent reel's numbers so far, in words. */
+export function reelRows(cur: Snapshot): ReelRow[] {
+  return (cur.details.reels ?? []).map((r) => {
+    const parts =
+      r.asOf == null
+        ? []
+        : [
+            `${fmtCount(r.views)} views`,
+            `${fmtCount(r.saved)} saves`,
+            `${fmtCount(r.shares)} shares`,
+            ...(r.avgWatchMs != null
+              ? [`${fmtWatch(r.avgWatchMs)} avg watch`]
+              : []),
+          ];
+    return {
+      title: r.title,
+      when: r.postedDay ? `Posted ${shortDay(r.postedDay)}` : "Posted",
+      line: parts.length
+        ? `${parts.join(" · ")} (so far, as of ${shortDay(r.asOf!)})`
+        : "No numbers yet: not found on Instagram, or not read yet.",
+    };
+  });
+}
+
+/**
+ * The dead-man check: no new reel made in the 8 days before the week
+ * ended (a live week only: undefined means it wasn't read).
+ */
+export function reelsWarning(cur: Snapshot): string | null {
+  const last = cur.details.reelLastMade;
+  if (last === undefined) return null;
+  const end = weekOf(cur.weekStart).end;
+  const days = last
+    ? Math.round(
+        (Date.parse(`${end}T12:00:00Z`) - Date.parse(`${last}T12:00:00Z`)) /
+          86_400_000,
+      )
+    : null;
+  if (days !== null && days <= 8) return null;
+  return days === null
+    ? "No reel has been made yet. Check the reels run on James's Mac (~/park-roulette-data/reels/status-weekly.json)."
+    : `No new reel in ${days} days. Check the reels run on James's Mac (~/park-roulette-data/reels/status-weekly.json).`;
+}
+
 /** What the data can't say (the footer). */
 export function dataGaps(cur: Snapshot): string[] {
   const out = [...(cur.details.missing ?? [])];
@@ -672,6 +732,10 @@ export type DigestView = {
   headlines: Headline[];
   moved: string[];
   funnels: Funnel[];
+  /** Recent reels and their numbers so far (empty: no section). */
+  reels: ReelRow[];
+  /** "No reel in 8 days": the reels run on James's Mac may be stuck. */
+  reelsWarning: string | null;
   ideas: Idea[];
   gaps: string[];
   rows: {
@@ -710,6 +774,8 @@ export function buildView(cur: Snapshot, history: Snapshot[]): DigestView {
     headlines: headlines(cur, history),
     moved: whatMoved(cur, history),
     funnels: funnels(cur),
+    reels: reelRows(cur),
+    reelsWarning: reelsWarning(cur),
     ideas: ideas(cur, history),
     gaps: dataGaps(cur),
     rows: METRICS.map((d) => ({

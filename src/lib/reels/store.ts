@@ -1,7 +1,18 @@
 import "server-only";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
-import { reels } from "@/db/schema";
+import { reelInsights, reels } from "@/db/schema";
+import { INSIGHT_DAYS, type ReelNumbers, type Unmatched } from "./insights";
 import { flagged, planRepublish, RepublishError, type Stored } from "./package";
 import type { UpsertInput } from "./publish";
 import { parseSpec, type ReelSpec } from "./spec";
@@ -19,6 +30,11 @@ export async function getReel(id: string): Promise<ReelRow | null> {
   return row ?? null;
 }
 
+/** Every reel row for a week (the scheduled run's "already made?" check). */
+export async function reelsOfWeek(week: string): Promise<ReelRow[]> {
+  return db.select().from(reels).where(eq(reels.week, week));
+}
+
 export async function listReels(limit = 30) {
   return db
     .select({
@@ -31,6 +47,8 @@ export async function listReels(limit = 30) {
       spec: reels.spec,
       postedAt: reels.postedAt,
       updatedAt: reels.updatedAt,
+      igMediaId: reels.igMediaId,
+      igGoneAt: reels.igGoneAt,
     })
     .from(reels)
     .orderBy(desc(reels.week), desc(reels.createdAt))
@@ -83,6 +101,8 @@ export async function upsertReel(
       rewrote: plan.rewrote,
       status: "ready" as const,
       postedAt: null,
+      // Set once James's email for this version goes out (markEmailed).
+      emailedAt: null,
       updatedAt: sql`now()`,
     };
     if (old) await tx.update(reels).set(values).where(eq(reels.id, o.spec.id));
@@ -94,6 +114,30 @@ export async function upsertReel(
       : [];
     return { replaced, version: plan.version, rewrote: plan.rewrote };
   });
+}
+
+/** James's email for this version went out. */
+export async function markEmailed(id: string, version: number) {
+  await db
+    .update(reels)
+    .set({ emailedAt: sql`now()` })
+    .where(and(eq(reels.id, id), eq(reels.version, version)));
+}
+
+/**
+ * Reels saved but never emailed (the email failed after the save), not
+ * yet posted: the scheduled run sends them again (scripts/reels/emails.mts).
+ */
+export async function unemailedReels() {
+  return db
+    .select({
+      id: reels.id,
+      spec: reels.spec,
+      version: reels.version,
+      rewrote: reels.rewrote,
+    })
+    .from(reels)
+    .where(and(eq(reels.status, "ready"), isNull(reels.emailedAt)));
 }
 
 /** What a re-publish starts from (it's checked again under a lock). */
@@ -170,5 +214,272 @@ export async function pendingReels() {
     return lines.length
       ? [{ id: r.id, version: r.version, week: r.week, lines }]
       : [];
+  });
+}
+
+// --- Instagram insights (scripts/reels/insights.mts) -------------------------
+
+/**
+ * Reels not yet matched to their Instagram media: posted ones, and ready
+ * ones too (James may post without tapping Posted; a match never changes
+ * the status). Each knows the next reel of its kind, which ends its window.
+ */
+export async function unmatchedReels(): Promise<Unmatched[]> {
+  const rows = await db
+    .select({
+      id: reels.id,
+      spec: reels.spec,
+      caption: reels.caption,
+      createdAt: reels.createdAt,
+      postedAt: reels.postedAt,
+      status: reels.status,
+      igMediaId: reels.igMediaId,
+      igRejected: reels.igRejected,
+    })
+    .from(reels)
+    .orderBy(reels.createdAt);
+  const kindOf = (r: (typeof rows)[number]) => specOf(r)?.kind ?? "countdown";
+  return rows.flatMap((r, i) => {
+    if (r.igMediaId || r.status === "draft") return [];
+    const next = rows.slice(i + 1).find((x) => kindOf(x) === kindOf(r));
+    return [
+      {
+        id: r.id,
+        kind: kindOf(r),
+        caption: r.caption,
+        createdAt: r.createdAt,
+        postedAt: r.status === "posted" ? r.postedAt : null,
+        nextCreatedAt: next?.createdAt ?? null,
+        rejected: r.igRejected,
+      },
+    ];
+  });
+}
+
+/** Media ids already matched to a reel (never matched twice). */
+export async function matchedMedia(): Promise<Set<string>> {
+  const rows = await db
+    .select({ m: reels.igMediaId })
+    .from(reels)
+    .where(isNotNull(reels.igMediaId));
+  return new Set(rows.map((r) => r.m!));
+}
+
+const uniqueViolation = (e: unknown) =>
+  (e as { code?: string; cause?: { code?: string } })?.code === "23505" ||
+  (e as { cause?: { code?: string } })?.cause?.code === "23505";
+
+/**
+ * Records a match, only while the reel has none (a second run is a no-op).
+ * "taken": that media is already another reel's.
+ */
+export async function setReelMedia(
+  id: string,
+  mediaId: string,
+  permalink: string | null,
+  /** When the Reel went up on Instagram (its timestamp), when known. */
+  postedOnIg: Date | null = null,
+): Promise<boolean | "taken"> {
+  try {
+    const done = await db
+      .update(reels)
+      .set({
+        igMediaId: mediaId,
+        igPermalink: permalink,
+        igPostedAt: postedOnIg,
+        igGoneAt: null,
+      })
+      // A match only while there is none, or the matched Reel is gone (a
+      // relink); in one statement, so two runs can't both win.
+      .where(
+        and(
+          eq(reels.id, id),
+          or(isNull(reels.igMediaId), isNotNull(reels.igGoneAt)),
+        ),
+      )
+      .returning({ id: reels.id });
+    return done.length > 0;
+  } catch (e) {
+    if (uniqueViolation(e)) return "taken";
+    throw e;
+  }
+}
+
+/**
+ * "Not this one": forgets a reel's match and its numbers, and never
+ * matches that media to it again.
+ */
+export async function unmatchReel(id: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ m: reels.igMediaId })
+      .from(reels)
+      .where(eq(reels.id, id))
+      .for("update");
+    if (!row?.m) return false;
+    await tx
+      .delete(reelInsights)
+      .where(
+        and(eq(reelInsights.reelId, id), eq(reelInsights.igMediaId, row.m)),
+      );
+    await tx
+      .update(reels)
+      .set({
+        igMediaId: null,
+        igPermalink: null,
+        igPostedAt: null,
+        igGoneAt: null,
+        igRejected: sql`${reels.igRejected} || ${JSON.stringify([row.m])}::jsonb`,
+      })
+      .where(eq(reels.id, id));
+    return true;
+  });
+}
+
+/** Meta says the matched Reel is gone: stop reading it. */
+export async function markMediaGone(id: string): Promise<void> {
+  await db
+    .update(reels)
+    .set({ igGoneAt: sql`now()` })
+    .where(eq(reels.id, id));
+}
+
+/** Matched reels still worth reading (within INSIGHT_DAYS, not gone). */
+export async function reelsToMeasure(now = new Date()) {
+  const since = new Date(now.getTime() - INSIGHT_DAYS * 86_400_000);
+  return db
+    .select({ id: reels.id, igMediaId: reels.igMediaId })
+    .from(reels)
+    .where(
+      and(
+        isNotNull(reels.igMediaId),
+        isNull(reels.igGoneAt),
+        sql`coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) >= ${since.toISOString()}::timestamptz`,
+      ),
+    ) as Promise<{ id: string; igMediaId: string }[]>;
+}
+
+export async function saveReelInsights(
+  reelId: string,
+  igMediaId: string,
+  metrics: ReelNumbers,
+): Promise<void> {
+  await db.insert(reelInsights).values({ reelId, igMediaId, metrics });
+}
+
+export type ReelStats = { metrics: ReelNumbers; fetchedAt: Date };
+
+/** Each reel's newest snapshot. */
+export async function latestInsights(
+  ids: readonly string[],
+): Promise<Map<string, ReelStats>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .selectDistinctOn([reelInsights.reelId], {
+      reelId: reelInsights.reelId,
+      metrics: reelInsights.metrics,
+      fetchedAt: reelInsights.fetchedAt,
+    })
+    .from(reelInsights)
+    // Only the reel's current Reel (not one it was matched to by mistake).
+    .innerJoin(
+      reels,
+      and(
+        eq(reels.id, reelInsights.reelId),
+        eq(reels.igMediaId, reelInsights.igMediaId),
+      ),
+    )
+    .where(inArray(reelInsights.reelId, [...ids]))
+    .orderBy(reelInsights.reelId, desc(reelInsights.fetchedAt));
+  return new Map(
+    rows.map((r) => [
+      r.reelId,
+      { metrics: r.metrics as ReelNumbers, fetchedAt: r.fetchedAt },
+    ]),
+  );
+}
+
+/** Reels are compared at the same age: their numbers a week after posting. */
+export const COMPARE_DAYS = 7;
+
+/**
+ * Each reel's numbers as of `days` after its Reel went up (its Instagram
+ * time, else when James tapped Posted): its first snapshot between day
+ * `days` and two days later, of its current Reel. None when it's younger,
+ * or wasn't read in that window (a late reading isn't the same age).
+ */
+export async function numbersAtAge(
+  ids: readonly string[],
+  days = COMPARE_DAYS,
+): Promise<Map<string, ReelNumbers>> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .selectDistinctOn([reelInsights.reelId], {
+      reelId: reelInsights.reelId,
+      metrics: reelInsights.metrics,
+    })
+    .from(reelInsights)
+    .innerJoin(
+      reels,
+      and(
+        eq(reels.id, reelInsights.reelId),
+        eq(reels.igMediaId, reelInsights.igMediaId),
+      ),
+    )
+    .where(
+      and(
+        inArray(reelInsights.reelId, [...ids]),
+        sql`${reelInsights.fetchedAt} >= coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days})`,
+        sql`${reelInsights.fetchedAt} < coalesce(${reels.igPostedAt}, ${reels.postedAt}, ${reels.createdAt}) + make_interval(days => ${days + 2})`,
+      ),
+    )
+    .orderBy(reelInsights.reelId, reelInsights.fetchedAt);
+  return new Map(rows.map((r) => [r.reelId, r.metrics as ReelNumbers]));
+}
+
+export type PostedReel = {
+  id: string;
+  week: string;
+  topic: string;
+  kind: string;
+  title: string;
+  /** When it went up: Instagram's time once matched, else when James said. */
+  postedAt: Date | null;
+  permalink: string | null;
+  stats: ReelStats | null;
+};
+
+/**
+ * The last posted reels with their newest numbers, newest first: the
+ * growth digest's Reels section and the weekly run's topic check.
+ */
+export async function postedReels(limit = 8): Promise<PostedReel[]> {
+  const rows = await db
+    .select({
+      id: reels.id,
+      week: reels.week,
+      topic: reels.topic,
+      spec: reels.spec,
+      postedAt: reels.postedAt,
+      igPostedAt: reels.igPostedAt,
+      permalink: reels.igPermalink,
+    })
+    .from(reels)
+    .where(eq(reels.status, "posted"))
+    .orderBy(desc(reels.week), desc(reels.postedAt))
+    .limit(limit);
+  const stats = await latestInsights(rows.map((r) => r.id));
+  return rows.map((r) => {
+    const spec = specOf(r);
+    return {
+      id: r.id,
+      week: r.week,
+      topic: r.topic,
+      kind: spec?.kind ?? "countdown",
+      title: spec ? spec.title.replace(/\*/g, "").replace(/\n/g, " ") : r.topic,
+      postedAt: r.igPostedAt ?? r.postedAt,
+      permalink: r.permalink,
+      stats: stats.get(r.id) ?? null,
+    };
   });
 }

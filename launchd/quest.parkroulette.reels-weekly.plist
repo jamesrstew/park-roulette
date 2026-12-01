@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The weekly @park_roulette reels run (docs/reels.md, "The scheduler").
+  Thursdays 5:37 local (the Mac is on Pacific time; 9:37 again as a second
+  chance that does nothing once the first finished): fix any reel James
+  flagged, then this week's reels (the weekend reel every week, a top 5
+  every other week): headless Claude Code writes and renders them (with no
+  production access at all) and the runner publishes them. If the Mac is asleep then,
+  launchd runs it on wake. The command refreshes the dedicated clone to
+  origin/main first, so the job always runs the latest merged pipeline.
+
+  Install (once): bash scripts/reels/install.sh, from the linked main
+            checkout in Terminal.
+  Run now:  launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly   (no -k: it would kill a run in progress)
+  Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-weekly
+  Status:   ~/park-roulette-data/reels/status-weekly.json, logs in ~/park-roulette-data/reels/logs/
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>quest.parkroulette.reels-weekly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git -c core.hooksPath=/dev/null clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { G="git -C $R -c core.hooksPath=/dev/null -c core.fsmonitor=false"; $G fetch --quiet origin main &amp;&amp; $G reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" weekly</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Weekday</key>
+      <integer>4</integer>
+      <key>Hour</key>
+      <integer>5</integer>
+      <key>Minute</key>
+      <integer>37</integer>
+    </dict>
+    <!-- A second chance (no network, a failure): does nothing once the
+         5:37 run finished today. -->
+    <dict>
+      <key>Weekday</key>
+      <integer>4</integer>
+      <key>Hour</key>
+      <integer>9</integer>
+      <key>Minute</key>
+      <integer>37</integer>
+    </dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-weekly.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-weekly.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

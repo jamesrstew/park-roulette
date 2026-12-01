@@ -5,7 +5,10 @@ import {
   type TraitKind,
 } from "@/lib/park-profiles";
 import type { Tier } from "@/lib/familiarity";
-import type { ReelItem, ReelSpecInput } from "./spec";
+import { sendLine, type WeekendEvent } from "./events";
+import { captionLine, type ReelItem, type ReelSpecInput } from "./spec";
+
+export type { WeekendEvent };
 
 /**
  * The reel drafter's choices (scripts/reels/draft.mts): which places, in
@@ -233,22 +236,6 @@ export function rank(
 }
 
 /**
- * A weekend event, as the events source will hand it over: when and where
- * are formatted from data, never typed. (TODO: read this weekend's picks
- * from kid_events and the Thursday plan, src/lib/news/plan.ts.)
- */
-export type WeekendEvent = {
-  slug: string;
-  name: string;
-  /** "SAT 10 AM" */
-  when: string;
-  /** "Downtown library" */
-  where: string;
-  facts: string[];
-  icon: string;
-};
-
-/**
  * A draft spec: the picks and their facts, every line left to the writer.
  * No familiarity tier goes in it (it comes from Google's review counts,
  * which are never stored: lib/familiarity.ts).
@@ -259,6 +246,8 @@ export function draftSpec(o: {
   topic: string;
   source: Source;
   kind: "countdown" | "weekend";
+  /** The hook card's sub, when it comes from data (the weekend's dates). */
+  sub?: string;
   picks: readonly Candidate[] | readonly WeekendEvent[];
 }): ReelSpecInput {
   const items: ReelItem[] = o.picks.map((p, i) => {
@@ -271,7 +260,13 @@ export function draftSpec(o: {
       facts: p.facts,
     };
     if ("when" in p)
-      return { ...base, kind: "event", when: p.when, where: p.where };
+      return {
+        ...base,
+        kind: "event",
+        when: p.when,
+        where: p.where,
+        asListed: p.asListed,
+      };
     return { ...base, kind: p.kind };
   });
   return {
@@ -282,12 +277,16 @@ export function draftSpec(o: {
     topic: o.topic,
     source: o.source,
     title: "",
-    sub: "",
+    sub: o.sub ?? "",
     hook: "",
     ...(o.kind === "countdown" ? { drum: "And #1 is..." } : {}),
-    end: "",
+    // A weekend caption starts as its event list, made from the chips: the
+    // writer adds the hook above and the question and hashtags below.
+    // The weekend's send names its day, from the events (lib/reels/events.ts).
+    end:
+      o.kind === "weekend" ? sendLine(o.picks as readonly WeekendEvent[]) : "",
     items,
-    caption: "",
+    caption: o.kind === "weekend" ? items.map(captionLine).join("\n") : "",
     songMood: "",
     songIdeas: [],
   };

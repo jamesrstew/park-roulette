@@ -9,9 +9,9 @@ import type { ReelSpec } from "../../src/lib/reels/spec";
 
 export { isIconName };
 
-/** Every icon a spec draws (plus the crown and the chip's pin). */
+/** Every icon a spec draws (plus the crown, the chip's pin and the end card's crayon). */
 export function iconNames(spec: ReelSpec): string[] {
-  const names = new Set(["crown", "pin"]);
+  const names = new Set(["crown", "pin", "crayon"]);
   for (const i of spec.items) {
     names.add(i.icon);
     if (i.icon2) names.add(i.icon2);

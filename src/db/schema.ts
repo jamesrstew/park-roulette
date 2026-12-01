@@ -1511,6 +1511,26 @@ export const reels = pgTable(
     /** Item numbers this version rewrote from James's notes ("New line"). */
     rewrote: jsonb("rewrote").$type<number[]>().notNull().default([]),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    /**
+     * The Instagram media it became (James posts by hand, so it's matched
+     * later by lib/reels/insights.ts: a Reel after it was made, with a
+     * caption like ours). Null until matched.
+     */
+    igMediaId: text("ig_media_id").unique(),
+    igPermalink: text("ig_permalink"),
+    /** When the matched Reel went up on Instagram (its age is from this). */
+    igPostedAt: timestamp("ig_posted_at", { withTimezone: true }),
+    /** Media James said isn't this reel ("Not this one"): never matched again. */
+    igRejected: jsonb("ig_rejected").$type<string[]>().notNull().default([]),
+    /** Meta says the matched Reel is gone (deleted or archived): stop reading it. */
+    igGoneAt: timestamp("ig_gone_at", { withTimezone: true }),
+    /**
+     * When James was emailed about this version. Null: the email failed
+     * after the reel was saved, and the scheduled run sends it again
+     * (upsertReel writes null until it goes). The default covers rows
+     * written by code that predates this column.
+     */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }).defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1522,4 +1542,30 @@ export const reels = pgTable(
     index("reels_week_idx").on(t.week),
     check("reels_status", sql`${t.status} in ('draft', 'ready', 'posted')`),
   ],
+);
+
+/**
+ * A posted reel's Instagram numbers, one snapshot per fetch (the daily
+ * reels run, scripts/reels/insights.mts). Lifetime totals so far, as Meta
+ * reports them; a metric Meta won't give is null. Our own account's
+ * numbers: no one's data.
+ */
+export const reelInsights = pgTable(
+  "reel_insights",
+  {
+    id: serial("id").primaryKey(),
+    reelId: text("reel_id")
+      .notNull()
+      .references(() => reels.id, { onDelete: "cascade" }),
+    igMediaId: text("ig_media_id").notNull(),
+    /** Meta's names: views, reach, saved, shares, likes, comments, ... */
+    metrics: jsonb("metrics")
+      .$type<Record<string, number | null>>()
+      .notNull()
+      .default({}),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("reel_insights_reel_idx").on(t.reelId, t.fetchedAt)],
 );

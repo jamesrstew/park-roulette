@@ -53,7 +53,217 @@ sit on top of `docs/voice.md`; where they differ, these win for reels.
 
 - The video is silent at 1080 x 1920. James adds the song in Instagram
   (a Creator account has the full music library).
-- Every reel gets a fresh-eyes design critique before James sees it.
+- Every reel gets a fresh-eyes design critique before James sees it: a
+  separate, read-only Claude that sees only the sheet, the cover, the spec
+  and these rules (`scripts/reels/critique.md`).
 - Delivery: the video, the cover and a ready-to-paste caption. The caption
   repeats the list as text (search reads captions) and ends with a
   question.
+
+## The weekend reel
+
+Every week, alongside the top 5 every other week: "simply a curated pick
+of upcoming events" (James, November 2026).
+
+- **3 or 4 of the coming weekend's kids' events**, Bend first, from the
+  stored events and the same pool the Thursday email picks its outings
+  from (confirmed, kids', scheduled that day). One-offs and annual events
+  come before a weekly regular, never two at one venue or of one program.
+- **The shape:** a hook card (2.6 s) whose first frame already carries
+  the hook, very big and centered, and the first event's doodle, with our
+  title as a big kicker and the weekend's dates under it in the cover's
+  chip (so the hook and the cover rhyme), and a FRI /
+  SAT / SUN strip filling the lower half: an event that runs several days
+  drawn once on a yellow bar across them, one-day events stacked down
+  their day's column, all one size (up to 130 px), each with its time
+  (42 px) beside it, or no times when one is too long to fit; the rest
+  stamp on by about a third of a second. Then a card per event (4.6 s
+  each, never shorter: James found the first reel too fast) in the order
+  they happen: its time where a countdown has its rank ("ALL WEEKEND"
+  for a Friday-to-Sunday drop-in, "ALL WEEKEND · 11AM–4PM" when the stored
+  hours are the same every day and under 12, in that one form on the
+  card, the hook and the end card), the name, where, one doodle and our
+  line (in at 0.6 s), a little larger and lower in the safe area than a
+  countdown's, and a second beat at about 2.2 s when the doodle wiggles.
+  Then the end card, which holds 5.5 s because people screenshot it: the
+  title, the dates with their days in a chip ("Fri Dec 4 to Sun Dec 6"),
+  each event's doodle beside its name (big, one size for all) with its
+  time chip and place under it, a send in its own crayon whose day comes
+  from the events ("Send this to your Saturday crew.", or "weekend crew"
+  when they span days), and a small, plain "More every Thursday at
+  parkroulette.quest" (no doodle, so it never reads as a fifth event), so a screenshot says where it came from (it may
+  post Friday, so it never says "Thursday's email"). About 26.5 seconds.
+  Red text is for the hook only; each event's chips and box take its own
+  crayon, in turn (red, blue, green, purple). The hook doesn't repeat "this weekend" (the title
+  says it): "4 things we'd\ndo with the kids."
+- **Doodles:** each event gets its own, chosen from its title and then our
+  line (Santa letters are mail, a sticker class a star, a drawing class
+  the pencil, a petting zoo the goose...). The brand crayon and the party
+  popper are last resorts, and the renderer warns when one doodle is on
+  more than two cards.
+- **The cover is made for the profile grid,** where it shows as a 3:4
+  crop about 125 px wide: two giant words ("Our weekend"), the dates in a
+  big chip and one oversized doodle, near the middle, in a crayon that
+  changes each week so the grid has a rhythm.
+- **Facts are data, never typed:** the time chip, the place chip, the
+  dates and the caption's event lines come from the events data. The
+  renderer checks the caption lines and the dates; publish re-derives
+  every chip from the stored events and refuses a mismatch or an event
+  that's no longer confirmed and scheduled that weekend (a fix on Saturday
+  still checks Friday's event against Friday). Times and places never go
+  in a countdown, and a caption has no links and no handle but ours. A name may be cut to fit (only with its
+  own words), never retitled. No time, price or "free" in any line we
+  write. Events whose only place is a town come after ones with a venue.
+- Our line says why our family would go, in our voice: it must say "we",
+  "our kids" or "us", and never be a list of things.
+- A name or title that has a numeral ("Sticker Creation 101") keeps Gochi
+  Hand for its letters and Shantell Sans for its digits.
+
+## The scheduler
+
+The reels make themselves on James's Mac (they need Chrome and ffmpeg),
+through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
+`launchd/`):
+
+- **Weekly, Thursday 5:37 am (and 9:37 am, which does nothing once the
+  first finished):** fixes anything flagged, then the weekend reel and,
+  every other week, a top 5. Afterward it checks the database for this
+  week's weekend reel, or a written reason (`<week>-weekend.skip`), and
+  alerts James if neither is there.
+- **Twice a day, 8:07 am and 6:07 pm:** reads Instagram's numbers for
+  posted reels, then, only if James flagged a line, fixes it the same day.
+  Nothing flagged: Claude isn't started.
+- **Claude never has a path to production secrets.** The runner does every
+  step that touches production itself, and the env exists only while
+  those steps run, never while Claude does:
+  1. env: the flagged reels (James's notes into `.reels/brief/`, their
+     published specs back on disk), the history, what this week already
+     has (a retry never makes or emails a reel twice), the weekend draft.
+     Only "not enough events" (the drafter's exit 3) means no weekend reel
+     (a `.skip`); any other draft failure fails the run. The env is
+     deleted.
+  2. Claude (`/reel-week topic`, weekly, unless the week has its top 5):
+     picks the topic, or says why there's none. If this step fails, there's
+     no top 5 and the weekend reel goes on.
+  3. env: the top 5 draft. The env is deleted.
+  4. Claude (`/reel-week write`, or `/reel-week fixes` daily): writes the
+     lines and renders.
+  5. Weekly: a read-only Claude critiques each new render; the runner
+     saves what it says to `.reels/brief/critique-<id>.txt`, and Claude
+     (`/reel-week polish`) fixes what's real and re-renders.
+  6. Checks after every Claude step, then env: publish every finished,
+     clean render, then the weekend check. The env is deleted.
+- **What Claude can do** (`scripts/reels/claude.sh`): `--tools` is its
+  whole toolset, Read, Edit, Write, Bash, Glob and Grep (the critique gets
+  Read only), so no other tool exists for it: no subagents, remote or
+  scheduled agents, messages to other sessions, worktrees, skills or tool
+  search (deny rules in `claude.sh` and `claude-settings.json` back that
+  up). Within those, it reads inside the clone, writes only
+  `scripts/reels/specs/<id>.json` and `.skip` (one level; new topic ideas
+  go in its report, not the backlog), and runs only the render by the
+  clone's absolute path. `dontAsk` refuses the rest (no `cd`, no git, no
+  other commands that change anything; read-only commands like `echo`
+  still run). Only the project's settings and `claude-settings.json` load
+  (hooks off), there are no MCP servers, and a clone with its own
+  `.claude/settings.json`, `.claude/agents/` or a command that grants
+  tools is refused. Real `claude -p` probes (Claude Code 2.1.309)
+  confirmed: a `/reel-week` step has exactly those six tools and the
+  command still expands; RemoteTrigger, ListAgents, SendMessage,
+  EnterWorktree, CronCreate, ToolSearch, Agent and Skill aren't there; a
+  write outside the specs is refused; and the critique has only Read (it
+  can read the sheet, and can't write or run anything). Earlier probes
+  showed `cd`, `env`, `node`, reads outside the clone and chained writes
+  refused. Afterward the runner removes any worktrees, fails the run on any
+  change outside those paths (ignored files included: only `node_modules`
+  and the renders may be there), and reinstalls `node_modules` from the
+  lockfile before anything runs with the env again. A timeout stops Claude
+  and every process it started, in any process group; if something won't
+  stop, the lock stays held until it's 4 hours old.
+- It runs from its own clone (`~/park-roulette-data/reels/repo`), reset to
+  `origin/main` every time (it waits up to five minutes for the network),
+  with `node_modules` installed fresh, so it always runs what's merged.
+  Before any env is pulled, the clone must match `origin/main` exactly.
+  The clone is never linked to Vercel, and a run never touches
+  `~/Documents` (macOS keeps launchd jobs out of it): the env is pulled
+  from an owner-only folder under `~/park-roulette-data` with the
+  project's ids (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, not secrets) from
+  `~/park-roulette-data/reels/vercel-project`, which the install writes
+  once; the CLI's login is in `~/Library/Application Support/
+com.vercel.cli`. Every pull must have the keys the run needs, or it
+  stops naming the missing one. Each script gets
+  only the keys it needs (`scripts/reels/envkeys.sh`): the Instagram
+  token only ever reaches `reel:insights`, and Twilio and the session
+  secret reach nothing. Nothing is committed or pushed: changed specs are
+  copied to `~/park-roulette-data/reels/specs-archive/`, and the published
+  spec in the reels table is the durable copy. Claude Code's Bash sandbox
+  isn't used: Claude's only shell command is the render, and Chrome can't
+  start inside another macOS sandbox.
+- A failure writes `~/park-roulette-data/reels/status-<mode>.json`, posts
+  a Mac notification and emails `ALERT_EMAIL` a short note in the runner's
+  own words and the log's path (never anything Claude wrote; only a clone
+  that passed its checks sends it). What Claude says goes to its own file
+  beside the log, without control characters, and text from files Claude
+  could write (a `.skip` reason) is cut to plain letters and punctuation
+  before a notification. Three failed Instagram reads in a row alert too,
+  and the Monday growth digest says so when no reel was made in 8 days.
+  Logs live in `~/park-roulette-data/reels/logs/`; logs and archived specs
+  over 90 days old, and renders over 3 weeks old, are deleted.
+- Testing the runner: `RESEND_FAKE=1` makes every email a log line
+  (ignored on Vercel), so stubbed runs never call Resend.
+
+Install (once, in Terminal, from the linked main checkout):
+
+```
+bash scripts/reels/install.sh --print   # what it would do
+bash scripts/reels/install.sh
+launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
+```
+
+The install makes `~/park-roulette-data/reels`, writes the project ids,
+checks `vercel` is signed in, and loads three jobs: weekly, daily, and
+`reels-check` (no schedule), a dry run of the weekly run that stops
+before Claude (`run.sh weekly --dry-run`: the clone, its checks, the env
+and the runner's reads; nothing published). Kickstarting it once proves
+launchd can do all of that: `status-check.json` says `"dry-run"` (a dry
+run never writes the weekly status, and its failure alert says "dry
+run"). The install refuses while a run is going, and unless `origin/main`
+has the runner.
+
+Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
+(or `-daily`). Leave off `-k`: it would kill a run that's going.
+`bash scripts/reels/install.sh --uninstall` removes the jobs.
+
+- A lock names its run's pid: it's held while that pid is a `run.sh`. A
+  lock with no pid (a run that couldn't stop what Claude started) is held
+  until it's 4 hours old. A weekly start that finds the week's run
+  finished today (before or after waiting for the lock) does nothing.
+- If the weekly run only starts on a Saturday or Sunday, there's no
+  weekend reel that week (a `.skip` says why); next weekend's waits for
+  its Thursday.
+- Polish can't lose a finished reel: the runner keeps each spec and
+  render aside first, and puts them back if polish fails or leaves no
+  clean render (`scripts/reels/check-render.mts`).
+- A reel saved whose email failed (`reel:publish` exit 4) counts as
+  published; `scripts/reels/emails.mts` sends any unsent reel email on
+  every run (`reels.emailed_at`), and a notification links James to the
+  reel until it goes.
+
+## The numbers
+
+**Before this merges:** migration `0037_reel_insights` must be applied to
+production first (the reels pages read its new columns).
+
+James posts by hand, so each reel (posted, or ready: he may forget to tap
+Posted) is matched to its Reel on our account: a Reel within two days of
+when he tapped Posted (or, if he didn't, between when it was made and the
+next reel of its kind), whose caption shares at least 8 meaningful words
+and 60% of the shorter one with ours. Two look-alikes mean no match (a
+wrong one would stick). On the reel's page, "Not this one" undoes a match
+for good, and "Paste its link" matches it by hand. Its numbers are read
+every day for 90 days
+(`pnpm reel:insights`, `reel_insights`): views, reach, saves, shares,
+likes, comments and average watch time. They show on the reel's page in
+/admin/reels and in the Monday growth digest's Reels section. When the
+weekly run picks a top 5's topic, saves and shares break a tie between
+topics that both fit the rules (they say what parents kept and sent);
+they never override a rule.

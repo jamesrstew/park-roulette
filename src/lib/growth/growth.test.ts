@@ -356,3 +356,84 @@ describe("digestRecipients", () => {
     expect(digestRecipients("", "hello@x.test")).toEqual(["hello@x.test"]);
   });
 });
+
+describe("the Reels section", () => {
+  type R = NonNullable<Snapshot["details"]["reels"]>[number];
+  const reel = (o: Partial<R>): R => ({
+    id: "2026-11-30-favorites",
+    title: "Our family's favorite parks in Bend",
+    kind: "countdown",
+    postedDay: "2026-11-27",
+    asOf: "2026-11-29",
+    views: 1834,
+    reach: 1290,
+    saved: 27,
+    shares: 14,
+    comments: 6,
+    avgWatchMs: 8420,
+    ...o,
+  });
+
+  it("shows each recent reel's numbers so far, and says when there are none", () => {
+    const view = buildView(
+      snap(
+        "2026-11-23",
+        {},
+        {
+          reels: [
+            reel({}),
+            reel({
+              id: "2026-11-30-weekend",
+              title: "Our <weekend> in Bend",
+              asOf: null,
+              postedDay: null,
+            }),
+          ],
+        },
+      ),
+      [],
+    );
+    expect(view.reels).toEqual([
+      {
+        title: "Our family's favorite parks in Bend",
+        when: "Posted Nov 27",
+        line: "1,834 views · 27 saves · 14 shares · 8.4 s avg watch (so far, as of Nov 29)",
+      },
+      {
+        title: "Our <weekend> in Bend",
+        when: "Posted",
+        line: "No numbers yet: not found on Instagram, or not read yet.",
+      },
+    ]);
+    const html = renderHtml(view, { webUrl: "https://x.test" });
+    expect(html).toContain(">Reels<");
+    expect(html).toContain("Our &lt;weekend&gt; in Bend");
+    expect(renderText(view, { webUrl: "https://x.test" })).toContain(
+      "REELS\n* Our family's favorite parks in Bend (Posted Nov 27): 1,834 views",
+    );
+  });
+
+  it("says so when no reel was made in 8 days (the dead-man check)", () => {
+    // The week of Nov 23 ends Sunday Nov 29.
+    const view = (last: string | null | undefined) =>
+      buildView(snap("2026-11-23", {}, { reelLastMade: last }), []);
+    expect(view("2026-11-26").reelsWarning).toBeNull();
+    expect(view("2026-11-19").reelsWarning).toMatch(/^No new reel in 10 days/);
+    expect(view(null).reelsWarning).toMatch(/^No reel has been made yet/);
+    // A rebuilt week never read it: nothing to say.
+    expect(view(undefined).reelsWarning).toBeNull();
+    const v = view("2026-11-19");
+    expect(renderHtml(v, { webUrl: "https://x.test" })).toContain(">Reels<");
+    expect(renderText(v, { webUrl: "https://x.test" })).toContain(
+      "! No new reel in 10 days",
+    );
+  });
+
+  it("has no Reels section without reels", () => {
+    const view = buildView(snap("2026-11-23", {}), []);
+    expect(view.reels).toEqual([]);
+    expect(renderHtml(view, { webUrl: "https://x.test" })).not.toContain(
+      ">Reels<",
+    );
+  });
+});

@@ -75,14 +75,22 @@ export const ReelItem = z.strictObject({
   /** Weekend events: when and where, filled from data, never typed. */
   when: z.string().optional(),
   where: z.string().optional(),
+  /**
+   * Weekend events: the title exactly as stored. The card's name may cut
+   * it, but only with its own words (never retitled by hand).
+   */
+  asListed: z.string().optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
 });
 export type ReelItem = z.infer<typeof ReelItem>;
 
+/** A reel's id: also its spec's file name, Blob folder and page URL. */
+export const REEL_ID = /^[a-z0-9][a-z0-9-]{2,60}$/;
+
 export const ReelSpec = z.strictObject({
   /** "2026-11-favorites": the Blob folder, the row id and the page URL. */
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,60}$/),
+  id: z.string().regex(REEL_ID),
   kind: z.enum(REEL_KINDS).default("countdown"),
   theme: z.enum(THEMES).default("crayon"),
   /** The Monday of the week it's for (YYYY-MM-DD). */
@@ -123,10 +131,91 @@ export function parseSpec(json: unknown): ParseResult {
   };
 }
 
+/** Words of a name, for checking a cut name against its title. */
+export const nameWords = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .split(/[^a-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+
+/** A card name uses only words its stored title has ("&" for "and" too). */
+export function nameFromTitle(name: string, asListed: string): boolean {
+  const have = new Set(nameWords(asListed));
+  if (/&/.test(asListed)) have.add("and");
+  if (have.has("and")) have.add("&");
+  return nameWords(name).every((w) => have.has(w));
+}
+
+const MONTHS3 = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const md = (day: string) => {
+  const [, m, d] = day.split("-").map(Number);
+  return `${MONTHS3[m - 1]} ${d}`;
+};
+
+/** The weekend's dates for the hook card's sub: "Dec 4 to 6", "Jan 30 to Feb 1". */
+export function weekendLabel(w: { from: string; to: string }): string {
+  const [a, b] = [md(w.from), md(w.to)];
+  return a.slice(0, 3) === b.slice(0, 3)
+    ? `${a} to ${b.slice(4)}`
+    : `${a} to ${b}`;
+}
+
+/**
+ * A when chip in caption case: "SAT 10 AM" is "Sat 10 am", and "ALL
+ * WEEKEND · 11AM–4PM" is "all weekend 11am–4pm".
+ */
+export function softWhen(when: string): string {
+  return when
+    .replace(/ · /g, " ")
+    .split(" ")
+    .map((t) =>
+      /^(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(t)
+        ? t[0] + t.slice(1).toLowerCase()
+        : t.toLowerCase(),
+    )
+    .join(" ");
+}
+
+/**
+ * One event's line in a weekend reel's caption, made from its chips
+ * ("Tree Lighting: Sat 5 pm, Brandis Square"). The caption must carry
+ * each one exactly, so a time or place is never retyped there either.
+ */
+export const captionLine = (i: Pick<ReelItem, "name" | "when" | "where">) =>
+  `${i.name}: ${softWhen(i.when ?? "")}${i.where ? `, ${i.where}` : ""}`;
+
+/** A time, a price or "free": data that never goes in a weekend line. */
+export const EVENT_DATA_WORDS =
+  /\b\d{1,2}(:\d{2})?\s?(am|pm|a\.m\.|p\.m\.)(?![a-z])|\bnoon\b|\$\s?\d|\bfree\b|\bdollars?\b/i;
+
+/** Our family in a line: "we", "our kids"... */
+const FAMILY_WORDS = /\b(we|we're|we'd|we'll|us|our|ours|kids?|kiddos?)\b/i;
+
+/** "Lights, music, snacks": a list of things, not something we'd say. */
+export function isNounList(s: string): boolean {
+  const parts = s
+    .replace(/\n/g, " ")
+    .replace(/\band\b/gi, ",")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length >= 3 && parts.every((p) => p.split(/\s+/).length <= 3);
+}
+
 export const linesOf = (s: string) => s.split("\n");
 
 /** The title without its *highlight* marks. */
 export const plainTitle = (s: string) => s.replace(/\*/g, "");
+
+/**
+ * A reel's name on James's pages, one line: its title, and for a weekend
+ * reel (the same title every week) its dates ("Our weekend in Bend, Dec 4
+ * to 6").
+ */
+export const reelName = (spec: Pick<ReelSpec, "title" | "kind" | "sub">) =>
+  `${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind === "weekend" && spec.sub ? `, ${spec.sub}` : ""}`;
 
 /** Items in the order they're shown: #5 first in a countdown. */
 export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
@@ -141,6 +230,10 @@ export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
  * means ready. `isIcon` checks icon names (the renderer passes the real
  * kit's check; tests may pass their own).
  */
+/** A link, a web or email address, a handle, or a domain-like word. */
+export const LINKY =
+  /:\/\/|www\.|@|\b[a-z0-9-]+\.(com|org|net|edu|gov|quest|us|io|co|app|dev|ly|me|info|biz|xyz|link|site|tv|gg|ai)\b/i;
+
 export function renderProblems(
   spec: ReelSpec,
   isIcon: (name: string) => boolean,
@@ -197,6 +290,91 @@ export function renderProblems(
       `caption has ${tags.length} hashtags (Instagram takes ${LIMITS.hashtags})`,
     );
   if (!spec.songMood.trim()) out.push("songMood is empty");
+  // Nothing on screen or in James's email can be a link, an address or a
+  // handle: those come from data or the renderer (our footer), never a
+  // spec. The caption has its own rule (our handle is fine there).
+  const fields: [string, string | undefined][] = [
+    ["title", spec.title],
+    ["sub", spec.sub],
+    ["hook", spec.hook],
+    ["drum", spec.drum],
+    ["end", spec.end],
+    ["songMood", spec.songMood],
+    ["topic", spec.topic],
+    ["source", spec.source],
+    ...spec.songIdeas.map((v, i): [string, string] => [
+      `songIdeas ${i + 1}`,
+      v,
+    ]),
+    ...spec.items.flatMap((it): [string, string | undefined][] => [
+      [`#${it.n} name`, it.name],
+      [`#${it.n} say`, it.say],
+      [`#${it.n} sayKid`, it.sayKid],
+      [`#${it.n} when`, it.when],
+      [`#${it.n} where`, it.where],
+      [`#${it.n} asListed`, it.asListed],
+    ]),
+  ];
+  for (const [where, v] of fields)
+    if (v && LINKY.test(v))
+      out.push(
+        `${where} has a link, an address or a handle ("${v.match(LINKY)![0]}"): never in a reel`,
+      );
+  // Our own handle only, and no links (the link is in our bio).
+  if (
+    /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|org|net|quest|us|io)\b/i.test(
+      spec.caption,
+    )
+  )
+    out.push("caption has a link: the link lives in our bio");
+  const handles = (spec.caption.match(/@[\w.]+/g) ?? []).filter(
+    (h) => h.toLowerCase() !== "@park_roulette",
+  );
+  if (handles.length)
+    out.push(
+      `caption names ${handles.join(", ")}: only @park_roulette goes in a caption`,
+    );
+
+  if (spec.kind !== "weekend")
+    for (const it of spec.items)
+      if (
+        it.kind === "event" ||
+        it.when !== undefined ||
+        it.where !== undefined ||
+        it.asListed !== undefined
+      )
+        out.push(
+          `#${it.n} ${it.name}: events, times and places belong in a weekend reel (drafted with --source events)`,
+        );
+
+  if (spec.kind === "weekend") {
+    // The caption's own words (not its drafted event lines) never carry a
+    // time, a price or "free".
+    const drafted = new Set(spec.items.map(captionLine));
+    const own = spec.caption
+      .split("\n")
+      .filter((l) => !drafted.has(l))
+      .join("\n");
+    if (EVENT_DATA_WORDS.test(own))
+      out.push(
+        `caption has a time, a price or "free" outside its event lines: those come from data`,
+      );
+    if (!spec.week) out.push("a weekend reel needs its week");
+    else {
+      const day = (n: number) =>
+        new Date(Date.parse(`${spec.week}T12:00:00Z`) + n * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+      const want = weekendLabel({ from: day(4), to: day(6) });
+      if (spec.sub !== want)
+        out.push(`sub must be "${want}" (the weekend's dates, from data)`);
+    }
+    for (const k of ["title", "hook", "end"] as const)
+      if (EVENT_DATA_WORDS.test(spec[k]))
+        out.push(
+          `${k} has a time, a price or "free": those come from data, on the cards`,
+        );
+  }
 
   const ns = spec.items.map((i) => i.n).sort((a, b) => a - b);
   const want = spec.kind === "countdown" ? 5 : null;
@@ -229,10 +407,48 @@ export function renderProblems(
     if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);
     if (it.icon2 !== undefined && !isIcon(it.icon2))
       out.push(`${at}: icon2 "${it.icon2}" isn't in the kit`);
-    if (spec.kind === "weekend" && !it.when?.trim())
-      out.push(
-        `${at}: a weekend event needs "when" (from the events data, never typed)`,
-      );
+    // No reel's line carries a time, a price or "free" (they're data, and
+    // a price never goes on screen).
+    for (const [k, v] of [
+      ["say", it.say],
+      ["sayKid", it.sayKid ?? ""],
+    ] as const)
+      if (EVENT_DATA_WORDS.test(v))
+        out.push(
+          `${at}: ${k} has a time, a price or "free": the chips carry the time, and a price never goes on screen`,
+        );
+    if (spec.kind === "weekend") {
+      if (!it.when?.trim())
+        out.push(
+          `${at}: a weekend event needs "when" (from the events data, never typed)`,
+        );
+      if (!it.where?.trim())
+        out.push(
+          `${at}: a weekend event needs "where" (from the events data, never typed)`,
+        );
+      if (it.kind !== "event")
+        out.push(`${at}: a weekend reel's items are events (kind "event")`);
+      if (it.asListed === undefined)
+        out.push(
+          `${at}: a weekend event needs "asListed" (its stored title; draft it with --source events)`,
+        );
+      else if (it.name.trim() && !nameFromTitle(it.name, it.asListed))
+        out.push(
+          `${at}: name "${it.name}" uses words that aren't in its title ("${it.asListed}"). Cut the title; never retitle an event`,
+        );
+      if (it.say.trim() && !FAMILY_WORDS.test(it.say))
+        out.push(
+          `${at}: say is our family talking: say "we", "our kids" or "us"`,
+        );
+      if (isNounList(it.say))
+        out.push(
+          `${at}: say reads as a list of things; say the one thing our family would go for`,
+        );
+      if (!spec.caption.split("\n").includes(captionLine(it)))
+        out.push(
+          `${at}: the caption needs its line exactly as drafted: "${captionLine(it)}"`,
+        );
+    }
     for (const k of ["when", "where"] as const) {
       const v = it[k];
       if (v !== undefined)

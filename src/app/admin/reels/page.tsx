@@ -8,8 +8,14 @@ import { PageTitle } from "@/components/PageTitle";
 import { Cloud, Pines } from "@/components/Scribbles";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
-import { plainTitle } from "@/lib/reels/spec";
-import { listReels, specOf } from "@/lib/reels/store";
+import { reelName } from "@/lib/reels/spec";
+import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
+import {
+  latestInsights,
+  listReels,
+  numbersAtAge,
+  specOf,
+} from "@/lib/reels/store";
 
 export const metadata: Metadata = {
   title: "Reels",
@@ -54,14 +60,58 @@ async function Reels() {
         : Object.values(r.feedback).filter((f) => !f.ok).length;
     return {
       ...r,
-      title: spec ? plainTitle(spec.title).replace(/\n/g, " ") : r.topic,
+      // A weekend reel's title is the same every week: its dates say which.
+      title: spec ? reelName(spec) : r.topic,
       fixes,
       chip: fixes ? FIX : STATUS[r.status],
+      kind: spec?.kind ?? "countdown",
+      // A top 5's #1, for its row.
+      top:
+        spec?.kind === "countdown"
+          ? (spec.items.find((it) => it.n === 1)?.name ?? null)
+          : null,
     };
   });
+  // A title more than one row shares (a top 5 we make again): those rows
+  // lead with their date.
+  const seen = new Map<string, number>();
+  for (const r of rows) seen.set(r.title, (seen.get(r.title) ?? 0) + 1);
+  const dateOf = (r: (typeof rows)[number]) =>
+    r.status === "posted" && r.postedAt
+      ? r.postedAt.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: "America/Los_Angeles",
+        })
+      : `Week of ${weekLabel(r.week)}`;
   // The one to post now: the newest that isn't posted.
   const current = rows.find((r) => r.status !== "posted");
   const rest = rows.filter((r) => r !== current);
+  // Posted reels show their saves and shares (lib/reels/insights.ts).
+  // The best of each kind gets a star, judged at the same age (a week
+  // after posting) among at least two reels of that kind.
+  const posted = rest.filter((r) => r.status === "posted");
+  const [stats, atAge] = await Promise.all([
+    latestInsights(posted.map((r) => r.id)),
+    numbersAtAge(posted.map((r) => r.id)),
+  ]);
+  const bestIds = new Set<string>();
+  for (const kind of new Set(posted.map((r) => r.kind))) {
+    const scored = posted
+      .filter((r) => r.kind === kind && atAge.has(r.id))
+      .map((r) => ({ id: r.id, score: keepScore(atAge.get(r.id)!) }));
+    if (scored.length < 2) continue;
+    const top = scored.reduce((a, b) => (b.score > a.score ? b : a));
+    if (top.score > 0) bestIds.add(top.id);
+  }
+  const now = new Date();
+  const kept = (id: string) => {
+    const n = stats.get(id)?.metrics;
+    if (!n) return "Numbers by tomorrow";
+    const one = (v: number | null | undefined, word: string) =>
+      `${fmtCount(v)} ${v === 1 ? word : `${word}s`}`;
+    return `${one(n.saved, "save")} · ${one(n.shares, "share")}`;
+  };
 
   return (
     <div className="flex flex-col gap-8 pb-32">
@@ -76,7 +126,7 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="One a week, ready to post"
+        subtitle="Every Thursday, ready to post."
       />
 
       {current ? (
@@ -111,19 +161,70 @@ async function Reels() {
                 href={`/admin/reels/${r.id}`}
                 className={`doodle-box flex min-h-16 items-center gap-3 p-3 ${i % 2 ? "rotate-[0.6deg]" : "rotate-[-0.6deg]"}`}
               >
-                <Icon
-                  name={r.status === "posted" ? "stamp" : "video"}
-                  size={34}
-                />
+                {/* Its cover, through the signed file route (never a Blob
+                    URL), as a background: a cover that can't load leaves
+                    the paper fill, never a broken-image icon. */}
+                <span
+                  aria-hidden
+                  className="relative grid h-[78px] w-11 shrink-0 place-items-center overflow-hidden rounded-md border-2 border-ink bg-paper-dark"
+                >
+                  <Icon name="video" size={22} />
+                  <span
+                    className="absolute inset-0 bg-cover bg-center"
+                    style={{
+                      backgroundImage: `url(/admin/reels/${r.id}/cover?v=${r.version})`,
+                    }}
+                  />
+                </span>
                 <span className="flex min-w-0 flex-1 flex-col">
+                  {(seen.get(r.title) ?? 0) > 1 ? (
+                    <span className="font-hand text-xl leading-tight text-ink">
+                      {dateOf(r)}
+                    </span>
+                  ) : null}
                   <span className="font-hand text-2xl leading-tight text-balance">
                     {r.title}
                   </span>
                   <span className="text-sm text-ink-soft">
-                    Week of {weekLabel(r.week)}
+                    {r.kind === "weekend" ? "Weekend" : "Top 5"} ·{" "}
+                    {r.status === "posted" && r.postedAt
+                      ? `Posted ${r.postedAt.toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          timeZone: "America/Los_Angeles",
+                        })}`
+                      : `Week of ${weekLabel(r.week)}`}
                   </span>
+                  {r.top && r.status === "posted" ? (
+                    <span className="text-sm text-ink">#1: {r.top}</span>
+                  ) : null}
+                  {bestIds.has(r.id) && atAge.get(r.id) ? (
+                    <span className="flex items-center gap-1 text-sm font-bold text-ink">
+                      <Icon name="star" size={18} /> Best first week:{" "}
+                      {fmtCount(atAge.get(r.id)!.saved)} saves,{" "}
+                      {fmtCount(atAge.get(r.id)!.shares)} shares
+                    </span>
+                  ) : null}
+                  {r.status === "posted" &&
+                  ["needs-link", "gone"].includes(matchState(r, now)) ? (
+                    <span className="self-start rounded-full border-2 border-ink bg-crayon-orange px-2.5 py-0.5 text-sm font-bold text-ink">
+                      {matchState(r, now) === "gone"
+                        ? "It's gone from Instagram"
+                        : "Needs its link"}
+                    </span>
+                  ) : r.status === "posted" ? (
+                    <span className="text-sm font-bold text-ink">
+                      {kept(r.id)}
+                      {stats.has(r.id) ? (
+                        <span className="font-normal text-ink-soft">
+                          {" "}
+                          so far
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </span>
-                <StatusChip s={r.chip} />
+                {r.status === "posted" ? null : <StatusChip s={r.chip} />}
               </Link>
             </li>
           ))}

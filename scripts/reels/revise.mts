@@ -2,6 +2,7 @@
  * What James said about a reel's lines, for the rewrite:
  *
  *   pnpm reel:revise <id> [--json]
+ *   pnpm reel:revise <id> --write-spec   (also restores the spec file)
  *
  * Loads the published spec and James's per-line feedback from the reels
  * row (DATABASE_URL) and prints each flagged line with his note and the
@@ -10,12 +11,17 @@
  * scripts/reels/specs/<id>.json, re-renders and re-publishes to the same
  * id (which replaces the files and emails "Updated").
  */
+import { existsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { flagged } from "../../src/lib/reels/package";
+import { REEL_ID } from "../../src/lib/reels/spec";
 import { getReel, specOf } from "../../src/lib/reels/store";
 
+const SPECS = join(dirname(fileURLToPath(import.meta.url)), "specs");
 const [id] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-if (!id) {
-  console.error("usage: pnpm reel:revise <id> [--json]");
+if (!id || !REEL_ID.test(id)) {
+  console.error("usage: pnpm reel:revise <id> [--json] [--write-spec]");
   process.exit(1);
 }
 const row = await getReel(id);
@@ -24,6 +30,19 @@ if (!row || !spec) {
   console.error(`No published reel "${id}" (pnpm reel:publish it first).`);
   process.exit(1);
 }
+// The published spec is the durable copy: the scheduler's clone starts
+// from main, so the file may not be on disk. --write-spec puts it back
+// (never over a file that's there: that one may hold an edit in progress).
+if (process.argv.includes("--write-spec")) {
+  const file = join(SPECS, `${id}.json`);
+  if (existsSync(file))
+    console.error(`(${file} is already here; left as it is)`);
+  else {
+    writeFileSync(file, JSON.stringify(row.spec, null, 2) + "\n");
+    console.error(`(wrote ${file} from the published version)`);
+  }
+}
+
 const lines = flagged(spec, row.feedback);
 const checked = spec.items
   .filter((i) => row.feedback[String(i.n)]?.ok)

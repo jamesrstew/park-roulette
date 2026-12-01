@@ -883,7 +883,10 @@ export const DRAWINGS = {
     ...shape("paper", rect(15.4, 13.4, 2.6, 2.6, 0.3), { w: 1.4 }),
   ],
   mail: [
-    ...shape("pink", rect(2.4, 5.4, 19.2, 13.8, 1.6)),
+    // The crayon fill sits a little inside the outline, so its hatch never
+    // spills past the envelope's edge.
+    fill("pink", rect(3.4, 6.4, 17.2, 11.8, 1.2)),
+    ink(rect(2.4, 5.4, 19.2, 13.8, 1.6)),
     ink("M3 6.4 L12 13.2 L21 6.4", { w: 2 }),
     ...shape(
       "red",

@@ -124,6 +124,11 @@ describe("publishing a reel", () => {
     expect(d.upload).toHaveBeenCalledWith(r.paths.video, VIDEO, "video/mp4");
     expect(d.upload).toHaveBeenCalledWith(r.paths.cover, COVER, "image/png");
     expect(d.send).toHaveBeenCalledOnce();
+    // One key per version, so a retried email reaches James once.
+    expect(d.send).toHaveBeenCalledWith(
+      expect.anything(),
+      `reel-${r.id}-v${r.version}`,
+    );
     expect(r.emailed).toBe(true);
   });
 
@@ -305,5 +310,50 @@ describe("blob paths", () => {
     const { d } = deps({ stored: stored(), rewrote: [4] });
     const r = await publishReel(real, d);
     expect(r.email.text).toContain("I fixed the lines you flagged (#4)");
+  });
+});
+
+describe("a weekend reel is checked against the stored events", () => {
+  const wkRaw = JSON.parse(
+    readFileSync(join(__dirname, "__fixtures__/weekend.json"), "utf8"),
+  );
+  const wk = parseSpec(wkRaw);
+  if (!wk.ok) throw new Error("weekend fixture doesn't parse");
+  const wkSpec = wk.spec;
+  const wkDeps = () => {
+    const { d } = deps();
+    d.readSummary = vi.fn(async (): Promise<RenderSummary> => ({
+      id: wkSpec.id,
+      specHash: specHash(wkSpec),
+      zones: "clean",
+      files: { "reel.mp4": fileHash(VIDEO), "cover.png": fileHash(COVER) },
+    }));
+    return d;
+  };
+
+  it("a real publish refuses to go unchecked", async () => {
+    await expect(
+      publishReel({ ...real, spec: wkRaw }, wkDeps()),
+    ).rejects.toThrow(/checked against the stored events/);
+  });
+
+  it("refuses chips that don't match the data, and uploads nothing", async () => {
+    const d = {
+      ...wkDeps(),
+      eventProblems: vi.fn(async () => [
+        '#1 Letters to Santa: when is "SAT 9 AM"; the data says "FRI to SUN"',
+      ]),
+    };
+    await expect(publishReel({ ...real, spec: wkRaw }, d)).rejects.toThrow(
+      /doesn't match the events data/,
+    );
+    expect(d.upload).not.toHaveBeenCalled();
+  });
+
+  it("publishes when the data agrees", async () => {
+    const d = { ...wkDeps(), eventProblems: vi.fn(async () => []) };
+    const r = await publishReel({ ...real, spec: wkRaw }, d);
+    expect(r.emailed).toBe(true);
+    expect(d.eventProblems).toHaveBeenCalledOnce();
   });
 });

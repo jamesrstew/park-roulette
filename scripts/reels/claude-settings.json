@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "deny": [
+      "Agent",
+      "Task",
+      "RemoteTrigger",
+      "SendMessage",
+      "ListAgents",
+      "PushNotification",
+      "DesignSync",
+      "EnterWorktree",
+      "CronCreate",
+      "Monitor",
+      "Workflow",
+      "Skill",
+      "ToolSearch",
+      "Bash(cd:*)",
+      "Bash(git:*)",
+      "Bash(vercel:*)",
+      "Bash(curl:*)",
+      "WebFetch",
+      "WebSearch"
+    ]
+  },
+  "disableAllHooks": true
+}

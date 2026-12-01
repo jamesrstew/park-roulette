@@ -34,6 +34,36 @@ export type RenderSummary = {
   files?: { "reel.mp4"?: string; "cover.png"?: string };
 };
 
+/**
+ * Why a render can't go out (null when it can): it must be this spec's,
+ * finished, clean, and (given the files) these exact bytes. publishReel
+ * and the scheduled run's polish check (scripts/reels/check-render.mts).
+ */
+export function renderProblem(
+  spec: ReelSpec,
+  summary: RenderSummary | null,
+  outDir: string,
+  files?: { video: Uint8Array; cover: Uint8Array },
+): string | null {
+  if (!summary || summary.id !== spec.id)
+    return `No finished render of ${spec.id} in ${outDir} (run pnpm reel:render first)`;
+  if (summary.zones !== "clean")
+    return "That render has ink under Instagram's overlays; fix and re-render";
+  if (summary.specHash !== specHash(spec))
+    return "The spec changed since it was rendered (a line was edited?): re-render it first, so the video says what the page says";
+  if (
+    files &&
+    (summary.files?.["reel.mp4"] !== fileHash(files.video) ||
+      summary.files?.["cover.png"] !== fileHash(files.cover))
+  )
+    return "reel.mp4 or cover.png isn't the file that render made (a render stopped partway, or a file was swapped): re-render it";
+  return null;
+}
+
+/** One email per reel version, however often it's retried (Resend). */
+export const reelEmailKey = (id: string, version: number) =>
+  `reel-${id}-v${version}`;
+
 export type UpsertInput = {
   spec: ReelSpec;
   week: string;
@@ -58,12 +88,18 @@ export type PublishDeps = {
   upsert: (
     o: UpsertInput,
   ) => Promise<{ replaced: string[]; version: number; rewrote: number[] }>;
-  send: (email: {
-    subject: string;
-    text: string;
-    html: string;
-  }) => Promise<boolean>;
+  /** The key makes a retry of the same version's email a no-op at Resend. */
+  send: (
+    email: {
+      subject: string;
+      text: string;
+      html: string;
+    },
+    idempotencyKey: string,
+  ) => Promise<boolean>;
   log: (line: string) => void;
+  /** A weekend spec against the stored events (empty: it matches). */
+  eventProblems?: (spec: ReelSpec) => Promise<string[]>;
 };
 
 export type PublishResult = {
@@ -125,33 +161,36 @@ export async function publishReel(
   const problems = renderProblems(spec, o.isIcon);
   if (problems.length)
     throw new Error(`The spec isn't finished: ${problems.join("; ")}`);
+  // A weekend reel's chips must be what the stored events say, today
+  // (lib/reels/events.ts weekendDataProblems): a real publish never goes
+  // without that check.
+  if (spec.kind === "weekend") {
+    if (!d.eventProblems) {
+      if (!o.dryRun)
+        throw new Error(
+          "A weekend reel is checked against the stored events before it goes: run it with the production database",
+        );
+      d.log("(dry run: the events weren't checked against the database)");
+    } else {
+      const bad = await d.eventProblems(spec);
+      if (bad.length)
+        throw new Error(
+          `The weekend reel doesn't match the events data: ${bad.join("; ")}. Draft it again (--source events --force); never retype a time or place`,
+        );
+    }
+  }
   const week = spec.week ?? mondayOf(o.now ?? new Date());
 
   // The render: this spec, clean, finished, and these exact bytes.
   const summary = await d.readSummary(o.outDir);
-  if (!summary || summary.id !== spec.id)
-    throw new Error(
-      `No finished render of ${spec.id} in ${o.outDir} (run pnpm reel:render first)`,
-    );
-  if (summary.zones !== "clean")
-    throw new Error(
-      "That render has ink under Instagram's overlays; fix and re-render",
-    );
-  if (summary.specHash !== specHash(spec))
-    throw new Error(
-      "The spec changed since it was rendered (a line was edited?): re-render it first, so the video says what the page says",
-    );
+  const early = renderProblem(spec, summary, o.outDir);
+  if (early) throw new Error(early);
   const [video, cover] = await Promise.all([
     d.readFile(`${o.outDir}/reel.mp4`),
     d.readFile(`${o.outDir}/cover.png`),
   ]);
-  if (
-    summary.files?.["reel.mp4"] !== fileHash(video) ||
-    summary.files?.["cover.png"] !== fileHash(cover)
-  )
-    throw new Error(
-      "reel.mp4 or cover.png isn't the file that render made (a render stopped partway, or a file was swapped): re-render it",
-    );
+  const late = renderProblem(spec, summary, o.outDir, { video, cover });
+  if (late) throw new Error(late);
 
   // What's there now: the upsert checks it again, under a lock.
   const before = await d.state(spec.id);
@@ -203,7 +242,7 @@ export async function publishReel(
     d.log(
       `(dry run) the email, not sent:\nSubject: ${email.subject}\n\n${email.text}`,
     );
-  else emailed = await d.send(email);
+  else emailed = await d.send(email, reelEmailKey(spec.id, plan.version));
 
   return {
     id: spec.id,

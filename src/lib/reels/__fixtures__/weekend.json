@@ -1,0 +1,96 @@
+{
+  "id": "2026-11-30-weekend",
+  "kind": "weekend",
+  "theme": "crayon",
+  "week": "2026-11-30",
+  "topic": "weekend",
+  "source": "events",
+  "title": "Our *weekend*\nin Bend",
+  "sub": "Dec 4 to 6",
+  "hook": "4 things we'd\ndo with the kids.",
+  "end": "Send this to your\nweekend crew.",
+  "items": [
+    {
+      "n": 1,
+      "slug": "letters-to-santa-old-mill-district",
+      "name": "Letters to Santa",
+      "icon": "mail",
+      "say": "Our kids would\nwrite the longest\nwish list in Bend.",
+      "facts": [
+        "Kids write out their holiday wish lists and drop them in one of three special mailboxes around the district so Santa can mail back a reply.",
+        "Kids: Kids drop their wish lists in special mailboxes for Santa",
+        "When: Nov 27 to Dec 13",
+        "Where: Old Mill District, Bend",
+        "Setting: outdoor"
+      ],
+      "kind": "event",
+      "when": "ALL WEEKEND",
+      "where": "Old Mill District",
+      "asListed": "Letters to Santa"
+    },
+    {
+      "n": 2,
+      "slug": "sticker-creation-101-central-library-2026",
+      "name": "Sticker Creation 101",
+      "icon": "star",
+      "say": "We'd turn their\ndoodles into\nstickers for\nthe fridge.",
+      "facts": [
+        "Kids turn their own drawings or paper scraps into winter stickers with help and supplies from the library.",
+        "Kids: Kids turn their own drawings into winter stickers",
+        "When: Fri, Dec 4 · 3 pm to 4:30 pm",
+        "Where: Central Library, Bend",
+        "Ages: ages 4+",
+        "Setting: indoor"
+      ],
+      "kind": "event",
+      "when": "FRI 3 PM",
+      "where": "Central Library",
+      "asListed": "Sticker Creation 101"
+    },
+    {
+      "n": 3,
+      "slug": "celebrate-walt-disney-teal-tea-art-lounge-2026",
+      "name": "Celebrate Walt Disney",
+      "icon": "pencil",
+      "say": "Our kids would\ncome home drawing\ncartoons all week.",
+      "facts": [
+        "Kids learn to draw cartoon characters in a classic animation style during a birthday-themed art class.",
+        "Kids: Kids learn to draw cartoon characters in a classic animation style",
+        "When: Sat, Dec 5 · 10 am to 11 am",
+        "Where: TEAL Tea + Art Lounge, Bend",
+        "Ages: Ages 7 thru teens",
+        "Cost (never on screen): $20 to $40",
+        "Setting: indoor"
+      ],
+      "kind": "event",
+      "when": "SAT 10 AM",
+      "where": "TEAL Tea + Art Lounge",
+      "asListed": "Celebrate Walt Disney"
+    },
+    {
+      "n": 4,
+      "slug": "community-christmas-tree-lighting-brandis-square",
+      "name": "Tree Lighting",
+      "icon": "tree",
+      "say": "We'd stay for\nthe choirs and\nwatch the tree\nlight up.",
+      "facts": [
+        "Families gather downtown to watch the big tree light up, snap their own photos with Santa and listen to choirs sing.",
+        "Kids: Families watch the big tree light up and listen to choirs sing",
+        "When: Sat, Dec 5 · 5 pm to 7:30 pm",
+        "Where: Brandis Square, Bend",
+        "Setting: outdoor"
+      ],
+      "kind": "event",
+      "when": "SAT 5 PM",
+      "where": "Brandis Square",
+      "asListed": "Community Christmas Tree Lighting"
+    }
+  ],
+  "caption": "4 things we'd do with the kids in Bend this weekend.\n\nLetters to Santa: all weekend, Old Mill District\nSticker Creation 101: Fri 3 pm, Central Library\nCelebrate Walt Disney: Sat 10 am, TEAL Tea + Art Lounge\nTree Lighting: Sat 5 pm, Brandis Square\n\nWhat's your family doing this weekend? Tell us and we'll add it to the list.\n\n#bendoregon #bendparents #centraloregon #bendkids #thingstodoinbend",
+  "songMood": "Cozy and bouncy, like a Friday afternoon with cocoa.",
+  "songIdeas": [
+    "cozy winter acoustic",
+    "happy holiday ukulele",
+    "jingle bells instrumental"
+  ]
+}

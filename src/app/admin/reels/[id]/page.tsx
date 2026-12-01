@@ -16,8 +16,10 @@ import { CrayonLoading } from "@/components/Loading";
 import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
-import { plainTitle, showOrder } from "@/lib/reels/spec";
+import { reelName, showOrder } from "@/lib/reels/spec";
+import { ReelNumbers } from "@/components/admin/ReelNumbers";
 import { getReel, specOf } from "@/lib/reels/store";
+import { beatMarks } from "@/lib/reels/timeline";
 
 export const metadata: Metadata = {
   title: "Reel",
@@ -108,6 +110,37 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   // What James's phone saves it as: the stored file's own name.
   const file = (p: string) => p.split("/").pop()!;
   const posted = row.status === "posted";
+  const now = new Date();
+  const today = (d: Date) =>
+    d.toLocaleDateString("en-CA", { timeZone: PACIFIC });
+  // The big "Posted!" is for the day it went up; after that, a chip.
+  const justPosted =
+    posted && !!row.postedAt && today(row.postedAt) === today(now);
+  // "This week's" only while it's the reel for now (its week, or the week
+  // before it starts); an older one is just "Our reel".
+  const weekEnds = Date.parse(`${row.week}T12:00:00Z`) + 7 * 86_400_000;
+  const current = weekEnds > now.getTime();
+  // The reel's beats in seconds, so watch time reads as "until #4".
+  const { seconds, beats } = beatMarks(spec);
+  const numbers = (
+    <Suspense
+      fallback={<p className="text-center text-sm text-ink-soft">Counting…</p>}
+    >
+      <ReelNumbers
+        id={row.id}
+        posted={posted}
+        postedAt={row.postedAt}
+        igPostedAt={row.igPostedAt}
+        igMediaId={row.igMediaId}
+        igPermalink={row.igPermalink}
+        igGone={!!row.igGoneAt}
+        now={now}
+        kind={spec.kind}
+        seconds={seconds}
+        beats={beats}
+      />
+    </Suspense>
+  );
   const rewrote = new Set(row.rewrote);
   const lines: Line[] = showOrder(spec)
     .map((i) => ({
@@ -170,7 +203,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           label="Save cover"
           color="purple"
           thumb={cover}
-          help="Tap Share, then Save Image. In Instagram: Edit cover, then Add from camera roll. It never gives away #1."
+          help={`Tap Share, then Save Image. In Instagram: Edit cover, then Add from camera roll.${spec.kind === "countdown" ? " It never gives away #1." : ""}`}
         />
         <CopyButton
           text={row.caption}
@@ -247,16 +280,18 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           <Icon name="arrow_left" size={18} /> All reels
         </Link>
         <PageTitle
-          lead="This week's"
+          lead={current ? "This week's" : "Our"}
           accent="reel"
           color="red"
           underline="yellow"
-          subtitle={plainTitle(spec.title).replace(/\n/g, " ")}
+          subtitle={reelName(spec)}
         />
         <p className="flex flex-wrap items-center justify-center gap-2 text-sm text-ink-soft">
-          <span>Week of {dayLabel(row.week)}</span>
+          {posted && row.postedAt ? null : (
+            <span>Week of {dayLabel(row.week)}</span>
+          )}
           {posted && row.postedAt ? (
-            <span className="chip bg-crayon-green text-base text-white">
+            <span className="inline-flex items-center gap-1 rounded-full border-2 border-crayon-green px-2.5 py-0.5 text-base font-bold text-crayon-green">
               <Icon name="stamp" size={16} /> Posted{" "}
               {row.postedAt.toLocaleDateString("en-US", {
                 month: "short",
@@ -273,24 +308,27 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
 
       {posted ? (
         <>
-          <section className="doodle-box flex flex-col items-center gap-3 p-5 text-center">
-            <Icon name="stamp" size={64} className="animate-float" />
-            <h2 className="font-hand text-4xl">Posted! High five.</h2>
-            <p className="text-ink-soft">
-              Next reel lands {nextThursday(new Date())}.
-            </p>
-            <Link
-              href="/admin/reels"
-              className="crayon-btn wax w-full bg-crayon-yellow text-xl"
-            >
-              <Icon name="video" size={26} /> All reels
-            </Link>
-            <PostedButton id={row.id} posted />
-          </section>
+          {justPosted ? (
+            <section className="doodle-box flex flex-col items-center gap-3 p-5 text-center">
+              <Icon name="stamp" size={64} className="animate-float" />
+              <h2 className="font-hand text-4xl">Posted! High five.</h2>
+              <p className="text-ink-soft">
+                Next reel lands {nextThursday(now)}.
+              </p>
+              <Link
+                href="/admin/reels"
+                className="crayon-btn wax w-full bg-crayon-yellow text-xl"
+              >
+                <Icon name="video" size={26} /> All reels
+              </Link>
+            </section>
+          ) : null}
+          {numbers}
           <Fold label="Everything for this reel">
             {watch}
             {check}
             {grab}
+            <PostedButton id={row.id} posted />
           </Fold>
         </>
       ) : (

@@ -10,7 +10,8 @@ import type { ReelSpec } from "./spec";
  * ("And #1 is..."), #1 written and circled (1.8 s), its card 5.2 s, and
  * the end 3.4 s: 37.4 s in all.
  *
- * Weekend: a hook card 2.6 s, each event's card 4.6 s, an end card 3.4 s.
+ * Weekend: a hook card 2.6 s, each event's card 4.6 s, and an end card
+ * that holds 5.5 s (it's the one people screenshot): about 26.5 s.
  * No ranks and no list.
  */
 
@@ -32,7 +33,7 @@ export function plan(spec: Pick<ReelSpec, "kind" | "items">): Beat[] {
     return [
       { kind: "hook", s: 2.6 },
       ...order.map((i) => ({ kind: "card" as const, s: 4.6, n: i.n })),
-      { kind: "end", s: 3.4 },
+      { kind: "end", s: 5.5 },
     ];
   }
   const out: Beat[] = [{ kind: "hook", s: 2.6 }];
@@ -60,7 +61,9 @@ export type FrameState =
     }
   | { screen: "card"; n: number; t: number }
   /** Weekend's hook and end cards: t seconds into the beat. */
-  | { screen: "hook" | "end"; t: number };
+  | { screen: "hook" | "end"; t: number }
+  /** The weekend cover: its own design for the profile grid. */
+  | { screen: "cover" };
 
 export type Frame = FrameState & { seed: number };
 
@@ -115,10 +118,13 @@ function state(
   };
 }
 
-/** The cover: the hook, settled, with the ranking hidden. */
+/**
+ * The cover: the countdown's hook, settled, with the ranking hidden; the
+ * weekend's own grid-sized design (two giant words, the dates, a doodle).
+ */
 export function cover(spec: Pick<ReelSpec, "kind">): Frame {
   return spec.kind === "weekend"
-    ? { screen: "hook", t: 2, seed: 1 }
+    ? { screen: "cover", seed: 1 }
     : { screen: "list", rows: {}, call: "hook", callTop: 1120, seed: 1 };
 }
 
@@ -130,4 +136,34 @@ export function settled(spec: Pick<ReelSpec, "kind" | "items">) {
     f += sec(b.s);
     return { beat: b, frame: at };
   });
+}
+
+const ORDINAL = ["", "first", "second", "third", "fourth", "fifth"];
+
+/**
+ * Where each card starts, in seconds, and the reel's length: how the
+ * reel page says how far people watched ("until #4", "until the second
+ * event", "until the end card"). The hook has no label.
+ */
+export function beatMarks(spec: Pick<ReelSpec, "kind" | "items">): {
+  seconds: number;
+  beats: { label: string | null; start: number }[];
+} {
+  const beats: { label: string | null; start: number }[] = [];
+  let t = 0;
+  for (const b of plan(spec)) {
+    const start = +t.toFixed(2);
+    if (b.kind === "hook") beats.push({ label: null, start });
+    else if (b.kind === "card")
+      beats.push({
+        label:
+          spec.kind === "countdown"
+            ? `#${b.n}, the ${ORDINAL[6 - b.n]} park`
+            : `the ${ORDINAL[b.n]} event`,
+        start,
+      });
+    else if (b.kind === "end") beats.push({ label: "the end card", start });
+    t += b.s;
+  }
+  return { seconds: +t.toFixed(2), beats };
 }

@@ -1,4 +1,5 @@
 import { appSecretProof, IG_GRAPH } from "@/lib/news/igapi";
+import { type IgMedia, REEL_METRICS } from "@/lib/reels/insights";
 
 /**
  * The Instagram Graph API calls the publisher and the keyword DMs make
@@ -758,6 +759,71 @@ export async function postInsights(
   } catch {
     return null;
   }
+}
+
+/** Our recent media, newest first (one page; enough to match a week's reel). */
+export async function recentMedia(
+  o: GraphOpts,
+  limit = 50,
+): Promise<IgMedia[]> {
+  const r = await call<{ data?: IgMedia[] }>(
+    "GET",
+    `${o.igUserId}/media`,
+    {
+      fields: "id,caption,media_type,media_product_type,timestamp,permalink",
+      limit,
+    },
+    o,
+  );
+  return (r.data ?? []).filter((m) => typeof m?.id === "string");
+}
+
+/**
+ * One Reel's lifetime numbers so far (lib/reels/insights.ts REEL_METRICS).
+ * All in one call; if Meta refuses the set (a metric renamed or retired:
+ * code 100), each metric is asked alone and the refused ones come back
+ * null. Other errors (a bad token, a deleted Reel) throw.
+ */
+export async function reelInsights(
+  o: GraphOpts,
+  mediaId: string,
+  metrics: readonly string[] = REEL_METRICS,
+): Promise<{ numbers: Record<string, number | null>; refused: string[] }> {
+  type R = { data?: { name?: string; values?: { value?: number }[] }[] };
+  const read = (r: R, n: string) => {
+    const v = r.data?.find((d) => d.name === n)?.values?.[0]?.value;
+    return typeof v === "number" ? v : null;
+  };
+  try {
+    const r = await call<R>(
+      "GET",
+      `${mediaId}/insights`,
+      { metric: metrics.join(",") },
+      o,
+    );
+    return {
+      numbers: Object.fromEntries(metrics.map((m) => [m, read(r, m)])),
+      refused: [],
+    };
+  } catch (e) {
+    if (!(e instanceof GraphError) || e.code !== 100 || objectGone(e)) throw e;
+  }
+  const numbers: Record<string, number | null> = {};
+  const refused: string[] = [];
+  for (const m of metrics) {
+    try {
+      numbers[m] = read(
+        await call<R>("GET", `${mediaId}/insights`, { metric: m }, o),
+        m,
+      );
+    } catch (e) {
+      if (!(e instanceof GraphError) || e.code !== 100 || objectGone(e))
+        throw e;
+      numbers[m] = null;
+      refused.push(m);
+    }
+  }
+  return { numbers, refused };
 }
 
 /** The Facebook Page's followers (a plain field: no extra permission). */
