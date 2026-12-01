@@ -176,8 +176,18 @@ describe("the places a plan offers", () => {
   });
 
   it("a park with no place id is listed with no id (unknown, no request)", () => {
-    const [wp] = planPlaces(plan(), CATALOG);
-    expect(wp.ref).toBe("park:pine-nursery-park-bend");
+    const [wp] = planPlaces(
+      plan({
+        wheel_pick: {
+          ...plan().wheel_pick!,
+          slug: "no-such-park",
+          name: "No Such Park",
+          url: "https://parkroulette.quest/parks/no-such-park",
+        },
+      }),
+      CATALOG,
+    );
+    expect(wp.ref).toBe("park:no-such-park");
     expect(wp.placeId ?? null).toBeNull();
   });
 });
