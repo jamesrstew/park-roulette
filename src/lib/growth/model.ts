@@ -585,7 +585,7 @@ export const METRICS: readonly MetricDef[] = [
     "Health",
     "flow",
     "places_usage",
-    "Text Search and Place Details requests this week, familiarity's included (60, 20 and 40 a day are the caps).",
+    "Text Search and Place Details requests this week, familiarity's included (searches 60, pairing details 20 and familiarity 60 a day are the caps).",
   ),
   m(
     "places_peak_pct",

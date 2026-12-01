@@ -317,7 +317,7 @@ async function tiers() {
     return;
   }
   // Every read is counted in places_familiarity_usage like the app's own
-  // (the same 40 a day and 800 a month), so this needs the database the
+  // (the app's day and month caps), so this needs the database the
   // app uses: run it with the production DATABASE_URL.
   if (!process.env.DATABASE_URL) {
     console.error(
