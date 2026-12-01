@@ -29,18 +29,20 @@ describe("park place ids (data/parks.json)", () => {
 });
 
 describe("venue place ids (data/news-catalog.json)", () => {
-  it("are Google place ids, one venue each, and agree with indoor-places.json", () => {
+  it("are Google place ids, one place each, and agree with indoor-places.json", () => {
     const venues = catalog.venues as {
       id: string;
       name: string;
       town: string;
       place_id?: string | null;
     }[];
+    const parkIds = new Set(ids.map((p) => p.place_id));
     const seen = new Map<string, string>();
     for (const v of venues) {
       if (!v.place_id) continue;
       expect(v.place_id, v.id).toMatch(/^ChIJ[\w-]+$/);
       expect(seen.get(v.place_id), `${v.id} shares an id`).toBeUndefined();
+      expect(parkIds.has(v.place_id), `${v.id} has a park's id`).toBe(false);
       seen.set(v.place_id, v.id);
       const derived = venuePlaceId({ ...v, place_id: null });
       if (derived) expect(derived, v.id).toBe(v.place_id);
