@@ -130,13 +130,15 @@ async function main() {
     source === "indoor"
       ? indoorCandidates(json<IndoorRow[]>("data/indoor-places.json"))
       : parkCandidates(json<ParkRow[]>("data/parks.json"), PROFILES, month);
-  const t = await tiers(cands);
-  const picks = rank(cands, {
-    topic: readTopic(topic),
-    favorites: favorites[source] ?? [],
-    tiers: t,
-    count,
-  });
+  const o = { topic: readTopic(topic), favorites: favorites[source] ?? [] };
+  // Tiers only break ties, so at most 20 lookups a draft: the best fits
+  // past the favorites (who lead anyway). The rest stay unknown.
+  const t = await tiers(
+    rank(cands, { ...o, count: 20 + o.favorites.length }).filter(
+      (c) => !o.favorites.includes(c.slug),
+    ),
+  );
+  const picks = rank(cands, { ...o, tiers: t, count });
   if (picks.length < count)
     fail(
       `only ${picks.length} places fit "${topic}" (${picks.map((p) => p.name).join(", ") || "none"}). Try a broader topic or another source.`,

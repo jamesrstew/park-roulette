@@ -15,9 +15,12 @@ import { pacific } from "@/lib/news/time";
  * most. Google gives 1,000 Enterprise requests a month free, and the park
  * pairings' opening hours (social/places.ts placeHours) share that SKU,
  * so 800 leaves them room. A normal week needs a few dozen (a plan's
- * handful of places, a few full checks).
+ * handful of places, a few full checks). Parks have ids now, so a busy
+ * Thursday of checks can pass 40. Google allows about 100 Place Details
+ * a day across the app, and the pairing name refresh (20) and opening
+ * hours (about 15 a make) share it: 60 + 20 + 15 stays under.
  */
-export const FAMILIARITY_PER_DAY = 40;
+export const FAMILIARITY_PER_DAY = 60;
 export const FAMILIARITY_PER_MONTH = 800;
 
 /**
