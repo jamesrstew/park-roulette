@@ -284,6 +284,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   let q: (s: string) => Promise<Record<string, unknown>[]>;
   const fetchImpl = meta as unknown as typeof fetch;
 
+  // Parks have real place ids (data/parks.json): with no key, familiarity
+  // never reaches Google, even if the shell running the tests has one.
+  // Tests that need a key set their own.
+  beforeEach(() => {
+    delete process.env.GOOGLE_PLACES_KEY;
+  });
+
   beforeAll(async () => {
     process.env.DATABASE_URL = URL_;
     process.env.IG_ACCESS_TOKEN = "test-token";
@@ -718,8 +725,8 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       LARKSPUR_PHOTO,
     );
     expect(plan.post_parks[0].photo?.check).toBe("people");
-    // Familiarity rides along live; a park with no place id is unknown,
-    // and the guidance is in the rules.
+    // Familiarity rides along live; with no key it's unknown, and the
+    // guidance is in the rules.
     expect(plan.post_parks[0].familiarity).toBeNull();
     expect(["ok", "no_key"]).toContain(plan.familiarity_status);
     expect(plan.rules.familiarity.staple).toMatch(
