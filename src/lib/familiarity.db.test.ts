@@ -1,4 +1,5 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Alert } from "./alerts";
 import type { FamiliarPlace } from "./familiarity";
 import type { Plan } from "./news/plan-types";
 
@@ -9,6 +10,12 @@ import type { Plan } from "./news/plan-types";
  */
 const URL_ = process.env.TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
+
+const alerts: Alert[] = [];
+vi.mock("./alerts", async (orig) => ({
+  ...(await orig<typeof import("./alerts")>()),
+  alertLater: (a: Alert) => alerts.push(a),
+}));
 
 let calls = 0;
 const google = (async () => {
@@ -40,6 +47,7 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
   });
   beforeEach(async () => {
     calls = 0;
+    alerts.length = 0;
     await q(
       "truncate places_familiarity_usage, places_usage, news_plans, visits, explorers, crews, parks restart identity cascade",
     );
@@ -52,6 +60,7 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
       { fetchImpl: google, key: "k" },
     );
     expect(f.status).toBe("ok");
+    expect(alerts).toEqual([]);
     expect(Object.fromEntries(f.tiers)).toEqual({
       "park:pine-nursery-park-bend": "known",
       "venue:x": "known",
@@ -102,6 +111,11 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     expect(f.status).toBe("budget");
     expect(f.tiers.get("park:pine-nursery-park-bend")).toBeNull();
     expect(calls).toBe(0);
+    // James hears once a day (the alert's key), not silence.
+    expect(alerts.at(-1)).toMatchObject({
+      key: "familiarity:budget:day:2026-12-03",
+      subject: "Familiarity lookups paused for today",
+    });
   });
 
   it("a spent month (800, under Google's free 1,000): unknown, with no request", async () => {
@@ -115,6 +129,12 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     });
     expect(f.status).toBe("budget");
     expect(calls).toBe(0);
+    // Once a month, not every day until the 1st.
+    expect(alerts.at(-1)).toMatchObject({
+      key: "familiarity:budget:month:2026-12",
+      subject: "Familiarity lookups paused for the month",
+      everyMinutes: 31 * 24 * 60,
+    });
   });
 
   it("before its migration (no table): unknown, nothing fetched, nothing thrown", async () => {
@@ -127,6 +147,11 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
       expect(f.status).toBe("budget");
       expect(f.tiers.get("park:pine-nursery-park-bend")).toBeNull();
       expect(calls).toBe(0);
+      // A real problem, said as one (not "hit its cap").
+      expect(alerts.at(-1)).toMatchObject({
+        key: "familiarity:budget:unavailable:2026-12-03",
+        subject: "Familiarity lookups: the usage table can't be read",
+      });
     } finally {
       await q("alter table pfu_hidden rename to places_familiarity_usage");
     }
@@ -139,6 +164,7 @@ describe.skipIf(!local)("place familiarity, against Postgres", () => {
     });
     expect(f.status).toBe("no_key");
     expect(calls).toBe(0);
+    expect(alerts).toEqual([]);
     expect(await q("select * from places_familiarity_usage")).toEqual([]);
   });
 
