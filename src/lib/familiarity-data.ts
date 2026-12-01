@@ -9,7 +9,13 @@ import {
   type Tier,
   tiersFor,
 } from "@/lib/familiarity";
-import { familiarityBudget } from "@/lib/familiarity-budget";
+import {
+  FAMILIARITY_PER_DAY,
+  FAMILIARITY_PER_MONTH,
+  familiarityBudget,
+} from "@/lib/familiarity-budget";
+import { type Alert, alertLater } from "@/lib/alerts";
+import { pacific } from "@/lib/news/time";
 
 export {
   FAMILIARITY_PER_DAY,
@@ -60,7 +66,8 @@ export type Familiarity = {
  * Tiers for these places, now: our stamps, then one counted Place Details
  * read per place id (each read once). Never throws: anything that goes
  * wrong is a null tier and a status saying why. Keep the result only for
- * this request.
+ * this request. A spent budget tells James (budgetAlert): plans, checks
+ * and drafts quietly go without tiers until it's back.
  */
 export async function familiarityFor(
   places: readonly FamiliarPlace[],
@@ -77,16 +84,24 @@ export async function familiarityFor(
         ? { ...p, families: fam.get(p.ref.replace(/^park:/, "")) ?? 0 }
         : p,
     );
+    const budget = familiarityBudget(now);
+    let spent = "";
     const lookup = familiarityLookup({
       key: "key" in opts ? opts.key : process.env.GOOGLE_PLACES_KEY,
       fetchImpl: opts.fetchImpl,
-      spend: familiarityBudget(now),
+      spend: () =>
+        budget().catch((e: unknown) => {
+          spent = (e as Error).message;
+          throw e;
+        }),
       // Never holds up a plan: nothing runs past 10 s (about 150 ms
       // each, normally); one in flight then is aborted.
       deadline: Date.now() + 10_000,
     });
     const tiers = await tiersFor(withFamilies, lookup);
-    return { tiers, status: lookup.status() };
+    const status = lookup.status();
+    if (status === "budget") alertLater(budgetAlert(spent, now));
+    return { tiers, status };
   } catch (e) {
     console.error("[familiarity] failed", (e as Error)?.message);
     return {
@@ -94,4 +109,37 @@ export async function familiarityFor(
       status: "api_error",
     };
   }
+}
+
+const UNTIL =
+  "Plans, checks and drafts go without staple tiers until then (the writers use neutral words).";
+
+/**
+ * One email per reason: a spent day once that day, a spent month once
+ * that month, a budget that can't be read once a day (that one is a
+ * real problem).
+ */
+export function budgetAlert(reason: string, now: Date): Alert {
+  const day = pacific(now).date;
+  if (reason === "Day spent")
+    return {
+      key: `familiarity:budget:day:${day}`,
+      subject: "Familiarity lookups paused for today",
+      text: `Used today's ${FAMILIARITY_PER_DAY} place-familiarity lookups; they're back at midnight Pacific. ${UNTIL}`,
+      everyMinutes: 24 * 60,
+    };
+  if (reason === "Month spent")
+    return {
+      key: `familiarity:budget:month:${day.slice(0, 7)}`,
+      subject: "Familiarity lookups paused for the month",
+      text: `Used this month's ${FAMILIARITY_PER_MONTH} place-familiarity lookups; they're back on the 1st. ${UNTIL}`,
+      // The window, not the key, throttles: a month's, so one email.
+      everyMinutes: 31 * 24 * 60,
+    };
+  return {
+    key: `familiarity:budget:unavailable:${day}`,
+    subject: "Familiarity lookups: the usage table can't be read",
+    text: `Couldn't read places_familiarity_usage (${reason || "budget"}), so no place-familiarity lookups ran. Check the database and that its migration has run. ${UNTIL}`,
+    everyMinutes: 24 * 60,
+  };
 }
