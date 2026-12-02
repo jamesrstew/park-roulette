@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { listProblems, softWhen } from "./list-format";
+
+export { softWhen };
 
 /**
  * A reel spec: everything a reel says, in one JSON file
@@ -13,7 +16,8 @@ import { z } from "zod";
  * the render fails. In the title, *one word* gets the yellow highlight.
  */
 
-export const REEL_KINDS = ["countdown", "weekend"] as const;
+/** A list reel ("This weekend with kids") is made from data alone. */
+export const REEL_KINDS = ["countdown", "weekend", "list"] as const;
 export type ReelKind = (typeof REEL_KINDS)[number];
 
 /** Only "crayon" is built. "snow" and "map" are TODO hooks for later looks. */
@@ -58,8 +62,11 @@ export function isMonday(day: string): boolean {
 const Text = z.string();
 
 export const ReelItem = z.strictObject({
-  /** Rank (countdown: 1..5, #1 is the top) or order (weekend: 1..4). */
-  n: z.number().int().min(1).max(5),
+  /**
+   * Rank (countdown: 1..5, #1 is the top) or order (weekend: 1..4; list:
+   * 1..15, in page order).
+   */
+  n: z.number().int().min(1).max(15),
   kind: z.enum(ITEM_KINDS).default("park"),
   /** parks.json / indoor-places.json / kid_events slug, when there is one. */
   slug: z.string().optional(),
@@ -82,6 +89,16 @@ export const ReelItem = z.strictObject({
   asListed: z.string().optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
+  /**
+   * List events, raw from data (publish compares them exactly): the
+   * weekend days it's scheduled on and its venue's town.
+   */
+  days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+  town: z.string().optional(),
+  /** List events: the time and place as the page shows them (made from data). */
+  meta: z.string().optional(),
+  /** List events: 1 is the best (the first kept when time or room runs out). */
+  rank: z.number().int().min(1).optional(),
 });
 export type ReelItem = z.infer<typeof ReelItem>;
 
@@ -108,7 +125,17 @@ export const ReelSpec = z.strictObject({
   /** The beat before #1 (countdown only). */
   drum: Text.default("And #1 is..."),
   end: Text,
-  items: z.array(ReelItem).min(1).max(5),
+  items: z.array(ReelItem).min(1).max(15),
+  /** A list reel's pages: a day, its events (by n), a later day's footer. */
+  pages: z
+    .array(
+      z.strictObject({
+        day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        items: z.array(z.number().int().min(1)).min(1),
+        footer: z.string().optional(),
+      }),
+    )
+    .optional(),
   caption: Text,
   songMood: Text,
   songIdeas: z.array(z.string()).default([]),
@@ -163,22 +190,6 @@ export function weekendLabel(w: { from: string; to: string }): string {
 }
 
 /**
- * A when chip in caption case: "SAT 10 AM" is "Sat 10 am", and "ALL
- * WEEKEND · 11AM–4PM" is "all weekend 11am–4pm".
- */
-export function softWhen(when: string): string {
-  return when
-    .replace(/ · /g, " ")
-    .split(" ")
-    .map((t) =>
-      /^(MON|TUE|WED|THU|FRI|SAT|SUN)$/.test(t)
-        ? t[0] + t.slice(1).toLowerCase()
-        : t.toLowerCase(),
-    )
-    .join(" ");
-}
-
-/**
  * One event's line in a weekend reel's caption, made from its chips
  * ("Tree Lighting: Sat 5 pm, Brandis Square"). The caption must carry
  * each one exactly, so a time or place is never retyped there either.
@@ -210,12 +221,34 @@ export const linesOf = (s: string) => s.split("\n");
 export const plainTitle = (s: string) => s.replace(/\*/g, "");
 
 /**
+ * What scripts/reels/check-week.mts prints: the id the drafter gives the
+ * week's weekend or list reel (<Monday>-weekend, <Monday>-list), whether
+ * that reel exists and really is of that kind, and whether the given
+ * week already has a top 5 (a weekend or list reel isn't one; a spec
+ * that doesn't parse isn't anything).
+ */
+export function weekCheck(o: {
+  week: string;
+  kind: "weekend" | "list";
+  row: { kind: ReelKind | undefined; version: number } | null;
+  /** The kinds of the countdown week's reels (null: none asked). */
+  countdownWeek: (ReelKind | undefined)[] | null;
+}) {
+  return {
+    id: `${o.week}-${o.kind}`,
+    exists: o.row?.kind === o.kind,
+    version: o.row?.version ?? null,
+    countdown: (o.countdownWeek ?? []).some((k) => k === "countdown"),
+  };
+}
+
+/**
  * A reel's name on James's pages, one line: its title, and for a weekend
- * reel (the same title every week) its dates ("Our weekend in Bend, Dec 4
- * to 6").
+ * or list reel (the same title every week) its dates ("Our weekend in
+ * Bend, Dec 4 to 6", "This weekend, Dec 4–6").
  */
 export const reelName = (spec: Pick<ReelSpec, "title" | "kind" | "sub">) =>
-  `${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind === "weekend" && spec.sub ? `, ${spec.sub}` : ""}`;
+  `${plainTitle(spec.title).replace(/\n/g, " ")}${spec.kind !== "countdown" && spec.sub ? `, ${spec.sub}` : ""}`;
 
 /** Items in the order they're shown: #5 first in a countdown. */
 export function showOrder(spec: Pick<ReelSpec, "kind" | "items">): ReelItem[] {
@@ -313,6 +346,12 @@ export function renderProblems(
       [`#${it.n} when`, it.when],
       [`#${it.n} where`, it.where],
       [`#${it.n} asListed`, it.asListed],
+      [`#${it.n} meta`, it.meta],
+      [`#${it.n} town`, it.town],
+    ]),
+    ...(spec.pages ?? []).map((p, i): [string, string | undefined] => [
+      `page ${i + 1} footer`,
+      p.footer,
     ]),
   ];
   for (const [where, v] of fields)
@@ -335,7 +374,10 @@ export function renderProblems(
       `caption names ${handles.join(", ")}: only @park_roulette goes in a caption`,
     );
 
-  if (spec.kind !== "weekend")
+  // A list reel is all data: its own checks (lib/reels/list-format.ts).
+  if (spec.kind === "list") return [...out, ...listProblems(spec, isIcon)];
+
+  if (spec.kind === "countdown")
     for (const it of spec.items)
       if (
         it.kind === "event" ||

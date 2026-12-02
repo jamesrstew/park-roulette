@@ -63,7 +63,17 @@ if (sinceFile) {
       sub: s.sub,
       week: s.week,
       items: s.items
-        .map((i) => [i.n, i.slug, i.kind, i.when, i.where, i.asListed])
+        .map((i) => [
+          i.n,
+          i.slug,
+          i.kind,
+          i.when,
+          i.where,
+          i.asListed,
+          i.town,
+          i.days,
+          i.rank,
+        ])
         .sort((a, b) => Number(a[0]) - Number(b[0])),
     });
   if (facts(before.spec) !== facts(spec))
@@ -87,4 +97,11 @@ const why = renderProblem(
 );
 if (why) no(why);
 if (!video || !cover) no("reel.mp4 or cover.png is missing");
+// A list reel goes out over B-roll from its own renderer (render-list.ts),
+// whose summary says so; any other render of it is an old one.
+if (
+  spec.kind === "list" &&
+  (summary as { kind?: string } | null)?.kind !== "list"
+)
+  no("that render isn't a list render (re-render it)");
 console.log(`check-render: ${spec.id} is finished and clean`);

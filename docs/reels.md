@@ -119,6 +119,99 @@ of upcoming events" (James, November 2026).
 - A name or title that has a numeral ("Sticker Creation 101") keeps Gochi
   Hand for its letters and Shantell Sans for its digits.
 
+## The list reel
+
+"This weekend with kids" (kind `list`, December 2026): one reel a week,
+made from verified event data alone. No line is written by anyone, so no
+Claude step makes it: every word on screen and in the caption is
+templated from data (`src/lib/reels/list-format.ts`), and the renderer
+refuses a spec that differs from what its events make.
+
+- **The events:** the Thursday newsletter's pool for Friday through Sunday,
+  ranked like the weekend reel (Bend first, one-offs and annual events
+  before weekly regulars, a real place before a town, a printed time
+  before none), less events whose youngest age is 13 or more, one per
+  program (a title stem) and one per venue on each page's day. 6 to 15
+  go. Under 6, no reel (the drafter's exit 3). Over 15: at most 5 weekly
+  regulars and 6 a day, a place kept for Redmond, Sisters and Sunriver or
+  La Pine when they have one, the rest by rank. This is the wider pool,
+  not the weekend reel's 3 or 4 picks: it never drops an event for
+  sharing a venue with another day's.
+- **Pages:** one or more per day, in day order, at most 5 events, filled
+  by measured height (1,112 px of the panel) and split evenly (6 is 3 +
+  3). An all-weekend event sits on Friday's page, and later days' pages
+  end with an "All weekend:" footer naming them. Within a day:
+  multi-day events, then by time, untimed last.
+- **Each event:** a 72 px doodle (chosen as for the weekend reel), then
+  the name (Gochi 62 px, at most two lines: the stored title, or a word
+  cut of it, never retitled) and the time and place (Shantell 600, 42 px,
+  85% ink): "10:30 AM · Central Library". The page's own day goes from
+  the time; a place that won't fit drops the venue for its town, then
+  goes to a second line. Nothing is ever under 42 px, and type never
+  shrinks: names are cut and pages split instead. The drafter measures
+  every name and line in Chrome with the reel's own fonts
+  (`scripts/reels/list.html`), and the render measures again.
+- **The look:** full-bleed B-roll under a transparent overlay. The hook
+  (2 s, complete on its first frame): the count, huge, in a red crayon
+  circle, "kid things in Bend this weekend" (the town with the most
+  events) on a taped paper chip, and the dates. Then the header ("This
+  weekend · Dec 4–6") and a 96% paper panel with a wobbling ink border
+  and tape; each page's day chip stamps on in its crayon (Friday red,
+  Saturday blue, Sunday green), events fade up 90 ms apart, and the page
+  leaves with a crayon wipe. The end card (4.5 s): "Save this for
+  Saturday.", "Send it to your co-parent.", "New list every Thursday.
+  Follow along.", one doodle and a crayon arrow toward the save button;
+  its last 0.3 s cross-fades into the hook, so the replay loops. All ink
+  stays in x 96 to 904, y 262 to 1556, checked on every overlay frame.
+- **Timing:** each page 1.6 s plus 1.5 s an event (5 s to 9.1 s), at
+  most 45 s in all (past that, the lowest-ranked event goes and the pages
+  are made again). December 4 to 6, 2026: 15 events on 4 pages (5, 5, 2
+  and 3), 35.8 s.
+- **B-roll:** clips from `REELS_BROLL_DIR` (default
+  `~/park-roulette-data/broll`), only those `approved: true` in its
+  `manifest.json`. One clip a segment (the hook, each page, the end card),
+  cut on the page turns, at 0.9x with a slow push from 1.00 to 1.06,
+  looped when a page outlasts it. The first clip turns over by ISO week,
+  never the same clip twice in a row, and the end card plays the hook's
+  clip.
+- **The video** is H.264 high, yuv420p, 30 fps, 1080 x 1920, +faststart,
+  with a silent stereo AAC track the length of the video: Instagram's
+  Audio API refuses a REELS container with `audio_configuration` when the
+  video has no audio stream (ERROR 2207082), and its music replaces the
+  silent track. (The countdown and weekend renders stay silent.)
+- **The cover** (`cover.png`) is solid paper, everything in the middle
+  1080 x 1440 for the grid's 3:4 crop: "This weekend", the dates huge on
+  this week's crayon, "15 kid things" and one of the list's doodles; the
+  crayon and doodle turn over weekly.
+- **The caption,** all from data: "15 things to do with kids this weekend
+  in Bend, Sunriver and Redmond (Dec 4–6)." (under 125 characters), the
+  list by day, one line an event ("Family Story Time: Sat 10:30 am,
+  Central Library"), then where the facts come from, the newsletter and
+  the send, and 5 hashtags (the fifth a town in the list, or #bendkids, in
+  turn). Past 2,200 characters, the lowest-ranked lines go and "...and
+  more in the newsletter" says so. The spec's `songMood` is the week's
+  music search.
+- **Facts stay checkable:** each item keeps its raw values from data
+  (`slug`, `days`, `when`, `where`, `town`, `asListed`) apart from what's
+  shown (`name`, `meta`). Publish compares the raw values to the stored
+  events exactly (`weekendDataProblems`): a changed time, a moved place
+  or a canceled date stops it.
+
+Draft and render (the render needs Chrome, ffmpeg and the network for
+Shantell Sans):
+
+```
+pnpm reel:draft --source events --kind list [--weekend YYYY-MM-DD] \
+  [--events-file rows.json] [--now <ISO time>] [--id <id>] [--force]
+pnpm reel:render scripts/reels/specs/<Monday>-list.json
+```
+
+The spec is `<Monday>-list` and is finished as drafted: never edit it by
+hand (draft it again). The render writes `.reels/<id>/` as for every
+reel: `reel.mp4`, `cover.png`, `sheet.png` (each beat's settled frame as
+encoded, outside the safe zone shaded) and `render.json`.
+`scripts/reels/check-week.mts --kind list` finds the week's list reel.
+
 ## The scheduler
 
 The reels make themselves on James's Mac (they need Chrome and ffmpeg),

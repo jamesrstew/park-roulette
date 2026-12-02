@@ -1,0 +1,559 @@
+import { describe, expect, it } from "vitest";
+import type { EventRow, StoredEvent } from "@/lib/events/model";
+import { weekendDataProblems } from "./events";
+import {
+  type ListMeasure,
+  draftList,
+  layout,
+  listPicks,
+  packDay,
+} from "./list";
+import {
+  brollOrder,
+  CAPTION_MORE,
+  captionHead,
+  footerOptions,
+  isoWeek,
+  listCaption,
+  listDates,
+  listSeconds,
+  metaOptions,
+  musicKeyword,
+  nameCuts,
+  pageSeconds,
+  screenWhen,
+  townTag,
+} from "./list-format";
+import {
+  parseSpec,
+  type ReelItem,
+  type ReelSpec,
+  renderProblems,
+  weekCheck,
+} from "./spec";
+import { beatMarks, frames, plan, settled } from "./timeline";
+
+/** Thursday, December 3, 2026, 7 am in Bend (the weekly run). */
+const THU = new Date("2026-12-03T15:00:00Z");
+const WK = { from: "2026-12-04", to: "2026-12-06" };
+const [FRI, SAT, SUN] = ["2026-12-04", "2026-12-05", "2026-12-06"];
+
+let id = 0;
+function ev(
+  slug: string,
+  o: Partial<StoredEvent> & {
+    kind?: EventRow["kind"];
+    status?: EventRow["status"];
+    confirm?: EventRow["confirm"];
+    town?: string;
+    at?: string;
+    day?: string;
+    start?: string;
+    minAge?: number;
+  } = {},
+): EventRow {
+  const { kind, status, confirm, town, at, day, start, minAge, ...data } = o;
+  return {
+    id: ++id,
+    slug,
+    kind: kind ?? "one_off",
+    status: status ?? "scheduled",
+    confirm: confirm ?? "ok",
+    lastSeenAt: null,
+    factsChangedAt: THU,
+    stateChangedAt: null,
+    data: {
+      title: slug.replace(/-/g, " "),
+      dates: [{ day: day ?? SAT, start: start ?? "10:00", end: "11:00" }],
+      venue: { name: at ?? `${slug} hall`, town: town ?? "Bend" },
+      what: "Kids make something fun with the help of a friendly grown-up.",
+      url: `https://example.org/${slug}`,
+      evidence: [{ url: `https://example.org/${slug}`, quote: "Sat Dec 5" }],
+      ages:
+        minAge === undefined
+          ? null
+          : { kids: true, tags: ["Ages 8-12"], range: [minAge, 18] },
+      point: null,
+      checkQuote: "Sat Dec 5",
+      ...data,
+    } as StoredEvent,
+  };
+}
+
+/** Eight ordinary events across the weekend, one all weekend. */
+const weekend = () => [
+  ev("tree-lighting", { kind: "annual", day: FRI, start: "17:00" }),
+  ev("lights-walk", {
+    dates: [
+      { day: FRI, start: "16:00", end: "20:00" },
+      { day: SAT, start: "16:00", end: "20:00" },
+      { day: SUN, start: "16:00", end: "20:00" },
+    ],
+  }),
+  ev("cookie-decorating", { day: FRI, start: "15:00" }),
+  ev("story-time", { kind: "series", day: SAT, start: "10:30" }),
+  ev("puppet-show", { day: SAT, start: "13:00" }),
+  ev("pancake-breakfast", { day: SAT, start: "08:00" }),
+  ev("menorah-lighting", { kind: "annual", day: SUN, start: "16:00" }),
+  ev("ornament-craft", { day: SUN, start: "11:00", town: "Redmond" }),
+];
+
+const picks = (rows: EventRow[]) =>
+  listPicks(rows, { now: THU, weekend: WK }).events;
+
+/** A stand-in for Chrome: about 24 name and 28 meta characters a line. */
+const measure: ListMeasure = {
+  nameLines: (n) => Math.ceil(n.length / 24),
+  metaFits: (m) => m.split("\n").every((l) => l.length <= 28),
+  footerHeight: (f) => (f.length <= 34 ? 72 : f.length <= 68 ? 125 : Infinity),
+  eventHeight: (nl, ml) => 68 * nl + 52 * ml,
+  chip: 110,
+  gap: 28,
+};
+
+describe("the list's events", () => {
+  it("takes the whole newsletter pool, best first", () => {
+    const got = picks(weekend());
+    expect(got).toHaveLength(8);
+    expect(got.map((e) => e.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    // Bend first, one-offs and annual events before a weekly regular.
+    expect(got.at(-1)!.town).toBe("Redmond");
+    expect(got.findIndex((e) => e.slug === "story-time")).toBe(6);
+    const lights = got.find((e) => e.slug === "lights-walk")!;
+    expect(lights.when).toBe("ALL WEEKEND · 4PM–8PM");
+    expect(lights.days).toEqual([FRI, SAT, SUN]);
+  });
+
+  it("leaves out events for 13 and up", () => {
+    const got = picks([
+      ...weekend(),
+      ev("teen-robotics", { minAge: 13 }),
+      ev("tween-art", { minAge: 9 }),
+    ]);
+    expect(got.map((e) => e.slug)).toContain("tween-art");
+    expect(got.map((e) => e.slug)).not.toContain("teen-robotics");
+  });
+
+  it("one per program, and one per venue on a page's day", () => {
+    const got = picks([
+      ...weekend(),
+      ev("story-time-again", {
+        title: "Story Time: Snow Day",
+        day: SUN,
+        kind: "series",
+      }),
+      ev("lego-club", { at: "Central Library", day: SAT }),
+      ev("chess-club", { at: "Central Library", day: SAT, start: "14:00" }),
+      ev("paint-club", { at: "Central Library", day: SUN }),
+    ]).map((e) => e.slug);
+    expect(got).not.toContain("story-time-again");
+    expect(got.filter((s) => /club/.test(s))).toEqual([
+      "lego-club",
+      "paint-club",
+    ]);
+  });
+
+  it("over 15: caps regulars and days, and keeps a place for each town", () => {
+    const rows: EventRow[] = [];
+    for (let i = 0; i < 8; i++)
+      rows.push(ev(`sat-${i}`, { day: SAT, start: `1${i}:00` }));
+    for (let i = 0; i < 7; i++)
+      rows.push(
+        ev(`regular-${i}`, { kind: "series", day: SUN, start: `0${i + 1}:00` }),
+      );
+    for (let i = 0; i < 4; i++)
+      rows.push(ev(`fri-${i}`, { day: FRI, start: `1${i}:00` }));
+    rows.push(ev("sisters-fair", { town: "Sisters", day: SAT }));
+    rows.push(ev("la-pine-sled", { town: "La Pine", day: SUN }));
+    const got = picks(rows);
+    expect(got).toHaveLength(15);
+    const slugs = got.map((e) => e.slug);
+    expect(slugs).toContain("sisters-fair");
+    expect(slugs).toContain("la-pine-sled");
+    expect(got.filter((e) => e.kind === "series").length).toBeLessThanOrEqual(
+      5,
+    );
+    for (const d of [FRI, SAT, SUN])
+      expect(got.filter((e) => e.days[0] === d).length).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("the list's words", () => {
+  it("dates, weeks and the song search", () => {
+    expect(listDates(WK)).toBe("Dec 4–6");
+    expect(listDates({ from: "2027-01-29", to: "2027-01-31" })).toBe(
+      "Jan 29–31",
+    );
+    expect(listDates({ from: "2026-10-30", to: "2026-11-01" })).toBe(
+      "Oct 30–Nov 1",
+    );
+    expect(isoWeek("2026-12-04")).toBe(49);
+    expect(isoWeek("2027-01-01")).toBe(53);
+    expect(isoWeek("2027-01-04")).toBe(1);
+    // December 1 to 24: the holiday search every other week.
+    expect(musicKeyword("2026-11-30")).toBe("acoustic sunny");
+    expect(musicKeyword("2026-12-07")).toBe("holiday instrumental");
+    expect(musicKeyword("2026-12-28")).not.toBe("holiday instrumental");
+  });
+
+  it("a name is its title or a cut of it, never retitled", () => {
+    expect(nameCuts("The Winter Lantern: Legend of Caerwyn")).toEqual([
+      "The Winter Lantern: Legend of Caerwyn",
+      "The Winter Lantern",
+      "The Winter Lantern: Legend",
+      "The Winter",
+    ]);
+    // Never ends on "and" or "of".
+    expect(nameCuts("Hydro Dipping Ornaments and Cards Playshop")).toEqual([
+      "Hydro Dipping Ornaments and Cards Playshop",
+      "Hydro Dipping Ornaments and Cards",
+      "Hydro Dipping Ornaments",
+      "Hydro Dipping",
+    ]);
+  });
+
+  it("a page drops its own day from the time", () => {
+    expect(screenWhen("SAT 10 AM", SAT)).toBe("10 AM");
+    expect(screenWhen("SAT 10 AM + 2 PM", SAT)).toBe("10 AM + 2 PM");
+    expect(screenWhen("SAT", SAT)).toBe("");
+    expect(screenWhen("SAT + SUN 11 AM", SAT)).toBe("Sat + Sun 11 AM");
+    expect(screenWhen("ALL WEEKEND · 11AM–5PM", FRI)).toBe(
+      "All weekend · 11AM–5PM",
+    );
+    const it: Pick<ReelItem, "when" | "where" | "town"> = {
+      when: "SAT 10:30 AM",
+      where: "Redmond Library",
+      town: "Redmond",
+    };
+    expect(metaOptions(it, SAT)).toEqual([
+      "10:30 AM · Redmond Library",
+      "10:30 AM · Redmond",
+      "10:30 AM\nRedmond Library",
+      "10:30 AM\nRedmond",
+    ]);
+    expect(metaOptions({ ...it, when: "SAT" }, SAT)).toEqual([
+      "Redmond Library",
+      "Redmond",
+    ]);
+  });
+
+  it("the footer names the all-weekend events, or counts them", () => {
+    expect(footerOptions(["A", "B", "C"])).toEqual([
+      "All weekend: A, B and C",
+      "All weekend: A, B + 1 more",
+      "All weekend: A + 2 more",
+      "Plus 3 all weekend (on Friday's page)",
+    ]);
+    expect(footerOptions([])).toEqual([]);
+  });
+
+  it("the caption's first line names the towns, under 125 characters", () => {
+    expect(captionHead(12, ["Bend", "Redmond", "Sisters"], "Dec 5–7")).toBe(
+      "12 things to do with kids this weekend in Bend, Redmond and Sisters (Dec 5–7).",
+    );
+    expect(
+      captionHead(9, ["Bend", "Redmond", "Sisters", "Madras"], "Dec 5–7"),
+    ).toBe(
+      "9 things to do with kids this weekend in Bend, Redmond, Sisters and nearby towns (Dec 5–7).",
+    );
+    expect(townTag(["Bend"], "2026-11-30")).toBe("#bendkids");
+    expect(["#redmondoregon", "#bendkids"]).toContain(
+      townTag(["Bend", "Redmond"], "2026-11-30"),
+    );
+  });
+});
+
+describe("pages and timing", () => {
+  it("a page holds 1.6 s plus 1.5 s an event, 5 s to 9.1 s", () => {
+    expect([1, 2, 3, 4, 5].map(pageSeconds)).toEqual([5, 5, 6.1, 7.6, 9.1]);
+    expect(listSeconds([5, 5, 2, 3])).toBe(35.8);
+  });
+
+  it("splits a day into the fewest pages, evenly", () => {
+    const m = { chip: 110, gap: 28 };
+    expect(packDay([120, 120, 120], 0, m)).toEqual([3]);
+    // Six is two pages of three, never five and one.
+    expect(packDay(Array(6).fill(120), 0, m)).toEqual([3, 3]);
+    expect(packDay(Array(7).fill(120), 0, m)).toEqual([4, 3]);
+    // Tall events: by height, not only by count.
+    expect(packDay(Array(5).fill(240), 0, m)).toEqual([3, 2]);
+    // The footer takes its room.
+    expect(packDay(Array(5).fill(175), 0, m)).toEqual([5]);
+    expect(packDay(Array(5).fill(175), 125, m)).toEqual([3, 2]);
+    expect(() => packDay([2000], 0, m)).toThrow();
+  });
+
+  it("lays the events out by day: the all-weekend ones on Friday, then a footer", () => {
+    const { items, pages } = layout(picks(weekend()), measure);
+    expect(pages.map((p) => p.day)).toEqual([FRI, SAT, SUN]);
+    expect(pages.flatMap((p) => p.items)).toEqual(items.map((i) => i.n));
+    expect(items[0].slug).toBe("lights-walk");
+    expect(items[0].meta).toBe("All weekend · 4PM–8PM · Bend");
+    expect(pages[0].footer).toBeUndefined();
+    expect(pages[1].footer).toBe("All weekend: lights walk");
+    // In time order on each page.
+    expect(items.filter((i) => i.days![0] === SAT).map((i) => i.slug)).toEqual([
+      "pancake-breakfast",
+      "story-time",
+      "puppet-show",
+    ]);
+  });
+
+  it("a list beat plan, its held frames and its settled frames", () => {
+    const spec = {
+      kind: "list" as const,
+      items: [],
+      pages: [
+        { day: FRI, items: [1, 2, 3] },
+        { day: SAT, items: [4, 5, 6, 7, 8] },
+      ],
+    };
+    expect(plan(spec).map((b) => [b.kind, b.s])).toEqual([
+      ["hook", 2],
+      ["page", 6.1],
+      ["page", 9.1],
+      ["end", 4.5],
+    ]);
+    const all = frames(spec);
+    expect(all).toHaveLength(Math.round(21.7 * 30));
+    // The hook is complete on frame 0, and the page holds once settled.
+    expect(all[0]).toMatchObject({ screen: "lhook" });
+    const page1 = all.slice(60, 60 + 183);
+    expect(page1[0]).toMatchObject({ screen: "lpage", page: 1, t: 0, wipe: 0 });
+    expect(page1[100]).toMatchObject({ t: 0.8, wipe: 0 });
+    expect(page1.at(-1)).toMatchObject({ wipe: 1 });
+    expect(all.at(-1)).toMatchObject({ screen: "lend", loop: 1 });
+    const s = settled(spec);
+    expect(s.map((x) => x.beat.kind)).toEqual(["hook", "page", "page", "end"]);
+    expect(all[s[1].frame]).toMatchObject({ screen: "lpage", wipe: 0 });
+    expect(all[s[3].frame]).toMatchObject({ screen: "lend", loop: 0 });
+    expect(beatMarks(spec).beats.map((b) => b.label)).toEqual([
+      null,
+      "page 1",
+      "page 2",
+      "the end card",
+    ]);
+  });
+
+  it("B-roll: one clip a segment, never twice in a row, the end on the hook's", () => {
+    const clips = ["c", "a", "b", "d"];
+    const o = brollOrder(clips, "2026-11-30", 6);
+    expect(o).toHaveLength(6);
+    expect(o[0]).toBe(o.at(-1));
+    for (let i = 1; i < o.length; i++) expect(o[i]).not.toBe(o[i - 1]);
+    // The first clip turns over week to week.
+    expect(brollOrder(clips, "2026-12-07", 6)[0]).not.toBe(o[0]);
+    for (const n of [2, 3, 4, 5, 8]) {
+      const x = brollOrder(["a", "b"], "2026-11-30", n);
+      expect(x[0]).toBe(x.at(-1));
+      for (let i = 1; i < x.length - 1; i++) expect(x[i]).not.toBe(x[i - 1]);
+    }
+    expect(brollOrder(["a"], "2026-11-30", 4)).toEqual(["a", "a", "a", "a"]);
+  });
+});
+
+const draft = (rows = weekend()) => {
+  const r = draftList({
+    id: "2026-11-30-list",
+    weekend: WK,
+    events: listPicks(rows, { now: THU, weekend: WK }).events,
+    measure,
+  });
+  if (!r) throw new Error("no draft");
+  const p = parseSpec(r.spec);
+  if (!p.ok) throw new Error(p.problems.join("; "));
+  return { ...r, spec: p.spec };
+};
+const anyIcon = () => true;
+
+describe("draftList", () => {
+  it("makes a finished spec, every word from data", () => {
+    const { spec, seconds } = draft();
+    expect(renderProblems(spec, anyIcon)).toEqual([]);
+    expect(spec.kind).toBe("list");
+    expect(spec.week).toBe("2026-11-30");
+    expect(spec.sub).toBe("Dec 4–6");
+    expect(spec.hook).toBe("kid things in Bend\nthis weekend");
+    expect(spec.end).toBe("Save this for Saturday.");
+    expect(seconds).toBe(listSeconds(spec.pages!.map((p) => p.items.length)));
+    expect(spec.items.every((i) => i.say === "")).toBe(true);
+    expect(spec.caption.split("\n").slice(0, 4)).toEqual([
+      "8 things to do with kids this weekend in Bend and Redmond (Dec 4–6).",
+      "",
+      "Friday, Dec 4",
+      "lights walk: all weekend 4pm–8pm, lights-walk hall",
+    ]);
+    expect(spec.caption).toContain(
+      "Times and places are from each event's own page. Plans change, so check before you go.",
+    );
+    expect(spec.caption.match(/#\w+/g)).toHaveLength(5);
+  });
+
+  it("refuses a list reel anyone edited", () => {
+    const { spec } = draft();
+    const bad = (edit: (s: ReelSpec) => void) => {
+      const s = structuredClone(spec);
+      edit(s);
+      return renderProblems(s, anyIcon);
+    };
+    expect(bad((s) => (s.caption += "\nWe love these!")).join()).toMatch(
+      /caption isn't the one/,
+    );
+    expect(bad((s) => (s.hook = "fun things")).join()).toMatch(/hook must be/);
+    expect(bad((s) => (s.items[1].name = "Cookie Party")).join()).toMatch(
+      /never retitled/,
+    );
+    expect(bad((s) => (s.items[1].meta = "Noon · Downtown")).join()).toMatch(
+      /isn't made from its time and place/,
+    );
+    expect(bad((s) => (s.items[2].say = "We love it")).join()).toMatch(
+      /no written lines/,
+    );
+    expect(bad((s) => s.pages![1].items.pop()).join()).toMatch(
+      /once each, in order/,
+    );
+    expect(bad((s) => (s.items[1].when = "SAT http://x.co")).join()).toMatch(
+      /a link, an address or a handle/,
+    );
+  });
+
+  it("drops the lowest-ranked events past 45 seconds, and gives up under 6", () => {
+    const rows: EventRow[] = [];
+    // Fifteen one-line events, one a page: far past 45 s.
+    const tall: ListMeasure = { ...measure, eventHeight: () => 700 };
+    for (let i = 0; i < 15; i++)
+      rows.push(
+        ev(`event-${i}`, {
+          day: [FRI, SAT, SUN][i % 3],
+          start: `1${i % 10}:00`,
+        }),
+      );
+    const events = listPicks(rows, { now: THU, weekend: WK }).events;
+    expect(events).toHaveLength(15);
+    const r = draftList({ id: "x-list", weekend: WK, events, measure: tall });
+    // Two events a page at most is 5 s a page: 7 pages (6.5 + 35 s).
+    expect(r).not.toBeNull();
+    expect(r!.seconds).toBeLessThanOrEqual(45);
+    expect(r!.dropped.length).toBeGreaterThan(0);
+    const worst = [...events].sort((a, b) => b.rank - a.rank)[0].slug;
+    expect(r!.dropped[0]).toBe(worst);
+    expect(
+      draftList({
+        id: "x-list",
+        weekend: WK,
+        events: events.slice(0, 5),
+        measure,
+      }),
+    ).toBeNull();
+  });
+
+  it("cuts the caption at 2,200 characters, the lowest-ranked lines first", () => {
+    const base = draft().spec;
+    const long = base.items.map((i) => ({
+      ...i,
+      name: `${i.name} ${"x".repeat(300)}`,
+    }));
+    const text = listCaption({ week: base.week!, items: long });
+    expect(text.length).toBeLessThanOrEqual(2200);
+    expect(text).toContain(CAPTION_MORE);
+    // The best-ranked event is still there.
+    const best = long.find((i) => i.rank === 1)!;
+    expect(text).toContain(best.name);
+  });
+});
+
+describe("publish checks a list reel against the stored events", () => {
+  const check = (spec: ReelSpec, rows: EventRow[]) =>
+    weekendDataProblems(spec, rows, { now: THU });
+
+  it("passes a spec that says what the data says", () => {
+    expect(check(draft().spec, weekend())).toEqual([]);
+  });
+
+  it("a changed time, a changed place or a canceled event is a problem", () => {
+    const { spec } = draft();
+    const target = spec.items.find((i) => i.slug === "puppet-show")!;
+    const moved = weekend().map((r) =>
+      r.slug === "puppet-show"
+        ? { ...r, data: { ...r.data, dates: [{ day: SAT, start: "14:00" }] } }
+        : r,
+    );
+    expect(check(spec, moved).join()).toMatch(
+      new RegExp(`#${target.n} .*when is "SAT 1 PM"; the data says "SAT 2 PM"`),
+    );
+    const elsewhere = weekend().map((r) =>
+      r.slug === "puppet-show"
+        ? {
+            ...r,
+            data: {
+              ...r.data,
+              venue: { name: "Old Mill District", town: "Bend" },
+            },
+          }
+        : r,
+    );
+    expect(check(spec, elsewhere).join()).toMatch(
+      /where is "puppet-show hall"/,
+    );
+    const canceled = weekend().map((r) =>
+      r.slug === "puppet-show" ? { ...r, status: "canceled" as const } : r,
+    );
+    expect(check(spec, canceled).join()).toMatch(/no longer on this weekend/);
+    const moreDays = weekend().map((r) =>
+      r.slug === "puppet-show"
+        ? {
+            ...r,
+            data: {
+              ...r.data,
+              dates: [
+                { day: SAT, start: "13:00" },
+                { day: SUN, start: "13:00" },
+              ],
+            },
+          }
+        : r,
+    );
+    expect(check(spec, moreDays).join()).toMatch(/days is/);
+    const gone = weekend().filter((r) => r.slug !== "puppet-show");
+    expect(check(spec, gone).join()).toMatch(/no stored event "puppet-show"/);
+  });
+});
+
+describe("check-week", () => {
+  it("finds the week's list reel by its id and kind; a list isn't a top 5", () => {
+    expect(
+      weekCheck({
+        week: "2026-11-30",
+        kind: "list",
+        row: { kind: "list", version: 2 },
+        countdownWeek: ["list", "weekend"],
+      }),
+    ).toEqual({
+      id: "2026-11-30-list",
+      exists: true,
+      version: 2,
+      countdown: false,
+    });
+    expect(
+      weekCheck({
+        week: "2026-11-30",
+        kind: "list",
+        row: { kind: "weekend", version: 1 },
+        countdownWeek: ["countdown", undefined],
+      }),
+    ).toMatchObject({ exists: false, countdown: true });
+    expect(
+      weekCheck({
+        week: "2026-11-30",
+        kind: "weekend",
+        row: null,
+        countdownWeek: null,
+      }),
+    ).toEqual({
+      id: "2026-11-30-weekend",
+      exists: false,
+      version: null,
+      countdown: false,
+    });
+  });
+});

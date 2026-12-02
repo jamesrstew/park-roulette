@@ -186,7 +186,12 @@ async function Reels() {
                     {r.title}
                   </span>
                   <span className="text-sm text-ink-soft">
-                    {r.kind === "weekend" ? "Weekend" : "Top 5"} ·{" "}
+                    {r.kind === "weekend"
+                      ? "Weekend"
+                      : r.kind === "list"
+                        ? "List"
+                        : "Top 5"}{" "}
+                    ·{" "}
                     {r.status === "posted" && r.postedAt
                       ? `Posted ${r.postedAt.toLocaleDateString("en-US", {
                           month: "short",

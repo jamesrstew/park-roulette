@@ -6,6 +6,8 @@
  *     [--count 5] [--id <id>] [--week YYYY-MM-DD] [--force]
  *   pnpm reel:draft --source events [--count 3|4] [--weekend YYYY-MM-DD]
  *     [--events-file <rows.json>] [--id <id>] [--force]
+ *   pnpm reel:draft --source events --kind list [--weekend YYYY-MM-DD]
+ *     [--events-file <rows.json>] [--now <ISO time>] [--id <id>] [--force]
  *
  * Picks the places (lib/reels/draft.ts): James's favorites
  * (data/reels-favorites.json) lead, then the best fits from
@@ -25,6 +27,13 @@
  * env through its wrapper) or, for a test, a JSON array of kid_events
  * rows (--events-file). Each card's when and where come from the data,
  * never from a writer, and the end card points to Thursday's email.
+ *
+ * --kind list drafts the list reel ("This weekend with kids",
+ * docs/reels.md "The list reel"): 6 to 15 of the weekend's events, fitted
+ * to pages in Chrome with the reel's own fonts (list.html), and every
+ * word made from data (lib/reels/list.ts): the spec it writes is
+ * finished and renders with no edits. --now stands in for the clock (a
+ * test, or a past weekend's rows).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -50,7 +59,16 @@ import {
   SOURCES,
   type Source,
 } from "../../src/lib/reels/draft";
-import { LIMITS, REEL_ID } from "../../src/lib/reels/spec";
+import { isIconName } from "../../src/components/icons/index";
+import { draftList, listPicks } from "../../src/lib/reels/list";
+import { LIST, listSeconds } from "../../src/lib/reels/list-format";
+import {
+  LIMITS,
+  parseSpec,
+  REEL_ID,
+  renderProblems,
+} from "../../src/lib/reels/spec";
+import { chromeMeasure } from "./list-chrome";
 import { mustBeInside } from "./paths";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -164,11 +182,95 @@ const plusDays = (day: string, n: number) =>
     .toISOString()
     .slice(0, 10);
 
+/** The clock: now, or --now for a test or a past weekend's rows. */
+function clockNow(): Date {
+  const at = arg("now");
+  if (at === undefined) return new Date();
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) fail(`--now isn't a time (got "${at}")`);
+  return d;
+}
+
+/** The weekend asked for (--weekend <Friday>), or the coming one. */
+function weekendArg(now: Date): { from: string; to: string } {
+  const fri = arg("weekend");
+  if (fri !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(fri))
+    fail("--weekend is the Friday, YYYY-MM-DD");
+  const weekend = fri
+    ? { from: fri, to: plusDays(fri, 2) }
+    : comingWeekend(now);
+  if (new Date(`${weekend.from}T12:00:00Z`).getUTCDay() !== 5)
+    fail(`--weekend ${weekend.from} isn't a Friday`);
+  return weekend;
+}
+
+async function draftListReel() {
+  const now = clockNow();
+  const weekend = weekendArg(now);
+  const week = weekOfWeekend(weekend.from);
+  const id = arg("id") ?? `${week}-list`;
+  if (!REEL_ID.test(id))
+    fail(`--id is lowercase letters, digits and dashes (got "${id}")`);
+  const out = join(HERE, "specs", `${id}.json`);
+  if (existsSync(out) && !process.argv.includes("--force"))
+    fail(`${out} already exists (--force to replace it)`);
+
+  const parks = json<ParkRow[]>("data/parks.json");
+  const { events, pool, left } = listPicks(await eventRows(), {
+    now,
+    weekend,
+    parkNames: new Map(parks.map((p) => [p.slug, p.name])),
+  });
+  for (const why of left) console.log(`Left out ${why}`);
+  const thin = (n: number) =>
+    fail(
+      `only ${n} of the weekend's events (${weekend.from} to ${weekend.to}) can go in a list reel (${pool} in the newsletter's pool; it needs ${LIST.minEvents}). No reel this week.`,
+      NOT_ENOUGH_EVENTS,
+    );
+  if (events.length < LIST.minEvents) thin(events.length);
+  let measure;
+  try {
+    measure = await chromeMeasure(events);
+  } catch (e) {
+    fail(`couldn't measure in Chrome: ${(e as Error).message}`);
+  }
+  const r = draftList({ id, weekend, events, measure });
+  if (!r) return thin(LIST.minEvents - 1);
+  for (const slug of r.dropped)
+    console.log(`Left out ${slug}: past ${LIST.capSeconds} seconds`);
+  const parsed = parseSpec(r.spec);
+  if (!parsed.ok) fail(`the draft isn't a spec: ${parsed.problems.join("; ")}`);
+  const problems = renderProblems(parsed.spec, isIconName);
+  if (problems.length)
+    fail(`the draft isn't finished:\n  ${problems.join("\n  ")}`);
+  writeFileSync(out, JSON.stringify(r.spec, null, 2) + "\n");
+  // For the scheduled runner: which spec this made.
+  console.log(`SPEC_ID=${id}`);
+  const pages = parsed.spec.pages ?? [];
+  const sizes = pages.map((p) => p.items.length);
+  console.log(
+    `Drafted ${out}\n(${weekend.from} to ${weekend.to}: ${r.spec.items.length} of ${pool} weekend events, ${pages.length} pages of ${sizes.join(" + ")}, ${listSeconds(sizes)} s)\n`,
+  );
+  for (const p of pages) {
+    console.log(p.day);
+    for (const n of p.items) {
+      const it = parsed.spec.items.find((i) => i.n === n)!;
+      console.log(
+        `  ${n}. ${it.name} (${it.icon}, rank ${it.rank})  [${(it.meta ?? "").replace("\n", " / ")}]` +
+          (it.name !== it.asListed ? `\n     listed as: ${it.asListed}` : ""),
+      );
+    }
+    if (p.footer) console.log(`  ${p.footer}`);
+  }
+  console.log(`\nNext: pnpm reel:render ${out}`);
+  process.exit(0);
+}
+
 async function draftWeekend(source: Source) {
   const count = Number(arg("count") ?? 4);
   if (count !== 3 && count !== 4)
     fail(`--count is 3 or 4 for a weekend reel (got "${arg("count")}")`);
-  const now = new Date();
+  const now = clockNow();
   const fri = arg("weekend");
   if (fri !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(fri))
     fail("--weekend is the Friday, YYYY-MM-DD");
@@ -230,6 +332,13 @@ async function main() {
   const source = (arg("source") ?? "parks") as Source;
   if (!SOURCES.includes(source))
     fail(`--source is one of ${SOURCES.join(", ")}`);
+  const kind = arg("kind");
+  if (kind !== undefined && kind !== "list")
+    fail(`--kind is "list" (or leave it off) (got "${kind}")`);
+  if (kind === "list") {
+    if (source !== "events") fail("--kind list drafts from --source events");
+    return draftListReel();
+  }
   if (source === "events") return draftWeekend(source);
   const topic = arg("topic");
   if (!topic)
