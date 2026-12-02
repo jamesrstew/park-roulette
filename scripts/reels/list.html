@@ -136,6 +136,7 @@
         position: absolute;
         inset: 0;
         overflow: visible;
+        opacity: 0.85;
       }
       .teaser {
         margin-top: 14px;
@@ -145,19 +146,19 @@
         line-height: 1.2;
         white-space: normal;
         color: #2b2a33d9;
-        max-width: 700px;
+        max-width: 740px;
         margin-left: auto;
         margin-right: auto;
       }
       .hookline {
         position: relative;
-        padding: 16px 34px 24px;
+        padding: 16px 24px 24px;
         font-family: Gochi;
         font-size: 84px;
         line-height: 1.02;
         text-align: center;
         white-space: nowrap;
-        transform: rotate(-2deg);
+        transform: rotate(-1deg);
       }
       .dates {
         padding: 6px 34px 12px;
@@ -175,12 +176,13 @@
       .header {
         position: absolute;
         left: 104px;
-        height: 56px;
-        padding: 0 22px 2px;
+        top: 270px;
+        height: 72px;
+        padding: 0 26px 2px;
         display: flex;
         align-items: center;
         font-family: Gochi;
-        font-size: 36px;
+        font-size: 52px;
         line-height: 1;
         white-space: nowrap;
         transform-origin: left center;
@@ -188,20 +190,20 @@
         box-shadow: 5px 6px 0 #2b2a3333;
       }
       .header .dot {
-        margin: 0 10px;
+        margin: 0 12px;
       }
 
       /* ---- the panel ---- */
       /*
-       * At most 1,184 px tall, ending under its events; the header and
-       * panel together are centered in the safe zone (y 262..1556).
+       * From under the header to the bottom of the safe zone (y 352..1556),
+       * every page; draw() spreads a page's spare height into its spacing.
        */
       .panel {
         position: absolute;
         left: 96px;
-        top: 372px;
+        top: 352px;
         width: 808px;
-        height: 1184px;
+        height: 1204px;
       }
       .panel .fill {
         position: absolute;
@@ -440,6 +442,11 @@
     <div id="measure"></div>
     <script>
       let V = null;
+      /** A page's height at its tightest spacing (what the drafter packed). */
+      let NATURAL = null;
+      /** The panel: from under the header to the safe zone's bottom. */
+      const PANEL_TOP = 352;
+      const PANEL_H = 1556 - PANEL_TOP;
       let ICONS = {};
 
       const esc = (s) =>
@@ -473,35 +480,42 @@
         `<div class="scrim-top"></div><div class="scrim-bottom"></div>`;
 
       // The teaser breaks after its first name, never inside one.
-      const teaserHtml = (s) => named(s).replace(", ", ",<br/>");
+      // A two-name teaser breaks after its first name (never inside a
+      // name), and fits only when each half is one line; a one-name
+      // teaser wraps where it must. Two lines at most.
+      const fillTeaser = (el, s) => {
+        el.innerHTML = named(s).replace(", ", ",<br/>");
+      };
+      const teaserOk = (el) =>
+        el.scrollWidth <= 740 && el.offsetHeight <= 2 * 42 * 1.2 + 2;
 
       // The hook: complete on its first frame (it has to stop the scroll),
-      // all but its circle, which scribbles on from 0.3 s over 0.3 s.
+      // all but the yellow crayon highlighter behind the count, which
+      // swipes on from 0.3 s over 0.3 s.
       function hook(t) {
-        const ring =
-          "M210 40 C 330 30, 420 120, 410 220 C 400 330, 290 380, 200 372 C 100 364, 22 290, 30 196 C 38 100, 120 44, 236 52 C 300 58, 352 84, 372 112";
-        const len = 1250;
+        const swipe = "M58 252 C 160 226, 272 258, 382 226";
+        const len = 300;
         const k = ease(clamp((t - 0.3) / 0.3));
-        const circle =
+        const marker =
           k > 0
-            ? `<svg viewBox="0 0 440 400"><path d="${ring}" fill="none" stroke="#e5432f" stroke-width="16" stroke-linecap="round" class="wob" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - k)).toFixed(0)}"/></svg>`
+            ? `<svg viewBox="0 0 440 400"><g fill="none" stroke="#f7c933" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - k)).toFixed(0)}"><path d="${swipe}" stroke-width="128"/><path d="${swipe}" stroke-width="22" transform="translate(0 -62)" opacity="0.7"/><path d="${swipe}" stroke-width="18" transform="translate(6 60)" opacity="0.6"/></g></svg>`
             : "";
         return `${scrims()}<div class="hook">
-          <div class="count"><div class="disc"></div>${circle}<div class="num">${esc(V.count)}</div></div>
-          <div class="hookline paper"><div class="tape" style="left:18px;top:-24px;transform:rotate(-10deg)"></div>${br(V.hook)}${V.teaser ? `<div class="teaser">${teaserHtml(V.teaser)}</div>` : ""}</div>
+          <div class="count"><div class="disc"></div>${marker}<div class="num">${esc(V.count)}</div></div>
+          <div class="hookline paper"><div class="tape" style="left:18px;top:-24px;transform:rotate(-10deg)"></div>${br(V.hook)}${V.teaser ? `<div class="teaser"></div>` : ""}</div>
           <div class="dates">${esc(V.dates)}</div>
         </div>`;
       }
 
       function header(k) {
-        const s = 1 + 0.1 * (1 - ease(k));
-        return `<div class="header paper" style="transform:scale(${s.toFixed(3)}) rotate(-1deg)"><span>${named(V.title)}<span class="dot">·</span>${named(V.dates)}</span></div>`;
+        const s = 1 + 0.06 * (1 - ease(k));
+        return `<div class="header paper" style="transform:scale(${s.toFixed(3)}) rotate(-0.6deg)"><span>${named(V.title)}<span class="dot">·</span>${named(V.dates)}</span></div>`;
       }
 
       function panel(alpha) {
         return `<div class="panel" style="opacity:${alpha.toFixed(3)}"><div class="fill"></div><div class="edge wob"></div>
           <div class="tape" style="left:10px;top:-8px;transform:rotate(-12deg)"></div>
-          <div class="tape" style="right:14px;bottom:10px;transform:rotate(-12deg)"></div>`;
+          <div class="tape" style="right:16px;bottom:24px;transform:rotate(-12deg)"></div>`;
       }
 
       function events(items, t) {
@@ -580,9 +594,10 @@
         const content = document.querySelector("#page .content");
         if (content) {
           const box = content.getBoundingClientRect();
-          const bottom = content.querySelector(".inner").offsetHeight;
-          if (bottom > 1112)
-            out.push(`a page is ${bottom} px tall; 1112 px fit`);
+          // Measured before the spare height is spread out.
+          const bottom = NATURAL ?? 0;
+          if (bottom > PANEL_H - 72)
+            out.push(`a page is ${bottom} px tall; ${PANEL_H - 72} px fit`);
           for (const el of content.querySelectorAll(".name"))
             if (el.offsetHeight > 62 * 1.1 * 2 + 2 || el.scrollWidth > 648)
               out.push(`"${el.textContent}" is more than two lines`);
@@ -654,10 +669,8 @@
         }
         const teaserFits = {};
         for (const x of teasers) {
-          teaser.innerHTML = teaserHtml(x);
-          teaserFits[x] =
-            teaser.scrollWidth <= 700 &&
-            teaser.offsetHeight <= 2 * 42 * 1.2 + 2;
+          fillTeaser(teaser, x);
+          teaserFits[x] = teaserOk(teaser);
         }
         const heights = {};
         for (const nl of [1, 2])
@@ -688,16 +701,28 @@
         else if (P.screen === "lcover") html = cover();
         else html = end(P);
         document.getElementById("page").innerHTML = html;
-        // A page's panel ends 36 px under its events, and the header and
-        // panel sit centered in the safe zone (y 262..1556).
+        const teaserEl = document.querySelector("#page .teaser");
+        if (teaserEl) fillTeaser(teaserEl, V.teaser);
+        // The panel spans the safe zone under the header (y 352..1556).
+        // A page's spare height goes into its spacing: more room after the
+        // day chip and between events (up to 120 px more each), the rest
+        // split above and below, so a short page is evenly spaced too.
         const inner = document.querySelector("#page .inner");
+        NATURAL = null;
         if (inner) {
-          const h = Math.min(1184, Math.max(480, inner.offsetHeight + 72));
-          const top = Math.round(262 + (1294 - (h + 66)) / 2);
-          const panelEl = document.querySelector("#page .panel");
-          panelEl.style.height = `${h}px`;
-          panelEl.style.top = `${top + 66}px`;
-          document.querySelector("#page .header").style.top = `${top}px`;
+          NATURAL = inner.offsetHeight;
+          const room = PANEL_H - 72;
+          const evs = [...inner.querySelectorAll(".ev")];
+          const gaps = evs.length;
+          const spare = Math.max(0, room - NATURAL);
+          const per = Math.min(120, spare / (gaps + 1));
+          const day = inner.querySelector(".day");
+          day.style.marginBottom = `${(22 + per).toFixed(1)}px`;
+          evs.forEach((el, i) => {
+            if (i < evs.length - 1)
+              el.style.marginBottom = `${(28 + per).toFixed(1)}px`;
+          });
+          inner.style.paddingTop = `${((spare - per * gaps) / 2).toFixed(1)}px`;
         }
         await document.fonts.ready;
         await new Promise((r) =>

@@ -6,11 +6,11 @@
  * hook and end card) is screenshotted in Chrome as transparent PNGs, one
  * per distinct frame. ffmpeg builds the backdrop from the B-roll
  * manifest (REELS_BROLL_DIR, default ~/park-roulette-data/broll: only
- * clips with approved: true): one clip per segment, cut on the page
- * turns, at 0.9x with a slow push from 1.00 to 1.06, looped when a page
- * outlasts its clip, the first clip turning over by ISO week and the end
- * card on the hook's clip, so the replay's hard cut lands on the same
- * scene. Then it lays the overlay on top.
+ * clips with approved: true): one clip for the whole reel, turning over
+ * by ISO week, at its real speed (no slow-down, no push: those made the
+ * frames tick). A reel longer than its clip loops it: each copy
+ * cross-fades its head over the last one's tail (0.7 s), so no frame is
+ * repeated and no seam stutters. Then it lays the overlay on top.
  *
  * Writes reel.mp4 (H.264 high, yuv420p, 30 fps, 1080 x 1920, +faststart,
  * with a silent AAC track: see below), cover.png (solid paper, for the
@@ -34,7 +34,8 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { fileHash, specHash } from "../../src/lib/reels/publish";
 import {
-  brollOrder,
+  brollClip,
+  brollLoop,
   COVER_SAFE,
   LIST_SAFE,
   listView,
@@ -45,17 +46,32 @@ import {
   FPS,
   type Frame,
   frames,
-  plan,
-  sec,
   settled,
 } from "../../src/lib/reels/timeline";
 import { inkOutside, opaqueOutside } from "../../src/lib/reels/zones";
 import { iconMarkup, iconNames } from "./icons";
 import { openList } from "./list-chrome";
 
-/** B-roll plays at 0.9x, and pushes in from 1.00 to 1.06 over its segment. */
-const SPEED = 0.9;
-const PUSH = 0.06;
+/** Seconds each loop of the clip cross-fades into the next. */
+const SEAM = 0.7;
+
+/** A video file's length in seconds (ffprobe). */
+function seconds(file: string): number {
+  const out = execFileSync("ffprobe", [
+    "-v",
+    "error",
+    "-show_entries",
+    "format=duration",
+    "-of",
+    "csv=p=0",
+    file,
+  ])
+    .toString()
+    .trim();
+  const s = Number(out);
+  if (!(s > SEAM * 2)) fail(`can't read the length of ${file} ("${out}")`);
+  return s;
+}
 
 function fail(msg: string): never {
   console.error(`\nreel:render: ${msg}`);
@@ -178,20 +194,23 @@ export async function renderList(spec: ReelSpec, out: string) {
   if (bad.length)
     fail(`ink outside the safe zone:\n  ${bad.slice(0, 12).join("\n  ")}`);
 
-  // The backdrop: one clip per segment (the hook, each page, the end).
-  const beats = plan(spec);
-  const order = brollOrder(
+  // The backdrop: the week's one clip, at real speed, looped by
+  // cross-fading its head over its tail when the reel outlasts it.
+  const clip = brollClip(
     clips.map((c) => c.id),
     spec.week ?? "",
-    beats.length,
   );
-  const fileOf = (id: string) =>
-    join(brollDir, clips.find((c) => c.id === id)!.file);
-  const lens = beats.map((b) => sec(b.s));
-  const total = lens.reduce((a, b) => a + b, 0);
-  if (total !== all.length) fail("the timeline and its frames disagree");
+  const clipFile = join(brollDir, clips.find((c) => c.id === clip)!.file);
+  const total = all.length;
+  const starts = brollLoop(
+    // A frame short of its length: the last frame is never a held one.
+    seconds(clipFile) - 1 / FPS,
+    total / FPS,
+    SEAM,
+  );
   const inputs = [
-    ...order.flatMap((id) => ["-stream_loop", "-1", "-i", fileOf(id)]),
+    "-i",
+    clipFile,
     "-framerate",
     String(FPS),
     "-i",
@@ -206,22 +225,22 @@ export async function renderList(spec: ReelSpec, out: string) {
     "-i",
     "anullsrc=r=44100:cl=stereo",
   ];
-  const ov = order.length;
-  const audio = order.length + 1;
-  const norm = `scale=1080:1920,setsar=1,format=yuv420p,settb=1/${FPS},setpts=N`;
-  const segs = order.map((_, i) => {
-    const n = lens[i];
-    return (
-      `[${i}:v]setpts=(PTS-STARTPTS)/${SPEED},fps=${FPS},trim=end_frame=${n},setpts=PTS-STARTPTS,` +
-      `scale=w='2*trunc(1080*(1+${PUSH}*n/${n})/2)':h=-2:eval=frame:flags=bicubic,crop=1080:1920,${norm}[s${i}]`
-    );
+  const norm = `settb=1/${FPS},setpts=N`;
+  const copies = starts.map((_, i) => `[c${i}]`).join("");
+  const seams = starts.slice(1).map((at, k) => {
+    const from = k ? `[x${k}]` : "[c0]";
+    return `${from}[c${k + 1}]xfade=transition=fade:duration=${SEAM}:offset=${at.toFixed(4)}[x${k + 1}]`;
   });
+  const joined = starts.length > 1 ? `[x${starts.length - 1}]` : "[c0]";
   const graph = [
-    ...segs,
-    `${order.map((_, i) => `[s${i}]`).join("")}concat=n=${order.length}:v=1:a=0[bg]`,
-    `[${ov}:v]settb=1/${FPS},setpts=N[o]`,
+    // Constant 30 fps, timestamps from 0: every frame once, in order.
+    `[0:v]fps=${FPS},scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p,setpts=PTS-STARTPTS${starts.length > 1 ? `,split=${starts.length}${copies}` : "[c0]"}`,
+    ...seams,
+    `${joined}trim=end_frame=${total},${norm}[bg]`,
+    `[1:v]${norm}[o]`,
     `[bg][o]overlay=0:0:format=auto,format=yuv420p[v]`,
   ].join(";");
+  const audio = 2;
   try {
     execFileSync("ffmpeg", [
       "-y",
@@ -306,7 +325,8 @@ export async function renderList(spec: ReelSpec, out: string) {
       "reel.mp4": fileHash(readFileSync(join(out, "reel.mp4"))),
       "cover.png": fileHash(readFileSync(join(out, "cover.png"))),
     },
-    broll: order,
+    broll: clip,
+    brollLoops: starts.length,
     pages: (spec.pages ?? []).map((p) => p.items.length),
     beats: picks.map(
       (s) => `${s.beat.kind}${"n" in s.beat ? s.beat.n : ""}:${s.frame}`,
@@ -319,7 +339,7 @@ export async function renderList(spec: ReelSpec, out: string) {
   rmSync(dir, { recursive: true, force: true });
   console.log(
     `${spec.id}: ${summary.seconds} s, ${summary.pages.length} pages (${summary.pages.join(" + ")} events), ${summary.unique} distinct frames, zones clean\n` +
-      `  B-roll: ${order.join(", ")}\n` +
+      `  B-roll: ${clip} (${starts.length > 1 ? `looped ${starts.length} times` : "once"})\n` +
       `  ${join(out, "reel.mp4")}\n  ${join(out, "cover.png")}\n  ${join(out, "sheet.png")}\n` +
       `  settled frames: ${summary.beats.join(" ")}`,
   );

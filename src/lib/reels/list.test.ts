@@ -10,7 +10,8 @@ import {
   packDay,
 } from "./list";
 import {
-  brollOrder,
+  brollClip,
+  brollLoop,
   CAPTION_MORE,
   captionHead,
   isoWeek,
@@ -309,7 +310,8 @@ describe("the list's words", () => {
     );
     expect(listIcons("Joyful Noise", "")[0]).toBe("sound_on");
     expect(listIcons("Kids' Entrepreneur Holiday Market", "")[0]).toBe("heart");
-    expect(listIcons("LEGO Hour", "")[0]).toBe("wrench");
+    expect(listIcons("LEGO Hour", "")[0]).toBe("blocks");
+    expect(listIcons("Build a Snowman Workshop", "")[0]).toBe("blocks");
     // The title's own doodle beats a word in our line.
     expect(
       listIcons(
@@ -333,8 +335,27 @@ describe("the list's words", () => {
     );
     expect(teaserOptions(at(["Bend", "Bend", "Bend", "Bend"]))).toEqual([
       "E0, E1 + 2 more",
+      "E0, E2 + 2 more",
+      "E0, E3 + 2 more",
+      "E1, E2 + 2 more",
+      "E1, E3 + 2 more",
+      "E2, E3 + 2 more",
       "E0 + 3 more",
     ]);
+  });
+
+  it("the teaser leads with annual events, then one-offs, never a regular first", () => {
+    const kinds = ["series", "one_off", "annual", "series", "annual"] as const;
+    const items = kinds.map((eventKind, i) => ({
+      n: i + 1,
+      rank: i + 1,
+      name: `E${i}`,
+      eventKind,
+    }));
+    // Annual events by rank (E2, E4), then the one-off (E1), then E0.
+    expect(teaserOptions(items)[0]).toBe("E2, E4 + 3 more");
+    expect(teaserOptions(items).at(-1)).toBe("E2 + 4 more");
+    expect(teaserOptions(items).some((t) => t.startsWith("E0"))).toBe(false);
   });
 
   it("the caption's first line names the towns, under 125 characters", () => {
@@ -428,20 +449,24 @@ describe("pages and timing", () => {
     ]);
   });
 
-  it("B-roll: one clip a segment, never twice in a row, the end on the hook's", () => {
+  it("B-roll: one clip a reel, turning over week to week", () => {
     const clips = ["c", "a", "b", "d"];
-    const o = brollOrder(clips, "2026-11-30", 6);
-    expect(o).toHaveLength(6);
-    expect(o[0]).toBe(o.at(-1));
-    for (let i = 1; i < o.length; i++) expect(o[i]).not.toBe(o[i - 1]);
-    // The first clip turns over week to week.
-    expect(brollOrder(clips, "2026-12-07", 6)[0]).not.toBe(o[0]);
-    for (const n of [2, 3, 4, 5, 8]) {
-      const x = brollOrder(["a", "b"], "2026-11-30", n);
-      expect(x[0]).toBe(x.at(-1));
-      for (let i = 1; i < x.length - 1; i++) expect(x[i]).not.toBe(x[i - 1]);
-    }
-    expect(brollOrder(["a"], "2026-11-30", 4)).toEqual(["a", "a", "a", "a"]);
+    // ISO weeks 49, 50, 51, 52 of 2026: each clip in turn.
+    const weeks = ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"];
+    expect(weeks.map((w) => brollClip(clips, w))).toEqual(["b", "c", "d", "a"]);
+    // The manifest's order doesn't matter.
+    expect(brollClip(["d", "b", "a", "c"], "2026-11-30")).toBe("b");
+    expect(brollClip(["a"], "2026-11-30")).toBe("a");
+  });
+
+  it("B-roll loops at real speed, each copy fading in over the last's tail", () => {
+    // Long enough: one copy.
+    expect(brollLoop(40, 33.8)).toEqual([0]);
+    // 10.6 s of clip for 33.8 s of reel: four copies, 9.9 s apart.
+    const starts = brollLoop(10.6, 33.8, 0.7);
+    expect(starts).toEqual([0, 9.9, 19.8, 29.7]);
+    expect(starts.at(-1)! + 10.6).toBeGreaterThanOrEqual(33.8);
+    expect(() => brollLoop(0.5, 10, 0.7)).toThrow();
   });
 });
 

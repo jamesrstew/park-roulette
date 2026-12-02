@@ -14,8 +14,8 @@ export const LIST = {
   minEvents: 6,
   maxEvents: 15,
   perPage: 5,
-  /** The panel's content height (y 372..1556, less 36 px padding each side). */
-  contentHeight: 1112,
+  /** The panel's content height (y 352..1556, less 36 px padding each side). */
+  contentHeight: 1132,
   /** Over 15 events: at most this many weekly regulars, and per day. */
   seriesCap: 5,
   dayCap: 6,
@@ -259,12 +259,20 @@ const joinAnd = (xs: readonly string[]) =>
 
 export const LIST_TITLE = "This weekend";
 export const LIST_END = "Save this for the weekend.";
-export const LIST_SEND = "Send it to your co-parent.";
+export const LIST_SEND = "Send it to a friend.";
 export const LIST_FOLLOW = "New list every Thursday. Follow along.";
 
 type Shown = Pick<
   ReelItem,
-  "n" | "name" | "when" | "where" | "town" | "venue" | "days" | "rank"
+  | "n"
+  | "name"
+  | "when"
+  | "where"
+  | "town"
+  | "venue"
+  | "days"
+  | "rank"
+  | "eventKind"
 >;
 
 const byRank = (a: Shown, b: Shown) =>
@@ -294,19 +302,31 @@ export function listHook(items: readonly Shown[]): string {
     : `kid things around\n${town} this weekend`;
 }
 
+/** What draws people in: an annual event, then a one-off, then a regular. */
+const APPEAL = { annual: 0, one_off: 1, series: 2 } as const;
+
 /**
- * The hook's teaser, best first: the two best-ranked events' names and a
- * count, then one and a count ("Sticker Creation 101, Celebrate Walt
- * Disney + 13 more"). The names are the ones on the pages.
+ * The hook's teaser, best first. Events in order of appeal (annual
+ * events, then one-offs, then weekly regulars, by rank within each); two
+ * of the first four by name and a count ("Letters to Santa, Menorah
+ * Lighting + 13 more"), the most appealing pair first, then the first
+ * one alone and a count. The names are the ones on the pages; the page
+ * takes the first that fits (a pair breaks after its comma, each name on
+ * its own line).
  */
 export function teaserOptions(items: readonly Shown[]): string[] {
-  const top = [...items].sort(byRank).map((i) => i.name);
+  const appeal = (i: Shown) => APPEAL[i.eventKind ?? "series"];
+  const top = [...items]
+    .sort((a, b) => appeal(a) - appeal(b) || byRank(a, b))
+    .map((i) => i.name);
   const n = top.length;
   if (n < 2) return [];
-  return [
-    `${top[0]}, ${top[1]}${n > 2 ? ` + ${n - 2} more` : ""}`,
-    `${top[0]} + ${n - 1} more`,
-  ];
+  const more = (k: number) => (n > k ? ` + ${n - k} more` : "");
+  const pairs: string[] = [];
+  for (let a = 0; a < Math.min(4, n); a++)
+    for (let b = a + 1; b < Math.min(4, n); b++)
+      pairs.push(`${top[a]}, ${top[b]}${more(2)}`);
+  return [...pairs, `${top[0]}${more(1)}`];
 }
 
 const TOWN_TAGS: Record<string, string> = {
@@ -352,7 +372,7 @@ export function captionHead(
 const CAPTION_TAIL = [
   "Times and places are from each event's own page. Plans change, so check before you go.",
   "Our free Thursday newsletter has every kids' event: link in bio.",
-  "Save this, and send it to your co-parent.",
+  "Save this, and send it to a friend.",
 ];
 export const CAPTION_MORE = "...and more in the newsletter";
 const CAPTION_MAX = 2200;
@@ -457,30 +477,32 @@ export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
 }
 
 /**
- * Which B-roll clip plays under each segment (the hook, each page, the
- * end card): one per segment, the first clip turning over by ISO week,
- * never the same clip twice in a row, and the end card on the hook's
- * clip, so the replay's hard cut lands on the same scene.
+ * The reel's one B-roll clip (the hook, every page and the end card),
+ * turning over by ISO week across the approved clips, so reels vary
+ * week to week and the replay's cut lands on the same scene.
  */
-export function brollOrder(
-  clips: readonly string[],
-  week: string,
-  segments: number,
-): string[] {
-  if (!clips.length) return [];
+export function brollClip(clips: readonly string[], week: string): string {
   const ids = [...clips].sort();
-  const n = ids.length;
-  const start = isoWeek(listWeekend(week).from) % n;
-  const out = [ids[start]];
-  for (let k = 1; k < segments - 1; k++) {
-    let next = ids[(start + k) % n];
-    // The last page sits next to the end card (the hook's clip).
-    if (n > 2 && k === segments - 2 && next === ids[start])
-      next = ids[(start + k + 1) % n];
-    if (n > 1 && next === out.at(-1)) next = ids[(ids.indexOf(next) + 1) % n];
-    out.push(next);
-  }
-  if (segments > 1) out.push(ids[start]);
+  return ids[isoWeek(listWeekend(week).from) % ids.length];
+}
+
+/**
+ * How a clip covers a reel longer than itself, at real speed: copies
+ * laid end to end, each cross-fading its head over the last one's tail
+ * (fade seconds), so a seam never stutters or repeats a frame. Returns
+ * each copy's start in the joined video; one copy when the clip is long
+ * enough.
+ */
+export function brollLoop(
+  clipSeconds: number,
+  reelSeconds: number,
+  fade = 0.7,
+): number[] {
+  const step = clipSeconds - fade;
+  if (step <= 0) throw new Error("the clip is shorter than its cross-fade");
+  const out = [0];
+  while (out.at(-1)! + clipSeconds < reelSeconds)
+    out.push(+(out.length * step).toFixed(4));
   return out;
 }
 
@@ -506,7 +528,7 @@ export function listView(spec: ReelSpec) {
     hook: spec.hook,
     teaser: spec.teaser ?? "",
     end: spec.end.replace(" for ", "\nfor "),
-    send: LIST_SEND.replace(" your ", "\nyour "),
+    send: LIST_SEND.replace(" it to ", " it\nto "),
     follow: LIST_FOLLOW.replace(". ", ".\n"),
     endIcon: "crayon",
     pages: (spec.pages ?? []).map((p) => ({
@@ -621,6 +643,8 @@ export function listProblems(
         out.push(`${at}: needs "${k}" (from the events data, never typed)`);
     if (!it.days?.length || it.days.some((d) => !days.includes(d)))
       out.push(`${at}: its days must be days of its weekend (from data)`);
+    if (!it.eventKind)
+      out.push(`${at}: needs "eventKind" (from the events data)`);
     if (it.say || it.sayKid !== undefined)
       out.push(`${at}: a list reel has no written lines`);
     if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);

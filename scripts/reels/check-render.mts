@@ -72,6 +72,7 @@ if (sinceFile) {
           i.asListed,
           i.town,
           i.venue,
+          i.eventKind,
           i.days,
           i.rank,
         ])

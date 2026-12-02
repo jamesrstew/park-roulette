@@ -136,6 +136,19 @@ const GROUPS: { title: string; rows: Row[] }[] = [
       ["heart", "💛", "Heart"],
     ],
   },
+  {
+    title: "Events (reels)",
+    rows: [
+      ["blocks", "🧱", "Blocks"],
+      ["book", "📚", "Book"],
+      ["mail", "✉️", "Mail"],
+      ["tree", "🌲", "Tree"],
+      ["cupcake", "🧁", "Cupcake"],
+      ["train", "🚂", "Train"],
+      ["sound_on", "🎵", "Music"],
+      ["pencil", "✏️", "Pencil"],
+    ],
+  },
 ];
 
 const CHIPS: IconName[] = [

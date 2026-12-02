@@ -537,6 +537,7 @@ function listDataProblems(
       ...eventChips(row, wk, o.parkNames),
       town: row.data.venue.town,
       venue: row.data.venue.name,
+      eventKind: row.kind,
       days: scheduledDays(row, wk).join(","),
     };
     if (!want.when || row.confirm !== "ok")
@@ -550,6 +551,7 @@ function listDataProblems(
       "asListed",
       "town",
       "venue",
+      "eventKind",
       "days",
     ] as const)
       if (have[k] !== want[k])

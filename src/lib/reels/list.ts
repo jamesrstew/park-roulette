@@ -73,8 +73,8 @@ const fridayDaytime = (e: { firstAt: string; days: string[] }, fri: string) =>
 
 /**
  * Doodles for the list, best first: music, gifts and blocks words first
- * (the kit has no music, gift or blocks drawing: sound_on, heart, star and
- * wrench are the closest), then the weekend reel's choices
+ * (the kit has no music or gift drawing: sound_on, heart and star are the
+ * closest; blocks is its own), then the weekend reel's choices
  * (events.ts eventIcons), and never its calendar fallback: plain,
  * cheerful doodles instead.
  */
@@ -82,7 +82,7 @@ const LIST_WORDS: [RegExp, string][] = [
   [/\bcarol|\bsing|choir|\bnoise\b|concert|\bmusic/, "sound_on"],
   [/\bmarket|\bshop\b|\bshopping\b|bazaar|\bfair\b/, "heart"],
   [/ornament/, "star"],
-  [/\blego|\bblocks?\b|\bbuild/, "wrench"],
+  [/\blego|\bblocks?\b|\bbuild/, "blocks"],
 ];
 const PLAIN = ["sparkles", "star", "heart", "sun", "party", "crayon"];
 
@@ -211,7 +211,7 @@ export type ListMeasure = {
   nameLines: (name: string) => number;
   /** Is each line of this meta within the text column? */
   metaFits: (meta: string) => boolean;
-  /** Does the hook's teaser fit its two lines? */
+  /** Does the hook's teaser fit its three lines? */
   teaserFits: (text: string) => boolean;
   /** An event's height with this many name and meta lines. */
   eventHeight: (nameLines: number, metaLines: number) => number;
@@ -252,7 +252,7 @@ export const pageHeight = (
 
 /**
  * One day's events split into pages, in order: the fewest pages that fit
- * (5 events and 1,112 px each), as even as can be (6 is 3 + 3), then the
+ * (5 events and 1,132 px each), as even as can be (6 is 3 + 3), then the
  * shortest tallest page. Returns how many events go on each page.
  */
 export function packDay(
@@ -347,6 +347,7 @@ export function layout(
           asListed: e.asListed,
           town: e.town,
           venue: e.venue,
+          eventKind: e.kind,
           days: e.days,
           meta: e.meta,
           rank: e.rank,

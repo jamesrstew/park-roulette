@@ -90,7 +90,12 @@ export async function chromeMeasure(
     const first = make(got);
     const top = [...events]
       .sort((a, b) => a.rank - b.rank)
-      .map((e, i) => ({ n: i + 1, rank: i + 1, name: place(e, first).name }));
+      .map((e, i) => ({
+        n: i + 1,
+        rank: i + 1,
+        name: place(e, first).name,
+        eventKind: e.kind,
+      }));
     const teasers = [
       ...new Set(
         top.flatMap((_, k) =>

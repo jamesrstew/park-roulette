@@ -96,6 +96,8 @@ export const ReelItem = z.strictObject({
   days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   town: z.string().optional(),
   venue: z.string().optional(),
+  /** List events: annual, one-off or a weekly regular (raw, from data). */
+  eventKind: z.enum(["one_off", "series", "annual"]).optional(),
   /** List events: the time and place as the page shows them (made from data). */
   meta: z.string().optional(),
   /** List events: 1 is the best (the first kept when time or room runs out). */
