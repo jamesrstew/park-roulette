@@ -7,6 +7,7 @@ import {
   type PublishDeps,
   publishGuard,
   publishReel,
+  renderProblem,
   type RenderSummary,
   specHash,
 } from "./publish";
@@ -355,5 +356,23 @@ describe("a weekend reel is checked against the stored events", () => {
     const r = await publishReel({ ...real, spec: wkRaw }, d);
     expect(r.emailed).toBe(true);
     expect(d.eventProblems).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a list reel's render", () => {
+  it("must come from the list renderer", () => {
+    const list = { ...SPEC, kind: "list" as const };
+    const summary = (kind?: string): RenderSummary => ({
+      id: SPEC.id,
+      specHash: specHash(list),
+      zones: "clean",
+      ...(kind ? { kind } : {}),
+    });
+    expect(renderProblem(list, summary(), "out")).toMatch(/list render/);
+    expect(renderProblem(list, summary("list"), "out")).toBeNull();
+    // A countdown's render needs no kind.
+    expect(
+      renderProblem(SPEC, { ...summary(), specHash: specHash(SPEC) }, "out"),
+    ).toBeNull();
   });
 });

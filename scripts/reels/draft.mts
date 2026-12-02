@@ -236,8 +236,7 @@ async function draftListReel() {
   }
   const r = draftList({ id, weekend, events, measure });
   if (!r) return thin(LIST.minEvents - 1);
-  for (const slug of r.dropped)
-    console.log(`Left out ${slug}: past ${LIST.capSeconds} seconds`);
+  for (const d of r.dropped) console.log(`Left out ${d.slug}: ${d.why}`);
   const parsed = parseSpec(r.spec);
   if (!parsed.ok) fail(`the draft isn't a spec: ${parsed.problems.join("; ")}`);
   const problems = renderProblems(parsed.spec, isIconName);

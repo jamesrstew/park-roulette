@@ -10,7 +10,7 @@ import {
 } from "@/lib/events/model";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
-import { listDates } from "./list-format";
+import { LIST, LIST_MEANING, listDates } from "./list-format";
 import { LIMITS, LINKY, type ReelSpec, weekendLabel } from "./spec";
 
 export { nameFromTitle, weekendLabel } from "./spec";
@@ -339,6 +339,44 @@ export function rankedWeekend(
 }
 
 /**
+ * The weekend's events that may go on a list reel, best first:
+ * rankedWeekend's (the newsletter's pool: listed, kids', confirmed, not
+ * verified only on a listing, scheduled this weekend, nothing link-like),
+ * less events whose youngest printed age is 13 or more and titles in
+ * LIST_MEANING. `left` says why each one that's out is out. The drafter
+ * picks from these, and publish checks every item is still one.
+ */
+export function listEligible(
+  rows: readonly EventRow[],
+  o: {
+    now: Date;
+    weekend: { from: string; to: string };
+    parkNames?: ReadonlyMap<string, string>;
+  },
+): { order: RankedEvent[]; pool: number; left: string[] } {
+  const { order, pool, left } = rankedWeekend(rows, o);
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  return {
+    order: order.filter((e) => {
+      const row = bySlug.get(e.slug)!;
+      if ((row.data.ages?.range?.[0] ?? 0) >= LIST.teenAge) {
+        left.push(`${e.slug}: for ages ${row.data.ages_text ?? "13 and up"}`);
+        return false;
+      }
+      if (LIST_MEANING.test(row.data.title)) {
+        left.push(
+          `${e.slug}: "${row.data.title}" (canceled, full or not for little kids)`,
+        );
+        return false;
+      }
+      return true;
+    }),
+    pool,
+    left,
+  };
+}
+
+/**
  * This weekend's picks, in the order they happen (Friday first), from
  * rankedWeekend's order. No two at one venue and no two of one program
  * (a title stem), and at most two on one day while other days have
@@ -518,14 +556,33 @@ export function weekendDataProblems(
 function listDataProblems(
   spec: Pick<ReelSpec, "week" | "sub" | "items">,
   rows: readonly EventRow[],
-  o: { parkNames?: ReadonlyMap<string, string> },
+  o: { now: Date; parkNames?: ReadonlyMap<string, string> },
 ): string[] {
   if (!spec.week) return ["a list reel needs its week"];
   const wk = weekendOfWeek(spec.week);
   const out: string[] = [];
+  // It goes up Thursday night (a retry Friday is fine); by Saturday the
+  // weekend has started, and after Sunday it's over.
+  const today = pacific(o.now).date;
+  if (today > wk.to) out.push(`the weekend is over (${wk.from} to ${wk.to})`);
+  else if (today >= addDays(wk.from, 1))
+    out.push(
+      `the weekend has started (${wk.from} to ${wk.to}): a list goes up by Friday`,
+    );
   if (spec.sub !== listDates(wk))
     out.push(`sub must be "${listDates(wk)}" (the weekend's dates)`);
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  // Each event must still be one the list may carry (kids', confirmed,
+  // listed, not 13 and up, not canceled in its title...), not only
+  // unchanged.
+  const ok = listEligible(rows, { ...o, weekend: wk });
+  const eligible = new Set(ok.order.map((e) => e.slug));
+  const why = new Map(
+    ok.left.map((l) => [
+      l.slice(0, l.indexOf(":")),
+      l.slice(l.indexOf(":") + 2),
+    ]),
+  );
   for (const it of spec.items) {
     const at = `#${it.n} ${it.name}`;
     const row = it.slug ? bySlug.get(it.slug) : undefined;
@@ -543,6 +600,10 @@ function listDataProblems(
     if (!want.when || row.confirm !== "ok")
       out.push(
         `${at}: no longer on this weekend (canceled, moved or unconfirmed)`,
+      );
+    else if (!eligible.has(row.slug))
+      out.push(
+        `${at}: can't be on the list anymore (${why.get(row.slug) ?? "not kids', not listed, or verified only on a listing"})`,
       );
     const have = { ...it, days: (it.days ?? []).join(",") };
     for (const k of [

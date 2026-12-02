@@ -62,15 +62,28 @@ const ask = (
     texts,
   );
 
+/** A failure, saying which step of the measuring it was. */
+async function step<T>(what: string, f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch (e) {
+    throw new Error(`${what}: ${(e as Error).message}`);
+  }
+}
+
 /**
  * The events measured in the reel's fonts: every cut of each name, every
  * meta line it may take, and the hook teasers its best events make (for
- * any count the drafter may end on).
+ * any count the drafter may end on). An event none of whose names fits
+ * is left to the drafter, which leaves it out and says why.
  */
 export async function chromeMeasure(
   events: readonly ListEvent[],
 ): Promise<ListMeasure> {
-  const { browser, page } = await openList();
+  const { browser, page } = await step(
+    "opening scripts/reels/list.html in Chrome",
+    openList,
+  );
   try {
     const names = [...new Set(events.flatMap((e) => nameCuts(e.asListed)))];
     const metas = [
@@ -78,7 +91,10 @@ export async function chromeMeasure(
     ];
     // A two-line meta fits when each of its lines does.
     const lines = [...new Set(metas.flatMap((x) => x.split("\n")))];
-    const got = await ask(page, { names, metas: lines, teasers: [] });
+    const got = await step(
+      `measuring ${names.length} names and ${lines.length} time-and-place lines (the fonts load from Google Fonts)`,
+      () => ask(page, { names, metas: lines, teasers: [] }),
+    );
     const make = (m: Measured): ListMeasure => ({
       nameLines: (n) => m.nameLines[n] ?? 99,
       metaFits: (x) => x.split("\n").every((line) => !!m.metaFits[line]),
@@ -90,12 +106,14 @@ export async function chromeMeasure(
     const first = make(got);
     const top = [...events]
       .sort((a, b) => a.rank - b.rank)
-      .map((e, i) => ({
-        n: i + 1,
-        rank: i + 1,
-        name: place(e, first).name,
-        eventKind: e.kind,
-      }));
+      .flatMap((e) => {
+        try {
+          return [{ name: place(e, first).name, eventKind: e.kind }];
+        } catch {
+          return [];
+        }
+      })
+      .map((e, i) => ({ ...e, n: i + 1, rank: i + 1 }));
     const teasers = [
       ...new Set(
         top.flatMap((_, k) =>
@@ -103,7 +121,9 @@ export async function chromeMeasure(
         ),
       ),
     ];
-    const t = await ask(page, { names: [], metas: [], teasers });
+    const t = await step(`measuring ${teasers.length} hook teasers`, () =>
+      ask(page, { names: [], metas: [], teasers }),
+    );
     return make({ ...got, teaserFits: t.teaserFits });
   } finally {
     await browser.close();

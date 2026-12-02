@@ -214,7 +214,18 @@ refuses a spec that differs from what its events make.
   (`slug`, `days`, `when`, `where`, `town`, `venue`, `eventKind`,
   `asListed`) apart from what's shown (`name`, `meta`). Publish compares
   the raw values to the stored events exactly (`weekendDataProblems`): a
-  changed time, a moved place or a canceled date stops it.
+  changed time, a moved place or a canceled date stops it. So does an
+  event that can no longer be on the list (no longer kids', confirmed or
+  listed, verified only on a listing, now for 13 and up, or a title that
+  now says canceled, full or grown-ups only), and so does the calendar:
+  a list goes up Thursday night (a Friday retry is fine), never once its
+  Saturday has come. Titles that say canceled, postponed, sold out,
+  full, members or adults only, 21+, ages 13 to 19 or teens only never
+  go on the list, so no cut can hide those words. An event none of whose
+  names fits two lines is left out (and the draft says why), not the
+  whole week. A list reel has no lines to check: it stays out of the
+  line feedback and fixes, and its page in /admin/reels shows its events
+  read-only.
 
 ### The caption
 

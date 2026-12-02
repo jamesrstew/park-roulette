@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EventRow, StoredEvent } from "@/lib/events/model";
 import { weekendDataProblems } from "./events";
+import { feedbackAllowed, flagged, reelEmail } from "./package";
 import {
   listIcons,
   type ListMeasure,
@@ -18,6 +19,7 @@ import {
   captionHead,
   isoWeek,
   listHook,
+  listLine,
   listCaption,
   listDates,
   listSeconds,
@@ -567,7 +569,7 @@ describe("draftList", () => {
     expect(r!.seconds).toBeLessThanOrEqual(45);
     expect(r!.dropped.length).toBeGreaterThan(0);
     const worst = [...events].sort((a, b) => b.rank - a.rank)[0].slug;
-    expect(r!.dropped[0]).toBe(worst);
+    expect(r!.dropped[0]).toEqual({ slug: worst, why: "past 45 seconds" });
     expect(
       draftList({
         id: "x-list",
@@ -799,5 +801,143 @@ describe("the caption formula (approved by James, 2026-12-02)", () => {
   it("the fifth tag turns over the list's other towns", () => {
     expect(townTag(["Bend"], "2026-11-30")).toBe("#centraloregonkids");
     expect(townTag(["Bend", "Redmond"], "2026-11-30")).toBe("#redmondoregon");
+  });
+});
+
+describe("review: list reel safety checks", () => {
+  const recheck = (spec: ReelSpec, rows: EventRow[], now = THU) =>
+    weekendDataProblems(spec, rows, { now }).join("\n");
+  /** The rows with one event changed. */
+  const change = (
+    slug: string,
+    edit: (r: EventRow) => EventRow,
+    rows = weekend(),
+  ) => rows.map((r) => (r.slug === slug ? edit(r) : r));
+  const withData = (d: Partial<StoredEvent>) => (r: EventRow) => ({
+    ...r,
+    data: { ...r.data, ...d },
+  });
+
+  it("refuses a past weekend's list reel, and one whose weekend has started", () => {
+    const { spec } = draft();
+    expect(recheck(spec, weekend(), new Date("2026-12-20T18:00:00Z"))).toMatch(
+      /weekend is over/,
+    );
+    // Saturday morning in Bend: too late to post this weekend's list.
+    expect(recheck(spec, weekend(), new Date("2026-12-05T17:00:00Z"))).toMatch(
+      /weekend has started/,
+    );
+    // Thursday night and a Friday retry are fine.
+    expect(recheck(spec, weekend(), new Date("2026-12-04T03:45:00Z"))).toBe("");
+    expect(recheck(spec, weekend(), new Date("2026-12-04T17:00:00Z"))).toBe("");
+  });
+
+  it("re-checks that every event can still be on the list", () => {
+    const { spec } = draft();
+    const slug = "puppet-show";
+    const cases: [string, EventRow[]][] = [
+      [
+        "kids: false",
+        change(
+          slug,
+          withData({ ages: { kids: false, tags: [], range: [18, 99] } }),
+        ),
+      ],
+      [
+        "ages 14-18",
+        change(
+          slug,
+          withData({ ages: { kids: true, tags: [], range: [14, 18] } }),
+        ),
+      ],
+      [
+        "verified on a listing",
+        change(slug, withData({ verified_via: "listing" })),
+      ],
+      ["unconfirmed", change(slug, (r) => ({ ...r, confirm: "unconfirmed" }))],
+      [
+        "canceled that day",
+        change(
+          slug,
+          withData({
+            statusByDay: { [SAT]: "canceled" },
+          } as Partial<StoredEvent>),
+        ),
+      ],
+      [
+        "now titled canceled",
+        change(slug, withData({ title: "puppet show - CANCELED" })),
+      ],
+    ];
+    for (const [why, rows] of cases)
+      expect(recheck(spec, rows), why).toMatch(
+        new RegExp(
+          `#\\d+ puppet show: (can't be on the list|no longer on this weekend)`,
+        ),
+      );
+  });
+
+  it("keeps list reels out of the line feedback path", () => {
+    const { spec } = draft();
+    expect(feedbackAllowed(spec)).toBe(false);
+    expect(flagged(spec, { "2": { ok: false, note: "not us" } })).toEqual([]);
+    const email = reelEmail({ spec, site: "https://x.test", updated: false });
+    expect(email.text).not.toMatch(/check each line/i);
+    expect(email.text).not.toMatch(/: $/m);
+    expect(email.text).toContain(listLine(spec.items[0]));
+  });
+
+  it("drops an event no cut of whose name fits, and still needs 6", () => {
+    const long = ev("wordy", {
+      title: "Supercalifragilisticexpialidociousness-Extravaganza-Spectacular",
+      day: SUN,
+      start: "12:00",
+    });
+    const wide: ListMeasure = {
+      ...measure,
+      nameLines: (n) => (n.split(" ").some((w) => w.length > 24) ? 99 : 1),
+    };
+    const events = picks([...weekend(), long]);
+    const r = draftList({ id: "x-list", weekend: WK, events, measure: wide });
+    expect(r).not.toBeNull();
+    expect(r!.dropped).toContainEqual({
+      slug: "wordy",
+      why: expect.stringMatching(/fits two lines/),
+    });
+    expect(r!.spec.items?.map((i) => i.slug)).not.toContain("wordy");
+    // Five that fit and one that doesn't: no reel.
+    const six = picks([...weekend().slice(0, 5), long]);
+    expect(
+      draftList({ id: "x-list", weekend: WK, events: six, measure: wide }),
+    ).toBeNull();
+  });
+
+  it("refuses items numbered twice or the same event twice", () => {
+    const { spec } = draft();
+    const dupN = structuredClone(spec);
+    dupN.items[3].n = dupN.items[2].n;
+    dupN.caption = listCaption({ week: dupN.week!, items: dupN.items });
+    expect(renderProblems(dupN, anyIcon).join()).toMatch(
+      /numbered 1\.\.8 once each/,
+    );
+    const dupSlug = structuredClone(spec);
+    dupSlug.items[3].slug = dupSlug.items[2].slug;
+    expect(renderProblems(dupSlug, anyIcon).join()).toMatch(/twice/);
+  });
+
+  it("never lists, or cuts the meaning out of, a canceled or grown-up title", () => {
+    const got = picks([
+      ...weekend(),
+      ev("bazaar", { title: "Holiday Bazaar - CANCELED this year", day: SUN }),
+      ev("teen-night", { title: "Teen Night (Ages 13-18 only)", day: SAT }),
+      ev("wine-walk", { title: "Holiday Wine Walk (21+)", day: FRI }),
+      ev("sold-out", { title: "Nutcracker Tea: Sold Out", day: SAT }),
+    ]).map((e) => e.slug);
+    for (const s of ["bazaar", "teen-night", "wine-walk", "sold-out"])
+      expect(got).not.toContain(s);
+    const { spec } = draft();
+    const cut = structuredClone(spec);
+    cut.items[0].asListed = `${cut.items[0].name} - Canceled`;
+    expect(renderProblems(cut, anyIcon).join()).toMatch(/hides/);
   });
 });

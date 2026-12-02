@@ -32,6 +32,14 @@ export const LIST = {
   circleSeconds: 0.3,
 } as const;
 
+/**
+ * Titles whose meaning a cut could hide, or that aren't for little kids:
+ * never on the list ("Holiday Bazaar - CANCELED", "Teen Night (Ages
+ * 13-18 only)", "Wine Walk (21+)").
+ */
+export const LIST_MEANING =
+  /cancel|postpon|sold out|\bfull\b|members only|adults|21\+|ages? 1[3-9]|teens? only/i;
+
 /** The safe zone for a list reel's ink (x0, y0, x1, y1). */
 export const LIST_SAFE = [96, 262, 904, 1556] as const;
 
@@ -604,6 +612,13 @@ export function listProblems(
     .sort((a, b) => (a ?? 0) - (b ?? 0));
   if (ranks.some((r, i) => r !== i + 1))
     out.push(`each event needs its rank, 1..${n} once each`);
+  const ns = spec.items.map((i) => i.n).sort((a, b) => a - b);
+  if (ns.some((m, i) => m !== i + 1))
+    out.push(`items must be numbered 1..${n} once each (got ${ns.join(", ")})`);
+  const slugs = spec.items.map((i) => i.slug);
+  for (const [i, slug] of slugs.entries())
+    if (slug && slugs.indexOf(slug) !== i)
+      out.push(`the event "${slug}" is on the list twice`);
 
   const days = [w.from, plusDays(w.from, 1), w.to];
   const pages = spec.pages ?? [];
@@ -659,6 +674,15 @@ export function listProblems(
     if (it.say || it.sayKid !== undefined)
       out.push(`${at}: a list reel has no written lines`);
     if (!isIcon(it.icon)) out.push(`${at}: icon "${it.icon}" isn't in the kit`);
+    if (
+      it.asListed &&
+      it.name !== it.asListed &&
+      LIST_MEANING.test(it.asListed) &&
+      !LIST_MEANING.test(it.name)
+    )
+      out.push(
+        `${at}: its name hides what its title says ("${it.asListed}"): such an event isn't on the list`,
+      );
     if (it.asListed && !nameCuts(it.asListed).includes(it.name))
       out.push(
         `${at}: name must be its title or a cut of it ("${it.asListed}"); never retitled`,

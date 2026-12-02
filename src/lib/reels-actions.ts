@@ -18,6 +18,7 @@ import {
   specOf,
 } from "./reels/store";
 import { igShortcode } from "./reels/insights";
+import { feedbackAllowed } from "./reels/package";
 import { recentMedia } from "./social/graph";
 import { graphOpts } from "./social/settings";
 
@@ -50,6 +51,18 @@ function check(r: FeedbackResult) {
   if (r !== "ok") throw new UserError(SAID[r]);
 }
 
+/** A list reel has no lines to check: every word is from data. */
+async function lineReel(id: string) {
+  const row = await getReel(id);
+  const spec = row && specOf(row);
+  if (!row || !spec) throw new UserError(SAID.missing);
+  if (!feedbackAllowed(spec))
+    throw new UserError(
+      "This reel is made from the events data: there are no lines to check.",
+    );
+  return { row, spec };
+}
+
 export async function saveReelLine(input: {
   id: string;
   version: number;
@@ -62,6 +75,7 @@ export async function saveReelLine(input: {
     const v = Verdict.parse(input);
     if (!v.ok && !v.note)
       throw new UserError("Tell us what's not right, so we can fix it.");
+    await lineReel(v.id);
     check(
       await setLineFeedback(v.id, v.version, {
         [v.n]: { ok: v.ok, note: v.ok ? "" : v.note },
@@ -84,9 +98,7 @@ export async function markAllTrue(input: {
     const { id, version } = z
       .strictObject({ id: Id, version: Version })
       .parse(input);
-    const row = await getReel(id);
-    const spec = row && specOf(row);
-    if (!row || !spec) throw new UserError(SAID.missing);
+    const { row, spec } = await lineReel(id);
     // It would wipe a note James left: those lines are changed one at a time.
     if (Object.values(row.feedback).some((f) => !f.ok))
       throw new UserError(

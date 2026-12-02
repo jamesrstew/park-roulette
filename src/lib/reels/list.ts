@@ -2,7 +2,7 @@ import { type EventRow, titleStem, venueKey } from "@/lib/events/model";
 import {
   eventChips,
   eventIcons,
-  rankedWeekend,
+  listEligible,
   scheduledDays,
   weekOfWeekend,
 } from "./events";
@@ -52,10 +52,6 @@ export type ListEvent = {
 };
 
 const TOWN_SLOTS = [/^redmond$/i, /^sisters$/i, /^(sunriver|la pine)$/i];
-
-/** Too old for this list: the youngest age printed is 13 or more. */
-const teensUp = (row: EventRow) =>
-  (row.data.ages?.range?.[0] ?? 0) >= LIST.teenAge;
 
 /**
  * A store's own promotion: its venue or title is a retail store's (still
@@ -110,11 +106,12 @@ export function listIcons(title: string, what: string): string[] {
 }
 
 /**
- * The list's events, best first: the newsletter's pool for the weekend,
- * ranked like the weekend reel (lib/reels/events.ts rankedWeekend), then a
- * store's promotion or a Friday class before 3 pm after the rest; less
- * events for 13 and up, one per program (a title stem) and one per venue
- * on each page's day. Up to 15 all go; past that, at most 5 weekly
+ * The list's events, best first: the weekend's eligible events
+ * (lib/reels/events.ts listEligible: the newsletter's pool, ranked like
+ * the weekend reel, less events for 13 and up and titles that say
+ * canceled, full or grown-ups only), then a store's promotion or a Friday
+ * class before 3 pm after the rest; one per program (a title stem) and
+ * one per venue on each page's day. Up to 15 all go; past that, at most 5 weekly
  * regulars and 6 a day, with a place kept for Redmond, Sisters and
  * Sunriver or La Pine when they have one, the rest by rank.
  */
@@ -126,7 +123,7 @@ export function listPicks(
     parkNames?: ReadonlyMap<string, string>;
   },
 ): { events: ListEvent[]; pool: number; left: string[] } {
-  const { order, pool, left } = rankedWeekend(rows, o);
+  const { order, pool, left } = listEligible(rows, o);
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
   const dayOf = (slug: string) =>
     scheduledDays(bySlug.get(slug)!, o.weekend)[0];
@@ -149,11 +146,6 @@ export function listPicks(
   const stems = new Set<string>();
   const venues = new Set<string>();
   const kept = ranked.filter((e) => {
-    const row = bySlug.get(e.slug)!;
-    if (teensUp(row)) {
-      left.push(`${e.slug}: for ages ${row.data.ages_text ?? "13 and up"}`);
-      return false;
-    }
     const s = titleStem(e.title);
     const v = `${venueKey({ name: e.venue, town: e.town })}|${dayOf(e.slug)}`;
     if (stems.has(s) || venues.has(v)) return false;
@@ -370,16 +362,35 @@ export function draftList(o: {
   weekend: { from: string; to: string };
   events: readonly ListEvent[];
   measure: ListMeasure;
-}): { spec: ReelSpecInput; seconds: number; dropped: string[] } | null {
+}): {
+  spec: ReelSpecInput;
+  seconds: number;
+  dropped: { slug: string; why: string }[];
+} | null {
   const week = weekOfWeekend(o.weekend.from);
-  const events = [...o.events].sort((a, b) => a.rank - b.rank);
-  const dropped: string[] = [];
+  const dropped: { slug: string; why: string }[] = [];
+  // An event no cut of whose name (or time and place) fits is left out,
+  // not the whole week.
+  const events = [...o.events]
+    .sort((a, b) => a.rank - b.rank)
+    .filter((e) => {
+      try {
+        place(e, o.measure);
+        return true;
+      } catch (err) {
+        dropped.push({ slug: e.slug, why: (err as Error).message });
+        return false;
+      }
+    });
   for (;;) {
     if (events.length < LIST.minEvents) return null;
     const { items, pages } = layout(events, o.measure);
     const seconds = listSeconds(pages.map((p) => p.items.length));
     if (seconds > LIST.capSeconds) {
-      dropped.push(events.pop()!.slug);
+      dropped.push({
+        slug: events.pop()!.slug,
+        why: `past ${LIST.capSeconds} seconds`,
+      });
       continue;
     }
     // Ranks are 1..n among the events kept.

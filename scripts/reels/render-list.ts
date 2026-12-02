@@ -55,22 +55,68 @@ import { openList } from "./list-chrome";
 /** Seconds each loop of the clip cross-fades into the next. */
 const SEAM = 0.7;
 
-/** A video file's length in seconds (ffprobe). */
+/** Seconds a clip must last, at least (its loop seams take 0.7 s). */
+const MIN_CLIP = 1;
+
+/** A clip's video length in seconds (its video stream, not the container). */
 function seconds(file: string): number {
-  const out = execFileSync("ffprobe", [
-    "-v",
-    "error",
-    "-show_entries",
-    "format=duration",
-    "-of",
-    "csv=p=0",
-    file,
-  ])
-    .toString()
-    .trim();
+  let out = "";
+  try {
+    out = execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=duration",
+      "-of",
+      "default=nw=1:nk=1",
+      file,
+    ])
+      .toString()
+      .trim();
+  } catch (e) {
+    fail(`ffprobe can't read ${file}: ${(e as Error).message}`);
+  }
   const s = Number(out);
-  if (!(s > SEAM * 2)) fail(`can't read the length of ${file} ("${out}")`);
+  if (!Number.isFinite(s) || s <= 0)
+    fail(`${file} has no video stream with a length ("${out}")`);
+  if (s < MIN_CLIP)
+    fail(
+      `${file} is ${s.toFixed(2)} s: a B-roll clip needs ${MIN_CLIP} s or more`,
+    );
   return s;
+}
+
+/** What ffprobe says reel.mp4 is: its frames, size and whether it has audio. */
+function probe(file: string) {
+  const json = JSON.parse(
+    execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-count_frames",
+      "-show_entries",
+      "stream=codec_type,width,height,nb_read_frames",
+      "-of",
+      "json",
+      file,
+    ]).toString(),
+  ) as {
+    streams?: {
+      codec_type?: string;
+      width?: number;
+      height?: number;
+      nb_read_frames?: string;
+    }[];
+  };
+  const streams = json.streams ?? [];
+  const v = streams.find((x) => x.codec_type === "video");
+  return {
+    frames: Number(v?.nb_read_frames ?? 0),
+    width: v?.width ?? 0,
+    height: v?.height ?? 0,
+    audio: streams.some((x) => x.codec_type === "audio"),
+  };
 }
 
 function fail(msg: string): never {
@@ -88,9 +134,13 @@ function brollClips(): { dir: string; clips: Clip[] } {
   try {
     manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   } catch (e) {
-    fail(`no B-roll manifest in ${dir}: ${(e as Error).message}`);
+    fail(
+      `no readable B-roll manifest at ${join(dir, "manifest.json")} (set REELS_BROLL_DIR): ${(e as Error).message}`,
+    );
   }
-  const clips = (manifest.clips ?? []).filter(
+  if (!Array.isArray(manifest?.clips) || !manifest.clips.length)
+    fail(`the B-roll manifest at ${join(dir, "manifest.json")} lists no clips`);
+  const clips = manifest.clips.filter(
     (c) =>
       c.approved === true &&
       typeof c.id === "string" &&
@@ -98,7 +148,10 @@ function brollClips(): { dir: string; clips: Clip[] } {
       !c.file.includes("/") &&
       existsSync(join(dir, c.file)),
   );
-  if (!clips.length) fail(`no approved B-roll clips in ${dir}/manifest.json`);
+  if (!clips.length)
+    fail(
+      `none of the clips in ${dir}/manifest.json is approved: true and there on disk`,
+    );
   return { dir, clips };
 }
 
@@ -122,6 +175,7 @@ export async function renderList(spec: ReelSpec, out: string) {
   const all = frames(spec);
   const unique: string[] = [];
   let browser;
+  let failed: string | null = null;
   try {
     const opened = await openList();
     browser = opened.browser;
@@ -143,7 +197,7 @@ export async function renderList(spec: ReelSpec, out: string) {
           ).draw(st),
         f,
       );
-      if (p.length) fail(`a page doesn't fit:\n  ${p.join("\n  ")}`);
+      if (p.length) throw new Error(`a page doesn't fit:\n  ${p.join("\n  ")}`);
       await page.screenshot({ path: file, omitBackground: clear });
     };
     const cache = new Map<string, string>();
@@ -160,10 +214,12 @@ export async function renderList(spec: ReelSpec, out: string) {
     }
     await shoot(cover(spec), join(out, "cover.png"), false);
   } catch (e) {
-    fail((e as Error).message);
+    failed = (e as Error).message;
   } finally {
+    // Chrome closes before anything exits.
     await browser?.close();
   }
+  if (failed) fail(failed);
 
   // Ink only in the safe zone: every distinct overlay frame (the video
   // underneath isn't ink), and the cover inside the grid's 3:4 crop.
@@ -234,7 +290,8 @@ export async function renderList(spec: ReelSpec, out: string) {
   const joined = starts.length > 1 ? `[x${starts.length - 1}]` : "[c0]";
   const graph = [
     // Constant 30 fps, timestamps from 0: every frame once, in order.
-    `[0:v]fps=${FPS},scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p,setpts=PTS-STARTPTS${starts.length > 1 ? `,split=${starts.length}${copies}` : "[c0]"}`,
+    // Any clip fills the frame: scaled to cover 1080 x 1920, then cropped.
+    `[0:v]fps=${FPS},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p,setpts=PTS-STARTPTS${starts.length > 1 ? `,split=${starts.length}${copies}` : "[c0]"}`,
     ...seams,
     `${joined}trim=end_frame=${total},${norm}[bg]`,
     `[1:v]${norm}[o]`,
@@ -280,6 +337,19 @@ export async function renderList(spec: ReelSpec, out: string) {
     ]);
   } catch (e) {
     fail(`ffmpeg couldn't make the reel: ${(e as Error).message}`);
+  }
+  // Only a whole reel goes out: every frame, full size, with its track.
+  const made = probe(join(out, "reel.mp4"));
+  if (
+    made.frames !== total ||
+    made.width !== 1080 ||
+    made.height !== 1920 ||
+    !made.audio
+  ) {
+    rmSync(join(out, "reel.mp4"), { force: true });
+    fail(
+      `reel.mp4 isn't whole: ${made.frames} of ${total} frames, ${made.width} x ${made.height}, ${made.audio ? "with" : "no"} audio track`,
+    );
   }
 
   // The review sheet: each beat's settled frame as encoded (B-roll and

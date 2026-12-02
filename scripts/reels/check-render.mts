@@ -99,11 +99,4 @@ const why = renderProblem(
 );
 if (why) no(why);
 if (!video || !cover) no("reel.mp4 or cover.png is missing");
-// A list reel goes out over B-roll from its own renderer (render-list.ts),
-// whose summary says so; any other render of it is an old one.
-if (
-  spec.kind === "list" &&
-  (summary as { kind?: string } | null)?.kind !== "list"
-)
-  no("that render isn't a list render (re-render it)");
 console.log(`check-render: ${spec.id} is finished and clean`);

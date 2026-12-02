@@ -16,6 +16,8 @@ import { CrayonLoading } from "@/components/Loading";
 import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
+import { dayChip, listLine } from "@/lib/reels/list-format";
+import { feedbackAllowed } from "@/lib/reels/package";
 import { reelName, showOrder } from "@/lib/reels/spec";
 import { ReelNumbers } from "@/components/admin/ReelNumbers";
 import { getReel, specOf } from "@/lib/reels/store";
@@ -142,7 +144,9 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
     </Suspense>
   );
   const rewrote = new Set(row.rewrote);
-  const lines: Line[] = showOrder(spec)
+  // A list reel has no lines to check: its events, read-only, instead.
+  const checksLines = feedbackAllowed(spec);
+  const lines: Line[] = (checksLines ? showOrder(spec) : [])
     .map((i) => ({
       n: i.n,
       label: spec.kind === "countdown" ? `#${i.n}` : (i.when ?? `${i.n}.`),
@@ -175,7 +179,31 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
       </div>
     </Step>
   );
-  const check = (
+  const listDays = [
+    ...new Set(spec.items.map((i) => i.days?.[0] ?? "").filter(Boolean)),
+  ].sort();
+  const check = !checksLines ? (
+    <Step n={2} title="What's on it">
+      <p className="text-sm text-ink-soft">
+        Every word is from the events data, so there are no lines to check.
+      </p>
+      <div className="doodle-box flex flex-col gap-4 p-4">
+        {listDays.map((day) => (
+          <section key={day} className="flex flex-col gap-1">
+            <h3 className="font-hand text-2xl">{dayChip(day)}</h3>
+            <ul className="flex flex-col gap-1.5 leading-snug">
+              {spec.items
+                .filter((i) => i.days?.[0] === day)
+                .sort((a, b) => a.n - b.n)
+                .map((i) => (
+                  <li key={i.n}>{listLine(i)}</li>
+                ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Step>
+  ) : (
     <Step n={2} title={posted ? "The lines" : "Is every line true?"}>
       <LineChecks
         id={row.id}

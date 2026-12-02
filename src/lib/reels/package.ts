@@ -1,3 +1,4 @@
+import { listLine } from "./list-format";
 import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
 
 /**
@@ -7,6 +8,13 @@ import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
  */
 
 export type Feedback = Record<string, { ok: boolean; note: string }>;
+
+/**
+ * Does this reel take James's line-by-line verdicts? A list reel has no
+ * written lines (every word is from data), so never.
+ */
+export const feedbackAllowed = (spec: Pick<ReelSpec, "kind">) =>
+  spec.kind !== "list";
 
 /**
  * Blob pathnames. The file name is what James's phone saves it as; the
@@ -45,7 +53,10 @@ export function reelEmail(o: {
   const subject = o.updated
     ? `Updated reel: ${title}`
     : `Your reel is ready: ${title}`;
+  const list = o.spec.kind === "list";
   const lines = showOrder(o.spec).map((i) => {
+    // A list reel's lines are its events, from data (as in its caption).
+    if (list) return listLine(i);
     const who = o.spec.kind === "countdown" ? `#${i.n}` : `${i.when ?? ""}`;
     const say = (i.sayKid ? `Kid: ${i.sayKid} / Me: ${i.say}` : i.say).replace(
       /\n/g,
@@ -60,7 +71,9 @@ export function reelEmail(o: {
         : "Here's a new version."
       : "This week's reel is ready.",
     "",
-    "Check each line (tap Fix it on anything that isn't true for us), then save the video and post:",
+    list
+      ? "Every word in it is from the events data. Watch it, then save the video and post:"
+      : "Check each line (tap Fix it on anything that isn't true for us), then save the video and post:",
     url,
     "",
     ...lines,
@@ -154,8 +167,9 @@ export function planRepublish(
   return { version: before.version + 1, feedback, rewrote };
 }
 
-/** Flagged lines, for the rewrite (pnpm reel:revise). */
+/** Flagged lines, for the rewrite (pnpm reel:revise). Never a list reel's. */
 export function flagged(spec: ReelSpec, feedback: Feedback) {
+  if (!feedbackAllowed(spec)) return [];
   return showOrder(spec)
     .filter((i) => feedback[String(i.n)]?.ok === false)
     .map((i) => ({
