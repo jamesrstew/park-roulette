@@ -338,7 +338,14 @@ const TOWN_TAGS: Record<string, string> = {
   prineville: "#prinevilleoregon",
 };
 
-/** The fifth hashtag: a town that's in the list, or #bendkids, in turn. */
+/** The caption's four fixed hashtags (approved by James, 2026-12-02). */
+export const CAPTION_TAGS =
+  "#bendoregon #centraloregon #thingstodoinbend #bendkids";
+
+/**
+ * The fifth hashtag: one of the list's other towns' tags, turning over
+ * by ISO week (#centraloregonkids when the list has no other town).
+ */
 export function townTag(towns: readonly string[], week: string): string {
   const tags = [
     ...new Set(
@@ -346,9 +353,8 @@ export function townTag(towns: readonly string[], week: string): string {
         .map((t) => TOWN_TAGS[t.trim().toLowerCase()])
         .filter((t): t is string => !!t),
     ),
-    "#bendkids",
   ];
-  return tags[isoWeek(week) % tags.length];
+  return tags.length ? tags[isoWeek(week) % tags.length] : "#centraloregonkids";
 }
 
 /** The caption's first line: under 125 characters, the towns in the list. */
@@ -379,12 +385,16 @@ const CAPTION_MAX = 2200;
 
 /**
  * One event's caption line under its day, from its data, cased like the
- * screen: "Family Story Time: 10:30 AM, Central Library".
+ * screen: "Family Story Time: 10:30 AM, Central Library". A name that
+ * already has ": " takes an en dash instead ("The Winter Lantern: Legend
+ * of Caerwyn – Sat + Sun, Tower Theatre"); "All weekend" stands in for a
+ * time, and a missing time is left off.
  */
 export function listLine(i: Shown): string {
   const w = screenWhen(i.when ?? "", i.days?.[0] ?? "");
   const place = placeOptions(i)[0] ?? "";
-  return `${i.name}: ${[w, place].filter(Boolean).join(", ")}`;
+  const sep = i.name.includes(": ") ? " – " : ": ";
+  return `${i.name}${sep}${[w, place].filter(Boolean).join(", ")}`;
 }
 
 /**
@@ -400,7 +410,7 @@ export function listCaption(o: {
   const w = listWeekend(o.week);
   const towns = townsOf(o.items);
   const head = captionHead(o.items.length, towns, listDates(w));
-  const tags = `#bendoregon #centraloregon #thingstodoinbend #bendmoms ${townTag(towns, o.week)}`;
+  const tags = `${CAPTION_TAGS} ${townTag(towns, o.week)}`;
   const shown = [...o.items].sort((a, b) => a.n - b.n);
   const build = (keep: ReadonlySet<number>) => {
     const days: string[] = [];

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EventRow, StoredEvent } from "@/lib/events/model";
 import { weekendDataProblems } from "./events";
@@ -367,10 +369,7 @@ describe("the list's words", () => {
     ).toBe(
       "9 things to do with kids this weekend in Bend, Redmond, Sisters and nearby towns (Dec 5–7).",
     );
-    expect(townTag(["Bend"], "2026-11-30")).toBe("#bendkids");
-    expect(["#redmondoregon", "#bendkids"]).toContain(
-      townTag(["Bend", "Redmond"], "2026-11-30"),
-    );
+    expect(townTag(["Bend"], "2026-11-30")).toBe("#centraloregonkids");
   });
 });
 
@@ -681,5 +680,118 @@ describe("check-week", () => {
       version: null,
       countdown: false,
     });
+  });
+});
+
+describe("the caption formula (approved by James, 2026-12-02)", () => {
+  /** The production rows for December 4 to 6, 2026, trimmed to that weekend. */
+  const rows = (
+    JSON.parse(
+      readFileSync(
+        join(__dirname, "__fixtures__/list-2026-12-04-rows.json"),
+        "utf8",
+      ),
+    ) as Record<string, unknown>[]
+  ).map((r): EventRow => ({
+    id: Number(r.id),
+    slug: String(r.slug),
+    kind: r.kind as EventRow["kind"],
+    data: r.data as EventRow["data"],
+    status: r.status as EventRow["status"],
+    confirm: r.confirm as EventRow["confirm"],
+    lastSeenAt: r.last_seen_at ? new Date(String(r.last_seen_at)) : null,
+    factsChangedAt: new Date(String(r.facts_changed_at)),
+    stateChangedAt: null,
+  }));
+  const posted = readFileSync(
+    join(__dirname, "__fixtures__/list-2026-12-04-caption.txt"),
+    "utf8",
+  );
+  const parks = JSON.parse(
+    readFileSync(join(__dirname, "../../../data/parks.json"), "utf8"),
+  ) as { slug: string; name: string }[];
+  // Names wrap at about 20 characters a line, as Chrome's measure cut
+  // them that week ("Hydro Dipping Ornaments and Cards Playshop" is three
+  // lines whole, two cut); the caption doesn't depend on anything else
+  // the measure decides.
+  const chromeLike: ListMeasure = {
+    ...measure,
+    nameLines: (n) => Math.ceil(n.length / 20),
+    metaFits: (m) => m.split("\n").every((l) => l.length <= 30),
+  };
+  const drafted = () => {
+    const r = draftList({
+      id: "2026-11-30-list",
+      weekend: WK,
+      events: listPicks(rows, {
+        now: new Date("2026-12-03T13:37:00Z"),
+        weekend: WK,
+        parkNames: new Map(parks.map((p) => [p.slug, p.name])),
+      }).events,
+      measure: chromeLike,
+    });
+    if (!r) throw new Error("no draft");
+    const p = parseSpec(r.spec);
+    if (!p.ok) throw new Error(p.problems.join("; "));
+    return { ...r, spec: p.spec };
+  };
+
+  it("rebuilds the posted Dec 4–6 caption byte for byte", () => {
+    const { spec, dropped } = drafted();
+    expect(dropped).toEqual([]);
+    expect(spec.caption).toBe(posted);
+    expect(renderProblems(spec, () => true)).toEqual([]);
+  });
+
+  it("holds every part of the formula", () => {
+    const lines = drafted().spec.caption.split("\n");
+    // A pure search hook under 125 characters.
+    expect(lines[0]).toMatch(
+      /^\d+ things to do with kids this weekend in .+ \(\w{3} \d+–\d+\)\.$/,
+    );
+    expect(lines[0].length).toBeLessThan(125);
+    // A blank line before each day heading.
+    for (const [i, l] of lines.entries())
+      if (/^(Friday|Saturday|Sunday), /.test(l)) expect(lines[i - 1]).toBe("");
+    // The en dash only after a name that has its own ": ".
+    expect(lines).toContain(
+      "The Winter Lantern: Legend of Caerwyn – Sat + Sun, Tower Theatre",
+    );
+    expect(lines).toContain("Toddlers & Tots: Cascade Indoor Sports");
+    expect(lines).toContain("Holiday Light Show: All weekend, Sunriver Lodge");
+    // The three closing lines and five hashtags, the first four fixed.
+    expect(lines.slice(-5)).toEqual([
+      "Times and places are from each event's own page. Plans change, so check before you go.",
+      "Our free Thursday newsletter has every kids' event: link in bio.",
+      "Save this, and send it to a friend.",
+      "",
+      "#bendoregon #centraloregon #thingstodoinbend #bendkids #redmondoregon",
+    ]);
+    // Never an emoji, a link, a handle or a price.
+    const text = lines.join("\n");
+    expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(text).not.toMatch(/https?:|www\.|@|\$\s?\d/);
+  });
+
+  it("refuses a caption that isn't the rebuilt one", () => {
+    const { spec } = drafted();
+    for (const edit of [
+      (c: string) => c.replace(" – Sat + Sun", ": Sat + Sun"),
+      (c: string) => c.replace("#bendkids", "#bendmoms"),
+      (c: string) => c.replace("\n\nSaturday", "\nSaturday"),
+      (c: string) => `${c} \u{1F384}`,
+    ]) {
+      const s = structuredClone(spec);
+      s.caption = edit(s.caption);
+      expect(s.caption).not.toBe(spec.caption);
+      expect(renderProblems(s, () => true).join()).toMatch(
+        /caption isn't the one its events make/,
+      );
+    }
+  });
+
+  it("the fifth tag turns over the list's other towns", () => {
+    expect(townTag(["Bend"], "2026-11-30")).toBe("#centraloregonkids");
+    expect(townTag(["Bend", "Redmond"], "2026-11-30")).toBe("#redmondoregon");
   });
 });

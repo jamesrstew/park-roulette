@@ -207,21 +207,53 @@ refuses a spec that differs from what its events make.
   1080 x 1440 for the grid's 3:4 crop, inside a scribbled frame in this
   week's crayon: "This weekend", the dates huge on that crayon, "15 kid
   things" and the best-ranked event's doodle.
-- **The caption,** all from data: "15 things to do with kids this weekend
-  in Bend, Sunriver and Redmond (Dec 4–6)." (under 125 characters), the
-  list by day (a blank line before each day), one line an event cased
-  like the screen and without its day ("Family Story Time: 10:30 AM,
-  Central Library"), then where the facts come from, "Our free Thursday
-  newsletter has every kids' event: link in bio." and "Save this, and
-  send it to a friend.", and 5 hashtags (the fifth a town in the list,
-  or #bendkids, in turn). Past 2,200 characters, the lowest-ranked lines
-  go and "...and more in the newsletter" says so. The spec's `songMood`
-  is the week's music search.
+- **The caption:** see "The caption" below. The spec's `songMood` is the
+  week's music search.
 - **Facts stay checkable:** each item keeps its raw values from data
   (`slug`, `days`, `when`, `where`, `town`, `venue`, `eventKind`,
   `asListed`) apart from what's shown (`name`, `meta`). Publish compares
   the raw values to the stored events exactly (`weekendDataProblems`): a
   changed time, a moved place or a canceled date stops it.
+
+### The caption
+
+The standing formula, approved by James on 2026-12-02 (the Dec 4–6 reel,
+posted). `listCaption` in `src/lib/reels/list-format.ts` builds it from
+the spec's items, the render and publish refuse a caption that differs by
+a byte (`listProblems`), and a test rebuilds the posted Dec 4–6 caption
+from that week's stored events byte for byte
+(`src/lib/reels/__fixtures__/list-2026-12-04-*`).
+
+1. **A pure search hook, under 125 characters:** "{N} things to do with
+   kids this weekend in {towns} ({dates})." The towns are the list's,
+   most events first: "in Bend" when there's one, "in Bend and Redmond"
+   or "in Bend, Sunriver and Redmond" for two or three, and the top
+   three plus "and nearby towns" when there are more ("15 things to do
+   with kids this weekend in Bend, Sunriver, Redmond and nearby towns
+   (Dec 4–6)."). Fewer towns are named if it would run long.
+2. **The list by day:** a blank line, then the day's heading ("Friday,
+   Dec 4"), then one line an event in page order.
+3. **Each line is "Name: time, place":** the name as the page shows it;
+   the time cased like the screen without its day ("10:30 AM", "Sat +
+   Sun", and "All weekend" in place of a time); a missing time is left
+   off ("Toddlers & Tots: Cascade Indoor Sports"); the place is the full
+   venue name (the stored place chip, or the venue's short name when the
+   chip is only its town, with the town outside Bend). A name that
+   already has ": " takes an en dash instead: "The Winter Lantern:
+   Legend of Caerwyn – Sat + Sun, Tower Theatre".
+4. **Three fixed closing lines,** after a blank line: "Times and places
+   are from each event's own page. Plans change, so check before you
+   go." / "Our free Thursday newsletter has every kids' event: link in
+   bio." / "Save this, and send it to a friend."
+5. **5 hashtags,** after a blank line: #bendoregon #centraloregon
+   #thingstodoinbend #bendkids, then one of the list's other towns' tags
+   (#redmondoregon, #sistersoregon, #sunriveroregon, #lapineoregon,
+   #madrasoregon, #prinevilleoregon), turning over by ISO week
+   (#centraloregonkids when every event is in Bend).
+6. **Never** an emoji, a link, another account's handle, a price, or
+   anything that isn't in our data. Past Instagram's 2,200 characters,
+   the lowest-ranked lines go and "...and more in the newsletter" says
+   so.
 
 Draft and render (the render needs Chrome, ffmpeg and the network for
 Shantell Sans):
