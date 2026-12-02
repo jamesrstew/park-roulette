@@ -688,11 +688,24 @@ export const newsSettings = pgTable(
     socialLockOwner: text("social_lock_owner"),
     /** When the daily token check and comment digest last ran. */
     socialDailyAt: timestamp("social_daily_at", { withTimezone: true }),
+    /**
+     * The weekly list reel (kind reel, docs/reels.md "Posting"): off (the
+     * publisher leaves reel posts alone), stage (a real container with its
+     * music, waited to FINISHED, never published) or live. REELS_MODE in
+     * the environment overrides it. Starts on stage.
+     */
+    reelsMode: text("reels_mode").notNull().default("stage"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
-  (t) => [check("news_settings_one", sql`${t.id} = 1`)],
+  (t) => [
+    check("news_settings_one", sql`${t.id} = 1`),
+    check(
+      "news_settings_reels_mode",
+      sql`${t.reelsMode} in ('off', 'stage', 'live')`,
+    ),
+  ],
 );
 
 /** Code-made plans, one per issue date, so a re-check sees the same pick. */
@@ -1094,7 +1107,11 @@ export const socialPosts = pgTable(
   "social_posts",
   {
     id: serial("id").primaryKey(),
-    /** park_post | unpack | teaser | story | events_week | at_home | mashup */
+    /**
+     * park_post | unpack | teaser | story | events_week | at_home | mashup
+     * | reel (the weekly list reel, rendered on James's Mac: body names its
+     * reels row and Blob files, spec is its reel spec)
+     */
     kind: text("kind").notNull(),
     /** The Pacific day it goes out. */
     slotDate: date("slot_date").notNull(),
@@ -1155,11 +1172,11 @@ export const socialPosts = pgTable(
     index("social_posts_due").on(t.status, t.publishAt),
     check(
       "social_posts_kind",
-      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story', 'events_week', 'at_home', 'mashup')`,
+      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story', 'events_week', 'at_home', 'mashup', 'reel')`,
     ),
     check(
       "social_posts_status",
-      sql`${t.status} in ('queued', 'creating', 'publishing', 'published', 'skipped', 'failed', 'dry_run', 'replaced')`,
+      sql`${t.status} in ('queued', 'creating', 'publishing', 'published', 'skipped', 'failed', 'dry_run', 'replaced', 'staged')`,
     ),
     check(
       "social_posts_echo_status",
@@ -1531,6 +1548,12 @@ export const reels = pgTable(
      * written by code that predates this column.
      */
     emailedAt: timestamp("emailed_at", { withTimezone: true }).defaultNow(),
+    /**
+     * Made and posted with no one in the loop (the weekly list reel,
+     * `reel:publish --auto`): never emailed, never matched by caption,
+     * and its Instagram post is a social_posts row of kind reel.
+     */
+    auto: boolean("auto").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

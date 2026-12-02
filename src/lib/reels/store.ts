@@ -11,7 +11,16 @@ import {
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { reelInsights, reels } from "@/db/schema";
+import { reelInsights, reels, socialPosts } from "@/db/schema";
+import {
+  canReplace,
+  canReschedule,
+  canSkip,
+  hasReel,
+  reelReport,
+  reelSlot,
+  type ReelPostBody,
+} from "./autopost";
 import { INSIGHT_DAYS, type ReelNumbers, type Unmatched } from "./insights";
 import { flagged, planRepublish, RepublishError, type Stored } from "./package";
 import type { UpsertInput } from "./publish";
@@ -49,6 +58,7 @@ export async function listReels(limit = 30) {
       updatedAt: reels.updatedAt,
       igMediaId: reels.igMediaId,
       igGoneAt: reels.igGoneAt,
+      auto: reels.auto,
     })
     .from(reels)
     .orderBy(desc(reels.week), desc(reels.createdAt))
@@ -71,48 +81,279 @@ export function specOf(row: Pick<ReelRow, "spec">): ReelSpec | null {
 export async function upsertReel(
   o: UpsertInput,
 ): Promise<{ replaced: string[]; version: number; rewrote: number[] }> {
+  return db.transaction((tx) => writeReel(tx, o, false));
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The reels row's insert-or-replace (the caller holds the transaction). */
+async function writeReel(
+  tx: Tx,
+  o: UpsertInput,
+  auto: boolean,
+): Promise<{ replaced: string[]; version: number; rewrote: number[] }> {
+  const [old] = await tx
+    .select({
+      version: reels.version,
+      status: reels.status,
+      feedback: reels.feedback,
+      spec: reels.spec,
+      videoPath: reels.videoPath,
+      coverPath: reels.coverPath,
+      auto: reels.auto,
+    })
+    .from(reels)
+    .where(eq(reels.id, o.spec.id))
+    .for("update");
+  if ((old?.version ?? null) !== o.expectedVersion)
+    throw new RepublishError(
+      `${o.spec.id} changed while publishing (now version ${old?.version ?? "none"}): run it again`,
+    );
+  if (old && old.auto !== auto)
+    throw new RepublishError(
+      auto
+        ? `${o.spec.id} is a reel James posts by hand: it can't become an automatic one`
+        : `${o.spec.id} posts by itself (reel:publish --auto): it can't be emailed to James`,
+    );
+  const plan = planRepublish(old ?? null, o.spec, o);
+  const values = {
+    week: o.week,
+    topic: o.spec.topic ?? "",
+    spec: o.spec,
+    videoPath: o.videoPath,
+    coverPath: o.coverPath,
+    caption: o.spec.caption,
+    version: plan.version,
+    feedback: plan.feedback,
+    rewrote: plan.rewrote,
+    status: "ready" as const,
+    postedAt: null,
+    auto,
+    // Set once James's email for this version goes out (markEmailed). An
+    // automatic reel is never emailed, so it's marked as it's written.
+    emailedAt: auto ? sql`now()` : null,
+    updatedAt: sql`now()`,
+  };
+  if (old) await tx.update(reels).set(values).where(eq(reels.id, o.spec.id));
+  else await tx.insert(reels).values({ id: o.spec.id, ...values });
+  const replaced = old
+    ? [old.videoPath, old.coverPath].filter(
+        (p) => p !== o.videoPath && p !== o.coverPath,
+      )
+    : [];
+  return { replaced, version: plan.version, rewrote: plan.rewrote };
+}
+
+// --- The automatic list reel's Instagram post (lib/reels/autopost.ts) -------
+
+/** A week's reel post (never a replaced one), locked inside a transaction. */
+async function reelPostRow(tx: Tx | typeof db, week: string, lock: boolean) {
+  const q = tx
+    .select()
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "reel"),
+        eq(socialPosts.slotDate, reelSlot(week).slotDate),
+        ne(socialPosts.status, "replaced"),
+      ),
+    );
+  const [row] = await (lock ? q.for("update") : q);
+  return row ?? null;
+}
+
+/** This week's reel post, as check-week and the runbook read it. */
+export async function reelPost(week: string) {
+  const row = await reelPostRow(db, week, false);
+  return row
+    ? {
+        id: row.id,
+        status: row.status,
+        body: row.body as ReelPostBody,
+        reason: row.reason,
+        publishAt: row.publishAt,
+      }
+    : null;
+}
+
+/** Each automatic reel's Instagram post (/admin/reels): by reel id. */
+export async function reelPostsById(
+  ids: readonly string[],
+): Promise<
+  Map<
+    string,
+    { id: number; status: string; reason: string | null; publishAt: Date }
+  >
+> {
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({
+      id: socialPosts.id,
+      status: socialPosts.status,
+      reason: socialPosts.reason,
+      publishAt: socialPosts.publishAt,
+      reelId: sql<string>`${socialPosts.body} ->> 'reelId'`,
+    })
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "reel"),
+        ne(socialPosts.status, "replaced"),
+        inArray(sql`${socialPosts.body} ->> 'reelId'`, [...ids]),
+      ),
+    );
+  return new Map(rows.map((r) => [r.reelId, r]));
+}
+
+export class ReelPostError extends Error {}
+
+/**
+ * `reel:publish --auto`: the reels row (auto, never emailed) and its
+ * Instagram post, in one transaction. The post is new, or this week's
+ * post replaced in place while it's still queued (or a thin week's skip;
+ * with --at now, one that never went out). Anything further along is
+ * refused before the reels row is touched.
+ */
+export async function upsertAutoReel(
+  o: UpsertInput & {
+    specHash: string;
+    seconds: number;
+    /** --at now: goes at the next cron run, not Thursday at 7:45 pm. */
+    publishAt?: Date;
+  },
+): Promise<{
+  replaced: string[];
+  version: number;
+  rewrote: number[];
+  postId: number;
+}> {
   return db.transaction(async (tx) => {
-    const [old] = await tx
-      .select({
-        version: reels.version,
-        status: reels.status,
-        feedback: reels.feedback,
-        spec: reels.spec,
-        videoPath: reels.videoPath,
-        coverPath: reels.coverPath,
-      })
-      .from(reels)
-      .where(eq(reels.id, o.spec.id))
-      .for("update");
-    if ((old?.version ?? null) !== o.expectedVersion)
-      throw new RepublishError(
-        `${o.spec.id} changed while publishing (now version ${old?.version ?? "none"}): run it again`,
+    const post = await reelPostRow(tx, o.week, true);
+    if (!canReplace(post, { now: !!o.publishAt }))
+      throw new ReelPostError(
+        `this week's reel post (${post!.id}) is ${post!.status}, so it can't be replaced${["skipped", "failed", "dry_run", "staged"].includes(post!.status) ? " (add --at now to send a new one)" : ""}`,
       );
-    const plan = planRepublish(old ?? null, o.spec, o);
+    const r = await writeReel(tx, o, true);
+    const slot = reelSlot(o.week);
+    const body: ReelPostBody = {
+      reelId: o.spec.id,
+      version: r.version,
+      video: o.videoPath,
+      cover: o.coverPath,
+      specHash: o.specHash,
+      seconds: o.seconds,
+    };
     const values = {
-      week: o.week,
-      topic: o.spec.topic ?? "",
+      publishAt: o.publishAt ?? slot.publishAt,
+      status: "queued",
+      body,
       spec: o.spec,
-      videoPath: o.videoPath,
-      coverPath: o.coverPath,
+      media: [],
       caption: o.spec.caption,
-      version: plan.version,
-      feedback: plan.feedback,
-      rewrote: plan.rewrote,
-      status: "ready" as const,
-      postedAt: null,
-      // Set once James's email for this version goes out (markEmailed).
-      emailedAt: null,
+      // Songs tried before stay counted (never one twice in 8 reels).
+      report: {
+        errors: [],
+        warnings: [],
+        tried: reelReport(post?.report).tried ?? [],
+      },
+      childIds: null,
+      containerId: null,
+      igMediaId: null,
+      reason: null,
+      publishedAt: null,
       updatedAt: sql`now()`,
     };
-    if (old) await tx.update(reels).set(values).where(eq(reels.id, o.spec.id));
-    else await tx.insert(reels).values({ id: o.spec.id, ...values });
-    const replaced = old
-      ? [old.videoPath, old.coverPath].filter(
-          (p) => p !== o.videoPath && p !== o.coverPath,
-        )
-      : [];
-    return { replaced, version: plan.version, rewrote: plan.rewrote };
+    if (post) {
+      await tx
+        .update(socialPosts)
+        .set(values)
+        .where(eq(socialPosts.id, post.id));
+      return { ...r, postId: post.id };
+    }
+    const [row] = await tx
+      .insert(socialPosts)
+      .values({
+        kind: "reel",
+        slotDate: slot.slotDate,
+        origin: "mac",
+        ...values,
+      })
+      .returning({ id: socialPosts.id });
+    return { ...r, postId: row.id };
+  });
+}
+
+/**
+ * `reel:publish --auto --skip "<reason>"`: no reel this week (a thin
+ * week), recorded as a skipped reel post, so the server's Thursday check
+ * knows the week was decided. Over nothing, or over a queued post.
+ */
+export async function skipReelWeek(
+  week: string,
+  reason: string,
+): Promise<number> {
+  return db.transaction(async (tx) => {
+    const post = await reelPostRow(tx, week, true);
+    if (!canSkip(post))
+      throw new ReelPostError(
+        `this week's reel post (${post!.id}) is ${post!.status}, so it can't be skipped now`,
+      );
+    const why = reason.trim().slice(0, 300) || "No reel this week.";
+    if (post) {
+      await tx
+        .update(socialPosts)
+        .set({ status: "skipped", reason: why, updatedAt: sql`now()` })
+        .where(eq(socialPosts.id, post.id));
+      return post.id;
+    }
+    const slot = reelSlot(week);
+    const body: ReelPostBody = { skip: true, week };
+    const [row] = await tx
+      .insert(socialPosts)
+      .values({
+        kind: "reel",
+        slotDate: slot.slotDate,
+        publishAt: slot.publishAt,
+        origin: "mac",
+        status: "skipped",
+        reason: why,
+        body,
+        spec: {},
+        report: { errors: [], warnings: [] },
+      })
+      .returning({ id: socialPosts.id });
+    return row.id;
+  });
+}
+
+/**
+ * `reel:publish --auto --at now` (the runbook): this week's reel post that
+ * never went out (skipped, failed, a dry run or staged) goes at the next
+ * cron run, as it is. Its facts are checked again before it's made.
+ */
+export async function rescheduleReel(
+  week: string,
+  now = new Date(),
+): Promise<number> {
+  return db.transaction(async (tx) => {
+    const post = await reelPostRow(tx, week, true);
+    if (!post) throw new ReelPostError("there's no reel post this week");
+    if (!canReschedule(post))
+      throw new ReelPostError(
+        `this week's reel post (${post.id}) is ${post.status}${hasReel(post.body) ? "" : " with no reel"}: only one that never went out, with its reel, can go again`,
+      );
+    await tx
+      .update(socialPosts)
+      .set({
+        status: "queued",
+        publishAt: now,
+        containerId: null,
+        childIds: null,
+        reason: null,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(socialPosts.id, post.id));
+    return post.id;
   });
 }
 
@@ -137,7 +378,14 @@ export async function unemailedReels() {
       rewrote: reels.rewrote,
     })
     .from(reels)
-    .where(and(eq(reels.status, "ready"), isNull(reels.emailedAt)));
+    .where(
+      and(
+        eq(reels.status, "ready"),
+        isNull(reels.emailedAt),
+        // An automatic reel is never emailed (it isn't James's to post).
+        eq(reels.auto, false),
+      ),
+    );
 }
 
 /** What a re-publish starts from (it's checked again under a lock). */
@@ -187,6 +435,10 @@ export async function setLineFeedback(
   return done.length ? "ok" : "stale";
 }
 
+/**
+ * James's "We posted it!". Never on an automatic reel: the publisher marks
+ * it posted when its Instagram post goes out (markAutoPosted).
+ */
 export async function setPosted(id: string, posted: boolean): Promise<boolean> {
   const rows = await db
     .update(reels)
@@ -196,9 +448,44 @@ export async function setPosted(id: string, posted: boolean): Promise<boolean> {
       postedAt: posted ? sql`coalesce(${reels.postedAt}, now())` : null,
       updatedAt: sql`now()`,
     })
-    .where(eq(reels.id, id))
+    .where(and(eq(reels.id, id), eq(reels.auto, false)))
     .returning({ id: reels.id });
   return rows.length > 0;
+}
+
+/**
+ * An automatic reel's Instagram post went out (lib/social/store.ts): the
+ * reels row is posted, with its media id, link and time when Meta gave
+ * them (null media id: Meta's answer was lost, and the caption matcher
+ * may still find it). "taken": that media is already another reel's.
+ */
+export async function markAutoPosted(
+  id: string,
+  m: { mediaId: string | null; permalink: string | null; at: Date | null },
+): Promise<boolean | "taken"> {
+  try {
+    const rows = await db
+      .update(reels)
+      .set({
+        status: "posted",
+        postedAt: sql`coalesce(${reels.postedAt}, now())`,
+        ...(m.mediaId
+          ? {
+              igMediaId: m.mediaId,
+              igPermalink: m.permalink,
+              igPostedAt: m.at,
+              igGoneAt: null,
+            }
+          : {}),
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(reels.id, id), eq(reels.auto, true)))
+      .returning({ id: reels.id });
+    return rows.length > 0;
+  } catch (e) {
+    if (uniqueViolation(e)) return "taken";
+    throw e;
+  }
 }
 
 /** Unposted reels with a line James flagged: the weekly run fixes these first. */
@@ -235,12 +522,16 @@ export async function unmatchedReels(): Promise<Unmatched[]> {
       status: reels.status,
       igMediaId: reels.igMediaId,
       igRejected: reels.igRejected,
+      auto: reels.auto,
     })
     .from(reels)
     .orderBy(reels.createdAt);
   const kindOf = (r: (typeof rows)[number]) => specOf(r)?.kind ?? "countdown";
   return rows.flatMap((r, i) => {
     if (r.igMediaId || r.status === "draft") return [];
+    // An automatic reel knows its media from the post itself; only one
+    // that went out with Meta's answer lost is matched by its caption.
+    if (r.auto && r.status !== "posted") return [];
     const next = rows.slice(i + 1).find((x) => kindOf(x) === kindOf(r));
     return [
       {

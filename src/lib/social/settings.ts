@@ -40,6 +40,43 @@ export async function setSocialSettings(
     .where(eq(newsSettings.id, 1));
 }
 
+export const REELS_MODES = ["off", "stage", "live"] as const;
+export type ReelsMode = (typeof REELS_MODES)[number];
+
+/** REELS_MODE in the environment, when it's one of the three (it wins). */
+export function reelsModeEnv(): ReelsMode | null {
+  const v = (process.env.REELS_MODE ?? "").toLowerCase();
+  return (REELS_MODES as readonly string[]).includes(v)
+    ? (v as ReelsMode)
+    : null;
+}
+
+/**
+ * The weekly reel's mode (docs/reels.md, "Posting"): off leaves reel
+ * posts alone, stage makes the real container (with its music) and
+ * stops before media_publish, live posts. REELS_MODE overrides /admin.
+ */
+export async function getReelsMode(): Promise<ReelsMode> {
+  const env = reelsModeEnv();
+  if (env) return env;
+  await getSocialSettings();
+  const [s] = await db
+    .select({ mode: newsSettings.reelsMode })
+    .from(newsSettings)
+    .where(eq(newsSettings.id, 1));
+  return (REELS_MODES as readonly string[]).includes(s?.mode ?? "")
+    ? (s.mode as ReelsMode)
+    : "stage";
+}
+
+export async function setReelsMode(mode: ReelsMode): Promise<void> {
+  await getSocialSettings();
+  await db
+    .update(newsSettings)
+    .set({ reelsMode: mode, updatedAt: sql`now()` })
+    .where(eq(newsSettings.id, 1));
+}
+
 /** SOCIAL_PUBLISH=off in the environment stops everything, whatever /admin says. */
 export function envKilled(): boolean {
   return (process.env.SOCIAL_PUBLISH ?? "").toLowerCase() === "off";
@@ -92,8 +129,9 @@ export { socialOk } from "@/lib/news/http";
 
 /** /admin: the switches, recent posts and the week's signups from Instagram. */
 export async function socialAdmin() {
-  const [settings, posts, signups] = await Promise.all([
+  const [settings, reelsMode, posts, signups] = await Promise.all([
     getSocialSettings(),
+    getReelsMode(),
     db
       .select({
         id: socialPosts.id,
@@ -121,6 +159,8 @@ export async function socialAdmin() {
   return {
     ...settings,
     envOff: envKilled(),
+    reelsMode,
+    reelsModeEnv: reelsModeEnv(),
     canPreflight: !!graphOpts(),
     posts,
     signups: Object.fromEntries(

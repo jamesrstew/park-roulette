@@ -10,10 +10,12 @@ import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { reelName } from "@/lib/reels/spec";
 import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
+import { autoChip } from "@/lib/reels/post-status";
 import {
   latestInsights,
   listReels,
   numbersAtAge,
+  reelPostsById,
   specOf,
 } from "@/lib/reels/store";
 
@@ -52,10 +54,15 @@ function StatusChip({ s }: { s: { label: string; color: string } }) {
 async function Reels() {
   const me = await getMe();
   if (!me?.isAdmin || !me.trusted) notFound();
-  const rows = (await listReels()).map((r) => {
+  const listed = await listReels();
+  // An automatic reel's state is its Instagram post's (lib/reels/autopost.ts).
+  const posts = await reelPostsById(
+    listed.filter((r) => r.auto).map((r) => r.id),
+  );
+  const rows = listed.map((r) => {
     const spec = specOf(r);
     const fixes =
-      r.status === "posted"
+      r.status === "posted" || r.auto
         ? 0
         : Object.values(r.feedback).filter((f) => !f.ok).length;
     return {
@@ -63,7 +70,11 @@ async function Reels() {
       // A weekend reel's title is the same every week: its dates say which.
       title: spec ? reelName(spec) : r.topic,
       fixes,
-      chip: fixes ? FIX : STATUS[r.status],
+      chip: r.auto
+        ? autoChip(r.status, posts.get(r.id)?.status ?? null)
+        : fixes
+          ? FIX
+          : STATUS[r.status],
       kind: spec?.kind ?? "countdown",
       // A top 5's #1, for its row.
       top:
@@ -84,8 +95,9 @@ async function Reels() {
           timeZone: "America/Los_Angeles",
         })
       : `Week of ${weekLabel(r.week)}`;
-  // The one to post now: the newest that isn't posted.
-  const current = rows.find((r) => r.status !== "posted");
+  // The one to post now: the newest that isn't posted (an automatic reel
+  // posts itself, so it's never James's to post).
+  const current = rows.find((r) => r.status !== "posted" && !r.auto);
   const rest = rows.filter((r) => r !== current);
   // Posted reels show their saves and shares (lib/reels/insights.ts).
   // The best of each kind gets a star, judged at the same age (a week

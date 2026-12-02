@@ -125,7 +125,7 @@ export async function runKeywordDms(
       and(
         eq(socialPosts.status, "published"),
         isNotNull(socialPosts.igMediaId),
-        sql`${socialPosts.kind} <> 'story'`,
+        sql`${socialPosts.kind} not in ('story', 'reel')`,
         gte(
           socialPosts.publishedAt,
           new Date(now.getTime() - COMMENT_DAYS * 86_400_000),

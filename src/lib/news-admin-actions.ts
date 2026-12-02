@@ -7,7 +7,11 @@ import { setNewsSettings } from "./news/data";
 import { removeEvent, splitEvent, trimEventDates } from "./events/store";
 import { pingIndexNow } from "./indexnow";
 import { SITE_URL } from "./site";
-import { setSocialSettings } from "./social/settings";
+import {
+  REELS_MODES,
+  setReelsMode,
+  setSocialSettings,
+} from "./social/settings";
 
 export type NewsSwitch =
   | "paused"
@@ -47,6 +51,21 @@ export async function setNewsSwitch(
     return { ok: true };
   } catch (e) {
     return fail("setNewsSwitch", e);
+  }
+}
+
+/**
+ * /admin's reels mode for the weekly list reel: off, stage (a real
+ * container, never published) or live. REELS_MODE in Vercel wins over it.
+ */
+export async function setReelsModeAction(mode: string): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    await setReelsMode(z.enum(REELS_MODES).parse(mode));
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("setReelsMode", e);
   }
 }
 

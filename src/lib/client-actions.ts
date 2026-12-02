@@ -89,6 +89,7 @@ export const signUpForEmail = wrap(N.signUpForEmail);
 export const declinePicks = wrap(N.declinePicks);
 export const stopParkNews = wrap(N.stopParkNews);
 export const setNewsSwitch = wrap(NA.setNewsSwitch);
+export const setReelsMode = wrap(NA.setReelsModeAction);
 export const trimEventDates = wrap(NA.trimEventDatesAction);
 export const splitEvent = wrap(NA.splitEventAction);
 export const removeEvent = wrap(NA.removeEventAction);

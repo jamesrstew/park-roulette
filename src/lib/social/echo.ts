@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { socialPhotoChecks, socialPosts } from "@/db/schema";
 import { alertLater } from "@/lib/alerts";
@@ -319,7 +319,8 @@ export async function runEchoes(
     .from(socialPosts)
     .where(
       and(
-        ne(socialPosts.kind, "story"),
+        // A Story has no echo; a reel shares itself to the feed (no echo).
+        notInArray(socialPosts.kind, ["story", "reel"]),
         inArray(socialPosts.status, ["published", "dry_run"]),
         or(
           inArray(socialPosts.echoStatus, ["creating", "publishing"]),

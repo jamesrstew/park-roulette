@@ -3,8 +3,9 @@
 <!--
   A dry run of the weekly reels run, started only by hand, to prove launchd
   can run it (docs/reels.md, "The scheduler"): the clone, its checks, the
-  production env pulled from the data folder and the runner's reads, then
-  it stops before Claude. Nothing is published or posted. No schedule.
+  production env pulled from the data folder, the runner's reads and the
+  list reel's draft, then it stops before the render. Nothing is published
+  or posted. No schedule.
 
   Installed by scripts/reels/install.sh.
   Run it:   launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
