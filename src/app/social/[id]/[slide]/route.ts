@@ -22,7 +22,15 @@ export async function GET(
   const post = await postById(postId);
   const spec = post?.spec as PostSpec | undefined;
   const i = Number(m[1]) - 1;
-  if (!spec || i < 0 || i >= spec.slides.length) return notFound();
+  // A reel's spec has no slides (its video is on Instagram, not here).
+  if (
+    !spec ||
+    post?.kind === "reel" ||
+    !Array.isArray(spec.slides) ||
+    i < 0 ||
+    i >= spec.slides.length
+  )
+    return notFound();
   const s = spec.slides[i];
   const photo = await loadPhoto("photo" in s ? s.photo : null);
   const png = await slidePng(spec.slides, i, photo);

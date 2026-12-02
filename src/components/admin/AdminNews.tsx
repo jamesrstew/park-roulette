@@ -3,6 +3,12 @@
 import { useState, useTransition } from "react";
 import { ErrorLine } from "@/components/ErrorLine";
 import { setNewsSwitch } from "@/lib/client-actions";
+import type { ReelsPanel } from "@/lib/reels/admin-data";
+import {
+  ReelChip,
+  ReelsModeControl,
+  ReelThisWeek,
+} from "@/components/admin/ReelsControl";
 
 type IssueRow = {
   id: number;
@@ -30,6 +36,7 @@ export function AdminNews({
   audience,
   issues,
   social,
+  reels,
 }: {
   paused: boolean;
   dryRun: boolean;
@@ -54,9 +61,13 @@ export function AdminNews({
       slotDate: string;
       status: string;
       reason: string | null;
+      /** A reel row's chip (lib/reels/post-status.ts). */
+      chip: { label: string; color: string } | null;
     }[];
     signups: Record<string, number>;
   };
+  /** The weekly reel: its mode and this week's post. */
+  reels: ReelsPanel;
 }) {
   return (
     <section className="flex flex-col gap-3">
@@ -122,10 +133,19 @@ export function AdminNews({
           label="Instagram dry run"
           line={
             social.dryRun
-              ? "On: posts are drawn and checked, and the preview is emailed. Nothing goes to Instagram."
-              : "Off: posts publish to @park_roulette."
+              ? "On: posts are drawn and checked, and the preview is emailed. Nothing posts, and the weekly reel goes no further than Practice."
+              : "Off: posts publish to @park_roulette. The weekly reel follows How reels post below."
           }
         />
+        <div className="doodle-box flex flex-col gap-3 p-3">
+          <ReelsModeControl {...reels.state} />
+          <ReelThisWeek
+            chip={reels.thisWeek.chip}
+            reelId={reels.thisWeek.reelId}
+            postId={reels.thisWeek.post?.id ?? null}
+            action={reels.thisWeek.action}
+          />
+        </div>
         <p className="text-sm text-ink-soft">
           Signups from Instagram this week: {social.signups.ig_bio ?? 0} bio
           link, {social.signups.ig_dm ?? 0} DM link, {social.signups.fb ?? 0}{" "}
@@ -140,12 +160,20 @@ export function AdminNews({
                 </span>
                 <span className="flex items-center gap-2">
                   {social.canPreflight &&
+                  p.kind !== "reel" &&
                   (p.status === "queued" || p.status === "dry_run") ? (
                     <Preflight id={p.id} />
                   ) : null}
-                  <span className="chip text-xs" title={p.reason ?? undefined}>
-                    {p.status.replace("_", " ")}
-                  </span>
+                  {p.chip ? (
+                    <ReelChip chip={p.chip} />
+                  ) : (
+                    <span
+                      className="chip text-xs"
+                      title={p.reason ?? undefined}
+                    >
+                      {p.status.replace("_", " ")}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}

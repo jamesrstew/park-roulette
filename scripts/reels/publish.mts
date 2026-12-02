@@ -31,17 +31,41 @@
  * Exit codes: 0 published and emailed; 4 published (saved) but the email
  * failed (the scheduled run sends it again: scripts/reels/emails.mts);
  * anything else, not published.
+ *
+ * The weekly list reel posts itself (docs/reels.md, "Posting"):
+ *
+ *   publish.mts --auto .reels/<id> scripts/reels/specs/<id>.json [--at now]
+ *       uploads as above, saves the reels row (auto, never emailed) and
+ *       queues its Instagram post (social_posts, kind reel) for Thursday
+ *       7:45 pm Pacific, or replaces this week's while it's still queued.
+ *       --at now: at the next cron run instead, and it may replace one
+ *       that never went out (skipped, failed, a dry run, staged).
+ *   publish.mts --auto --skip "<reason>" [--week <Monday>]
+ *       no reel this week (a thin week): a skipped reel post says so.
+ *   publish.mts --auto --at now [--week <Monday>]
+ *       the runbook: this week's reel post that never went out goes again
+ *       at the next cron run, as it is.
+ *
+ * The week is the coming weekend's (as check-week.mts has it), or --week.
+ * Exit 5: the week's post has moved on (claimed by the server, or out),
+ * so nothing was handed in.
  */
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { del, put } from "@vercel/blob";
 import { isIconName } from "../../src/components/icons/index";
 import { isLocalDb } from "../../src/lib/local-db";
+import { reelSlot } from "../../src/lib/reels/autopost";
+import { comingWeekend, weekOfWeekend } from "../../src/lib/reels/events";
+import { listSeconds } from "../../src/lib/reels/list-format";
+import { isMonday } from "../../src/lib/reels/spec";
+import { LATE_LIMIT_MIN } from "../../src/lib/social/model";
 import { sendOne } from "../../src/lib/news/resend";
 import {
   publishGuard,
   publishReel,
   type RenderSummary,
+  specHash,
 } from "../../src/lib/reels/publish";
 import { SITE_URL } from "../../src/lib/site";
 import { mustBeInside, RENDERS, SPECS } from "./paths";
@@ -53,20 +77,102 @@ const TO = process.env.ALERT_EMAIL || "hello@parkroulette.quest";
 /** Saved, but James's email didn't go (run.sh retries it). */
 const EMAIL_FAILED = 4;
 
-function fail(msg: string): never {
+function fail(msg: string, code = 1): never {
   console.error(`\nreel:publish: ${msg}`);
-  process.exit(1);
+  process.exit(code);
+}
+
+/**
+ * Exit 5: this week's reel post has moved on (the server claimed it, or
+ * it's out): nothing to hand in, and nothing wrong (run.sh says so and
+ * stops cleanly).
+ */
+const POST_MOVED_ON = 5;
+const moved = (e: unknown) =>
+  (e as Error)?.name === "ReelPostError" ? POST_MOVED_ON : 1;
+
+/** --skip, --at and --week take a value (the next argument). */
+const VALUED = new Set(["--skip", "--at", "--week"]);
+
+function valueOf(args: string[], flag: string): string | undefined {
+  const i = args.indexOf(flag);
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  if (v === undefined || v.startsWith("--")) fail(`${flag} needs a value`);
+  return v;
+}
+
+/** --auto with no render: a thin week's skip, or the runbook's resend. */
+async function autoWithoutRender(args: string[]) {
+  const skip = valueOf(args, "--skip");
+  const at = valueOf(args, "--at");
+  const week =
+    valueOf(args, "--week") ?? weekOfWeekend(comingWeekend(new Date()).from);
+  if (!isMonday(week)) fail("--week is a Monday, YYYY-MM-DD");
+  if (!process.env.DATABASE_URL) fail("DATABASE_URL isn't set");
+  if (args.includes("--dry-run"))
+    fail("--dry-run is for a render (these only write the database)");
+  const store = await import("../../src/lib/reels/store");
+  try {
+    if (skip !== undefined) {
+      const id = await store.skipReelWeek(week, skip);
+      console.log(
+        `Skipped the reel for the week of ${week} (post ${id}): ${skip}`,
+      );
+    } else if (at === "now") {
+      const id = await store.rescheduleReel(week);
+      console.log(
+        `Post ${id} (the week of ${week}'s reel) goes at the next cron run. Its events are checked again first.`,
+      );
+    } else fail('--auto with no render needs --skip "<reason>" or --at now');
+  } catch (e) {
+    fail((e as Error).message, moved(e));
+  }
+  process.exit(0);
 }
 
 async function main() {
   const args = process.argv.slice(2);
   // Exactly these flags, in exactly this spelling (prod.sh refuses James's
   // two say-so flags in any spelling in a shared-env run).
-  const FLAGS = new Set(["--dry-run", "--keep-flagged", "--force-posted"]);
-  const odd = args.filter((a) => a.startsWith("-") && !FLAGS.has(a));
+  const FLAGS = new Set([
+    "--dry-run",
+    "--keep-flagged",
+    "--force-posted",
+    "--auto",
+    ...VALUED,
+  ]);
+  const values = new Set(
+    args.flatMap((a, i) => (VALUED.has(a) ? [i + 1] : [])),
+  );
+  const odd = args.filter(
+    (a, i) => a.startsWith("-") && !FLAGS.has(a) && !values.has(i),
+  );
   if (odd.length) fail(`unknown flag ${odd.join(", ")}`);
   const dryRun = args.includes("--dry-run");
-  const [outArg, specArg] = args.filter((a) => !a.startsWith("--"));
+  const auto = args.includes("--auto");
+  const at = valueOf(args, "--at");
+  if (at !== undefined && at !== "now") fail('--at takes "now"');
+  if (
+    !auto &&
+    (at !== undefined || args.includes("--skip") || args.includes("--week"))
+  )
+    fail("--skip, --at and --week go with --auto");
+  if (
+    auto &&
+    (args.includes("--keep-flagged") || args.includes("--force-posted"))
+  )
+    fail("--keep-flagged and --force-posted are for reels James posts");
+  const [outArg, specArg] = args.filter(
+    (a, i) => !a.startsWith("--") && !values.has(i),
+  );
+  if (auto && args.includes("--skip") && outArg)
+    fail("--skip records a week with no reel: give it no render");
+  if (auto && !outArg) return autoWithoutRender(args);
+  if (auto && args.includes("--week"))
+    fail(
+      "--week goes with --skip or --at now alone (a render's week is its spec's)",
+    );
   if (!outArg || !specArg)
     fail(
       "usage: reel:publish <outdir> <spec.json> [--dry-run] [--keep-flagged] [--force-posted]",
@@ -77,6 +183,7 @@ async function main() {
     databaseUrl: url,
     blobToken: process.env.BLOB_READ_WRITE_TOKEN,
     resendKey: process.env.RESEND_API_KEY,
+    auto,
   });
   if (guard) fail(guard);
   let outDir: string;
@@ -109,6 +216,7 @@ async function main() {
       isIcon: isIconName,
       keepFlagged: args.includes("--keep-flagged"),
       forcePosted: args.includes("--force-posted"),
+      auto,
     },
     {
       readFile: (p) => readFile(p),
@@ -140,7 +248,23 @@ async function main() {
       },
       upsert: async (o) => {
         if (!store) throw new Error("no database");
-        return store.upsertReel(o);
+        if (!auto) return store.upsertReel(o);
+        // The reel's Instagram post, queued for its Thursday (or now).
+        const slot = reelSlot(o.week);
+        const publishAt = at === "now" ? new Date() : undefined;
+        if (
+          !publishAt &&
+          Date.now() > slot.publishAt.getTime() + LATE_LIMIT_MIN * 60_000
+        )
+          throw new Error(
+            `the week of ${o.week}'s reel was due ${slot.publishAt.toISOString()}: too late (--at now sends it at the next cron run)`,
+          );
+        return store.upsertAutoReel({
+          ...o,
+          specHash: specHash(o.spec),
+          seconds: listSeconds((o.spec.pages ?? []).map((p) => p.items.length)),
+          publishAt,
+        });
       },
       send: async (email, key) => {
         const r = await sendOne(
@@ -182,6 +306,17 @@ async function main() {
 
   // Sent but not recorded: exit 4, and the next run's emails.mts tries
   // again (the same idempotency key, so James gets it once).
+  if (auto) {
+    console.log(
+      `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
+        `${result.wroteDb ? "" : " (row not written)"}${dryRun ? " [dry run]" : ""}` +
+        (result.postId != null
+          ? `\n  Instagram post ${result.postId}: ${at === "now" ? "at the next cron run" : "Thursday 7:45 pm Pacific"}`
+          : "") +
+        `\n  ${SITE_URL}/admin/reels/${result.id}`,
+    );
+    process.exit(0);
+  }
   if (!dryRun && result.emailed && store)
     await store.markEmailed(result.id, result.version).catch((e: Error) => {
       console.error(`couldn't record the email: ${e.message}`);
@@ -197,4 +332,4 @@ async function main() {
   process.exit(0);
 }
 
-await main().catch((e: Error) => fail(e.message));
+await main().catch((e: Error) => fail(e.message, moved(e)));

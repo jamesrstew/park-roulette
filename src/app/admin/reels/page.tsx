@@ -10,10 +10,18 @@ import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { reelName } from "@/lib/reels/spec";
 import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
+import { reelsPanel } from "@/lib/reels/admin-data";
+import { reelChip } from "@/lib/reels/post-status";
+import { reelSlot } from "@/lib/reels/autopost";
+import {
+  ReelsModeControl,
+  ReelThisWeek,
+} from "@/components/admin/ReelsControl";
 import {
   latestInsights,
   listReels,
   numbersAtAge,
+  reelPostsById,
   specOf,
 } from "@/lib/reels/store";
 
@@ -52,10 +60,16 @@ function StatusChip({ s }: { s: { label: string; color: string } }) {
 async function Reels() {
   const me = await getMe();
   if (!me?.isAdmin || !me.trusted) notFound();
-  const rows = (await listReels()).map((r) => {
+  const [listed, panel] = await Promise.all([listReels(), reelsPanel()]);
+  // An automatic reel's state is its Instagram post's (lib/reels/autopost.ts).
+  const posts = await reelPostsById(
+    listed.filter((r) => r.auto).map((r) => r.id),
+  );
+  const at = new Date();
+  const rows = listed.map((r) => {
     const spec = specOf(r);
     const fixes =
-      r.status === "posted"
+      r.status === "posted" || r.auto
         ? 0
         : Object.values(r.feedback).filter((f) => !f.ok).length;
     return {
@@ -63,7 +77,17 @@ async function Reels() {
       // A weekend reel's title is the same every week: its dates say which.
       title: spec ? reelName(spec) : r.topic,
       fixes,
-      chip: fixes ? FIX : STATUS[r.status],
+      chip: r.auto
+        ? reelChip({
+            reelStatus: r.status,
+            post: posts.get(r.id) ?? null,
+            mode: panel.state.effective,
+            slotDate: reelSlot(r.week).slotDate,
+            now: at,
+          })
+        : fixes
+          ? FIX
+          : STATUS[r.status],
       kind: spec?.kind ?? "countdown",
       // A top 5's #1, for its row.
       top:
@@ -84,8 +108,9 @@ async function Reels() {
           timeZone: "America/Los_Angeles",
         })
       : `Week of ${weekLabel(r.week)}`;
-  // The one to post now: the newest that isn't posted.
-  const current = rows.find((r) => r.status !== "posted");
+  // The one to post now: the newest that isn't posted (an automatic reel
+  // posts itself, so it's never James's to post).
+  const current = rows.find((r) => r.status !== "posted" && !r.auto);
   const rest = rows.filter((r) => r !== current);
   // Posted reels show their saves and shares (lib/reels/insights.ts).
   // The best of each kind gets a star, judged at the same age (a week
@@ -126,8 +151,18 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="Every Thursday, ready to post."
+        subtitle="A new one every Thursday."
       />
+
+      <section className="doodle-box flex flex-col gap-4 p-4">
+        <ReelsModeControl {...panel.state} />
+        <ReelThisWeek
+          chip={panel.thisWeek.chip}
+          reelId={panel.thisWeek.reelId}
+          postId={panel.thisWeek.post?.id ?? null}
+          action={panel.thisWeek.action}
+        />
+      </section>
 
       {current ? (
         <section className="doodle-box flex rotate-[-0.6deg] flex-col gap-3 p-4">
@@ -200,6 +235,13 @@ async function Reels() {
                         })}`
                       : `Week of ${weekLabel(r.week)}`}
                   </span>
+                  {r.auto && r.status !== "posted" ? (
+                    // An automatic reel's chip sits under its title: it
+                    // says more ("Posts Thu, Dec 3, 7:45 pm").
+                    <span className="mt-1">
+                      <StatusChip s={r.chip} />
+                    </span>
+                  ) : null}
                   {r.top && r.status === "posted" ? (
                     <span className="text-sm text-ink">#1: {r.top}</span>
                   ) : null}
@@ -229,7 +271,9 @@ async function Reels() {
                     </span>
                   ) : null}
                 </span>
-                {r.status === "posted" ? null : <StatusChip s={r.chip} />}
+                {r.status === "posted" || r.auto ? null : (
+                  <StatusChip s={r.chip} />
+                )}
               </Link>
             </li>
           ))}

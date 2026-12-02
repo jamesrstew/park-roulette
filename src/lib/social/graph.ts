@@ -177,7 +177,23 @@ export type ContainerInput =
   | { kind: "image"; imageUrl: string; caption: string; altText: string }
   | { kind: "carousel_item"; imageUrl: string; altText: string }
   | { kind: "carousel"; children: string[]; caption: string }
-  | { kind: "story"; imageUrl: string };
+  | { kind: "story"; imageUrl: string }
+  | {
+      kind: "reel";
+      videoUrl: string;
+      coverUrl: string;
+      caption: string;
+      /** Instagram's music (its Audio API), or none: the video's own track. */
+      audioId: string | null;
+    };
+
+/**
+ * A reel's music at full volume over our video's silent track (the
+ * 2026-12-02 stage test: audio_volume 100, video_volume 1). The video
+ * must carry an audio stream, or Meta ERRORs the container (2207082).
+ */
+export const reelAudio = (audioId: string) =>
+  JSON.stringify({ audio_id: audioId, audio_volume: 100, video_volume: 1 });
 
 /** The parameters for one container, as Meta wants them (spec section 5). */
 export function containerParams(c: ContainerInput): Params {
@@ -199,6 +215,15 @@ export function containerParams(c: ContainerInput): Params {
     case "story":
       // Stories take no caption and no alt_text.
       return { media_type: "STORIES", image_url: c.imageUrl };
+    case "reel":
+      return {
+        media_type: "REELS",
+        video_url: c.videoUrl,
+        cover_url: c.coverUrl,
+        caption: c.caption,
+        share_to_feed: true,
+        audio_configuration: c.audioId ? reelAudio(c.audioId) : undefined,
+      };
   }
 }
 
@@ -247,6 +272,74 @@ export async function publishContainer(
   );
   if (!r.id) throw new GraphError("Meta gave no media id", 200, null, true);
   return r.id;
+}
+
+/** A published post's link and time (null when Meta doesn't say). */
+export async function mediaLink(
+  mediaId: string,
+  o: GraphOpts,
+): Promise<{ permalink: string | null; timestamp: string | null }> {
+  const r = await call<{ permalink?: string; timestamp?: string }>(
+    "GET",
+    mediaId,
+    { fields: "permalink,timestamp" },
+    o,
+  );
+  return { permalink: r.permalink ?? null, timestamp: r.timestamp ?? null };
+}
+
+/** One track from Instagram's Audio API, as its search gives it. */
+export type AudioTrack = {
+  audioId: string;
+  title: string;
+  artist: string;
+  durationMs: number | null;
+  /** Missing on production-library tracks; false on licensed pop. */
+  adsEligible: boolean | null;
+  audioType: string | null;
+};
+
+/**
+ * Instagram's music search (GET /ig_audio, audio_type=music). The answer's
+ * list is under `audio`, not `data`.
+ */
+export async function searchAudio(
+  query: string,
+  o: GraphOpts,
+): Promise<AudioTrack[]> {
+  const r = await call<{
+    audio?: {
+      audio_id?: unknown;
+      title?: unknown;
+      display_artist?: unknown;
+      duration_in_ms?: unknown;
+      is_ads_eligible?: unknown;
+      audio_type?: unknown;
+    }[];
+  }>(
+    "GET",
+    "ig_audio",
+    { audio_type: "music", user_id: o.igUserId, search_query: query },
+    o,
+  );
+  return (r.audio ?? []).flatMap((a) =>
+    (typeof a.audio_id === "string" || typeof a.audio_id === "number") &&
+    /^\d{5,25}$/.test(String(a.audio_id))
+      ? [
+          {
+            audioId: String(a.audio_id),
+            title: typeof a.title === "string" ? a.title : "",
+            artist:
+              typeof a.display_artist === "string" ? a.display_artist : "",
+            durationMs:
+              typeof a.duration_in_ms === "number" ? a.duration_in_ms : null,
+            adsEligible:
+              typeof a.is_ads_eligible === "boolean" ? a.is_ads_eligible : null,
+            audioType: typeof a.audio_type === "string" ? a.audio_type : null,
+          },
+        ]
+      : [],
+  );
 }
 
 // --- Business Discovery (host tags) -----------------------------------------

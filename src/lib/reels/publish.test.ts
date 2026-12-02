@@ -12,6 +12,7 @@ import {
   specHash,
 } from "./publish";
 import { parseSpec, type ReelSpec } from "./spec";
+import { fixtureSpec } from "./__fixtures__/list-week";
 
 const raw = JSON.parse(
   readFileSync(
@@ -374,5 +375,64 @@ describe("a list reel's render", () => {
     expect(
       renderProblem(SPEC, { ...summary(), specHash: specHash(SPEC) }, "out"),
     ).toBeNull();
+  });
+});
+
+describe("publishing the weekly list reel (--auto)", () => {
+  const list = fixtureSpec();
+  const listDeps = () => {
+    const { d, logs } = deps();
+    d.readSummary.mockImplementation(async () => ({
+      id: list.id,
+      kind: "list",
+      specHash: specHash(list),
+      zones: "clean",
+      files: { "reel.mp4": fileHash(VIDEO), "cover.png": fileHash(COVER) },
+    }));
+    return { d: { ...d, eventProblems: async () => [] }, logs, raw: d };
+  };
+
+  it("emails no one, needs no Resend key, and returns its Instagram post", async () => {
+    const { d, logs, raw } = listDeps();
+    raw.upsert.mockImplementation(async () => ({
+      replaced: [],
+      version: 1,
+      rewrote: [],
+      postId: 7,
+    }));
+    const r = await publishReel({ ...real, spec: list, auto: true }, d);
+    expect(raw.send).not.toHaveBeenCalled();
+    expect(r.emailed).toBe(false);
+    expect(r.postId).toBe(7);
+    expect(raw.upload).toHaveBeenCalledTimes(2);
+    expect(logs.join("\n")).toMatch(/no email/);
+    expect(
+      publishGuard({
+        dryRun: false,
+        databaseUrl: "postgres://u:p@db.example.com:5432/x",
+        blobToken: "t",
+        resendKey: undefined,
+        auto: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses a reel that isn't a list reel", async () => {
+    const { d } = deps();
+    await expect(publishReel({ ...real, auto: true }, d)).rejects.toThrow(
+      /Only a list reel/,
+    );
+    expect(d.upsert).not.toHaveBeenCalled();
+  });
+
+  it("takes its files back out when the post can't be replaced", async () => {
+    const { d, raw } = listDeps();
+    raw.upsert.mockImplementation(async () => {
+      throw new Error("this week's reel post (3) is creating");
+    });
+    await expect(
+      publishReel({ ...real, spec: list, auto: true }, d),
+    ).rejects.toThrow(/creating/);
+    expect(raw.remove).toHaveBeenCalledTimes(1);
   });
 });

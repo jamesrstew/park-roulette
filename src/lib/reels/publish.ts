@@ -91,9 +91,13 @@ export type PublishDeps = {
     contentType: string,
   ) => Promise<void>;
   remove: (pathnames: string[]) => Promise<void>;
-  upsert: (
-    o: UpsertInput,
-  ) => Promise<{ replaced: string[]; version: number; rewrote: number[] }>;
+  upsert: (o: UpsertInput) => Promise<{
+    replaced: string[];
+    version: number;
+    rewrote: number[];
+    /** An automatic reel's Instagram post (social_posts). */
+    postId?: number;
+  }>;
   /** The key makes a retry of the same version's email a no-op at Resend. */
   send: (
     email: {
@@ -116,6 +120,8 @@ export type PublishResult = {
   replaced: string[];
   wroteDb: boolean;
   emailed: boolean;
+  /** An automatic reel's Instagram post (null: none written). */
+  postId: number | null;
   email: { subject: string; text: string; html: string };
 };
 
@@ -129,13 +135,15 @@ export function publishGuard(o: {
   databaseUrl: string | undefined;
   blobToken: string | undefined;
   resendKey: string | undefined;
+  /** An automatic reel emails no one, so it needs no Resend key. */
+  auto?: boolean;
 }): string | null {
   if (o.dryRun) return null;
   if (!o.databaseUrl) return "DATABASE_URL isn't set";
   if (isLocalDb(o.databaseUrl))
     return "DATABASE_URL is a local database: a real publish goes to production (or use --dry-run)";
   if (!o.blobToken) return "BLOB_READ_WRITE_TOKEN isn't set";
-  if (!o.resendKey)
+  if (!o.resendKey && !o.auto)
     return "RESEND_API_KEY isn't set (James would never hear about it)";
   return null;
 }
@@ -153,6 +161,12 @@ export async function publishReel(
     keepFlagged?: boolean;
     /** Replace a reel that's already posted. */
     forcePosted?: boolean;
+    /**
+     * The weekly list reel, posted by the social publisher with no one in
+     * the loop (`reel:publish --auto`): no email, and `upsert` writes its
+     * Instagram post too.
+     */
+    auto?: boolean;
     now?: Date;
     /** This publish's random path tag (tests pass their own). */
     tag?: string;
@@ -216,20 +230,25 @@ export async function publishReel(
       `(dry run) would upload ${paths.video} (${video.length} bytes) and ${paths.cover}`,
     );
 
+  if (o.auto && spec.kind !== "list")
+    throw new Error("Only a list reel posts by itself (--auto)");
   let replaced: string[] = [];
+  let postId: number | null = null;
   // What the locked upsert decided wins over the early check.
   let rewrote = plan.rewrote;
   const writeDb = !o.dryRun || o.writeDb;
   if (writeDb) {
     try {
-      ({ replaced, rewrote } = await d.upsert({
+      const got = await d.upsert({
         spec,
         week,
         videoPath: paths.video,
         coverPath: paths.cover,
         expectedVersion: before?.version ?? null,
         ...opts,
-      }));
+      });
+      ({ replaced, rewrote } = got);
+      postId = got.postId ?? null;
     } catch (e) {
       // Nothing points at the new files: take them back out.
       if (!o.dryRun) await d.remove([paths.video, paths.cover]);
@@ -244,7 +263,8 @@ export async function publishReel(
 
   const email = reelEmail({ spec, site: o.site, updated: !!before, rewrote });
   let emailed = false;
-  if (o.dryRun)
+  if (o.auto) d.log("(automatic: posts by itself; no email)");
+  else if (o.dryRun)
     d.log(
       `(dry run) the email, not sent:\nSubject: ${email.subject}\n\n${email.text}`,
     );
@@ -258,6 +278,7 @@ export async function publishReel(
     replaced,
     wroteDb: writeDb,
     emailed,
+    postId,
     email,
   };
 }

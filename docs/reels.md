@@ -51,6 +51,16 @@ sit on top of `docs/voice.md`; where they differ, these win for reels.
 
 ## Making and handing off
 
+Since December 2026 there's one reel a week, the list reel ("This weekend
+with kids", below), and it goes out with no one in the loop: the Mac
+makes it, and the social publisher posts it Thursday at 7:45 pm Pacific
+with music from Instagram's own library (see "Posting"). Top 5
+countdowns and the old weekend reel are retired from the weekly run;
+their pages stay, and the daily run still fixes an older one James
+flagged.
+
+For the older, hand-posted kinds (countdown and weekend):
+
 - The video is silent at 1080 x 1920. James adds the song in Instagram
   (a Creator account has the full music library).
 - Every reel gets a fresh-eyes design critique before James sees it: a
@@ -59,6 +69,166 @@ sit on top of `docs/voice.md`; where they differ, these win for reels.
 - Delivery: the video, the cover and a ready-to-paste caption. The caption
   repeats the list as text (search reads captions) and ends with a
   question.
+
+## Posting
+
+The list reel rides the Instagram publisher (`src/lib/social/store.ts`,
+`/api/cron/social`) as a `social_posts` row of kind `reel`
+(`src/lib/reels/autopost.ts`):
+
+- **Handed in by the Mac:** `reel:publish --auto` uploads `reel.mp4` and
+  `cover.png` to the private Blob store, saves the reels row with
+  `auto = true` (never emailed, never caption-matched, no Posted toggle)
+  and, in the same transaction, queues the post: `slot_date` the
+  Thursday, `publish_at` 7:45 pm Pacific, `body` the reel's id, version,
+  Blob pathnames, spec hash and length, `spec` the reel spec itself, and
+  `caption` its caption. A new render replaces the post in place, only
+  while it's `queued` (or a thin week's skip); anything further along is
+  refused before the reels row is touched. A thin week
+  (`--skip "<reason>"`) is a skipped reel post, so the week is decided.
+- **Made 30 minutes ahead:** the first cron run after 7:15 pm claims the
+  queued post (it must still be the one it read, so a replacement that
+  landed in between wins), re-checks its facts and makes its container.
+  The re-check is `reelFactsProblem`: the stored spec must still be
+  exactly what its events make (`listProblems`) and every item's raw
+  values what the stored events say now (`weekendDataProblems`, which
+  also refuses once the weekend has started). Any problem skips the post,
+  and James hears why, with the runbook.
+- **The container:** `media_type=REELS`, `share_to_feed=true`, the
+  caption, and `video_url` and `cover_url` as presigned private Blob links
+  made right then (`privateLink`, never stored), plus the song as
+  `audio_configuration` (`audio_volume` 100, `video_volume` 1). The video
+  carries a silent AAC track: without an audio stream, a container with
+  music goes to ERROR 2207082.
+- **The song** (`src/lib/reels/music.ts`), picked when the container is
+  made: the week's search (`musicKeyword`, the spec's `songMood`: "ukulele
+  happy", "playful acoustic", "whistle cheerful", "glockenspiel playful",
+  "acoustic sunny" by ISO week, and "holiday instrumental" on even weeks
+  from December 1 to 24) through `GET /ig_audio` (the list is under
+  `audio`). The first track that passes goes: music (not an original
+  sound); no feat, remix, vocal, explicit, lyric, sad, dark or epic in its
+  title or artist; no holiday words (christmas, xmas, santa, jingle,
+  sleigh, holiday, herald, noel) outside November 25 to December 31; not
+  `is_ads_eligible: false` (licensed pop); at least the reel's length and
+  at most 4 minutes; and not used by the last 8 reel posts (every
+  attempt's song counts, skipped and failed ones too). None: the
+  allowlist ("Happy Time", Giulio Cercato; "Hark the Herald Angels Sing",
+  Brian Withycombe, in season only), else no music. The search failing
+  means no music, never no reel. The song and a line about it are on the
+  post's `report`.
+- **An ERROR with music** makes the container once more with none; a
+  second ERROR fails the post (James hears). EXPIRED fails it too.
+- **Never twice:** every container a post has had is kept on its report
+  (`previous`), through a retry, a resend and a new render. Before any new
+  container is made, each earlier one is asked for its status: if one is
+  PUBLISHED (a publish whose answer was lost), the post is marked
+  published and copied back instead; if one can't be read, nothing new is
+  made that run.
+- **Published at 7:45 pm** once Meta says FINISHED, by the same claim
+  (`creating` to `publishing`, once) and `media_publish` as every post, so
+  it's never published twice; a lost answer settles from the container's
+  status. Then the reels row is `posted`, with the media id, permalink
+  and Instagram's time copied over, and the insights loop reads it by
+  its media id. A publish that never answered, whose status still can't
+  be read 2 hours later, fails as **unconfirmed** (`report.unconfirmed`):
+  it may be up, so nothing (not `--at now`, not a new render, not "Try
+  again") will send it again, and the alert says "Check @park_roulette
+  first. Don't resend."
+- **What every post has, reels too:** the kill switch and
+  `SOCIAL_PUBLISH=off` stop it, Meta's daily limit is read first, only
+  production posts (`VERCEL_ENV`; production with no `IG_ACCESS_TOKEN` or
+  `IG_USER_ID` fails the post and tells James, never a quiet dry run), a
+  post over 2 hours late is skipped (never posted at 3 am), and every
+  skip or failure emails James through `tell()`. A reel has no Story
+  echo, no keyword DMs and no preflight button.
+- **Reels mode** (`news_settings.reels_mode`; on /admin under Instagram
+  and at the top of /admin/reels as "How reels post"; `REELS_MODE` in
+  Vercel wins, and then /admin shows both and locks its buttons):
+  - `off` ("Off"): the publisher leaves reel posts alone (one past its
+    window is skipped quietly). The Mac still makes them.
+  - `stage` ("Practice", the default): everything up to `media_publish`.
+    The real container is made, with its song, and waited on to
+    FINISHED; the post is then `staged` and nothing is published. No
+    alert. The container expires by itself.
+  - `live` ("Live"): it posts.
+  - The Instagram dry run caps it: while dry run is on, live runs as
+    practice. A post already `publishing` when the mode leaves live is
+    never published: it's settled as out only if Meta says PUBLISHED,
+    and otherwise fails with an alert.
+- **Thursday evening is the reel's own window.** From 6 pm Pacific (the
+  cron's `*/15 2-5 * * 5` in UTC, vercel.json), a run does only the reel
+  posts and the reel's week check: nothing else is made, posted or
+  skip-alerted then. With the 30-minute lead, the container is made at
+  the 7:30 run and published at 7:45 (8:00 if Meta is slow).
+- **Thursday 6 pm:** no reel post or skip for this Thursday: James hears
+  once, with the runbook. **9:30 pm:** a reel post still queued, being
+  made or publishing won't go out tonight: he hears that too.
+
+### On James's phone
+
+/admin/reels (and the reel's own page, under "It posts itself") shows
+this week's post as one chip: "Posts Thu, Dec 10, 7:45 pm", "Practice
+run Thu, Dec 10", "Won't post (reels off)", "Going up now", "Practice
+worked", "Posted", "Quiet week, no reel", "Stayed home", "Skipped: events
+changed", "Didn't post" or "Check Instagram" (red only for a failure or
+changed events). Under it:
+
+- While it's queued: **Don't post this one** skips it (only while it's
+  still queued, so it can't race the publisher).
+- While it's going up: "Going up now. Too late to stop it."
+- Didn't go out, surely (not unconfirmed), with its reel, before 9:45
+  pm Thursday: **Try again** (the runbook's `--at now`).
+- Unconfirmed: "Check @park_roulette first. It may already be up." No
+  button.
+- Otherwise: "It'll try again next week. Nothing to do."
+
+### Runbook
+
+- **Skipped or failed** (an alert says why), before 9:45 pm: **Try
+  again** on /admin/reels, or on James's Mac, from the linked main
+  checkout:
+  - Facts changed: draft and render again (`pnpm reel:draft --source
+events --kind list --force`, `pnpm reel:render
+scripts/reels/specs/<Monday>-list.json`), then `bash
+scripts/reels/prod.sh publish.mts --auto .reels/<Monday>-list
+scripts/reels/specs/<Monday>-list.json --at now`.
+  - Anything else (Meta, the quota, late): `bash scripts/reels/prod.sh
+publish.mts --auto --at now` sends the same post at the next cron run
+    (its facts are checked again first).
+  - The cron only runs in the Thursday evening window. To go sooner,
+    call `/api/cron/social` with `CRON_SECRET` as the bearer.
+- **Unconfirmed** ("Check @park_roulette first. Don't resend."): look
+  at the account. If the reel is up, paste its link on its page
+  ("Paste its link"); if it isn't, it waits for next week. Never resend
+  it: every resend path refuses it.
+- **Nothing for this week:** check `~/park-roulette-data/reels/status-*.json`
+  and the logs on the Mac, then run `launchctl kickstart
+gui/$(id -u)/quest.parkroulette.reels-redraft`.
+- **Stop reels now:** Off on /admin/reels (or `REELS_MODE=off` in
+  Vercel, then redeploy), or **Don't post this one** for just this week.
+  The Instagram kill switch stops everything.
+- A `staged` post stays there: after switching to Live, Try again (or
+  `--at now`) sends it.
+- `reel:publish --auto` exits 5 when the week's post has moved on (the
+  server claimed it, or it's out): the Mac's run says "nothing to do"
+  and stops cleanly, with no alert.
+
+### Launch: practice, then live
+
+1. Apply migration `0038_reels_autopost` to production (it adds
+   `reels.auto`, `news_settings.reels_mode` with `stage` as the default,
+   and kind `reel` and status `staged` to `social_posts`'s checks), then
+   merge (merging deploys). Code that runs before the migration reads the
+   mode as practice rather than breaking the publisher.
+2. Reinstall launchd (`bash scripts/reels/install.sh`), and kickstart
+   `reels-check` once (`status-check.json` says `"dry-run"`).
+3. Leave reels on Practice for the first Thursday: the reel is made,
+   queued, its container made with its song and waited to FINISHED, then
+   `staged`. /admin/reels says "Practice worked", with its song; the
+   container id is under "The details". The Instagram dry run must be off
+   for Live to mean live (on, Live runs as practice).
+4. A clean practice: tap Live. The next Thursday it posts. (Or, the same
+   evening, Try again posts the staged one.)
 
 ## The weekend reel
 
@@ -284,38 +454,46 @@ encoded, outside the safe zone shaded) and `render.json`.
 
 ## The scheduler
 
-The reels make themselves on James's Mac (they need Chrome and ffmpeg),
-through launchd and headless Claude Code (`scripts/reels/run.sh`, plists in
-`launchd/`):
+The reels are made on James's Mac (they need Chrome and ffmpeg), through
+launchd (`scripts/reels/run.sh`, plists in `launchd/`). Posting is the
+server's (see "Posting"), so a Mac asleep at 7:45 pm doesn't matter.
 
 - **Weekly, Thursday 5:37 am (and 9:37 am, which does nothing once the
-  first finished):** fixes anything flagged, then the weekend reel and,
-  every other week, a top 5. Afterward it checks the database for this
-  week's weekend reel, or a written reason (`<week>-weekend.skip`), and
-  alerts James if neither is there.
+  first finished), no Claude:** with the env, what this week has
+  (`check-week.mts --kind list`: the reel post's status), then the list
+  reel's draft (`reel:draft --source events --kind list --force`). Only
+  "not enough events" (the drafter's exit 3) means no reel: a `.skip` and
+  `reel:publish --auto --skip "<reason>"`. Any other draft failure fails
+  the run. Then, with the env closed, the render (`reel:render`, at most
+  30 minutes) and `check-render.mts`; then, with the env again,
+  `reel:publish --auto`. Last, it checks the database has this week's
+  reel post or skip, and fails the run (an alert) if not. A post already
+  past `queued` (being made, out, or skipped by the server) is left
+  alone.
+- Before handing in, the run checks the post again: one the server has
+  claimed since (or a render that finished after 9:45 pm Thursday) is
+  "nothing to do", a clean exit. Started after 9:45 pm Thursday, it
+  doesn't render at all.
+- **Thursday 2:37 pm, the re-draft, no Claude** (`run.sh redraft`, its
+  own job): drafts again. If the spec is what the queued post already has
+  (`check-week.mts --spec`, by its hash), nothing; if the events changed
+  it, renders again and replaces the post (only while it's `queued`); a
+  week that's now too thin becomes a skip. This catches most changes
+  between the morning and the 7:15 pm container; the server's re-check
+  catches the rest (and skips).
 - **Twice a day, 8:07 am and 6:07 pm:** reads Instagram's numbers for
-  posted reels, then, only if James flagged a line, fixes it the same day.
-  Nothing flagged: Claude isn't started.
-- **Claude never has a path to production secrets.** The runner does every
-  step that touches production itself, and the env exists only while
-  those steps run, never while Claude does:
+  posted reels, then, only if James flagged a line on an older (hand-
+  posted) reel, fixes it the same day. Nothing flagged: Claude isn't
+  started.
+- **Claude never has a path to production secrets.** The weekly and
+  re-draft runs start no Claude at all. For the daily fixes, the runner
+  does every step that touches production itself, and the env exists only
+  while those steps run, never while Claude does:
   1. env: the flagged reels (James's notes into `.reels/brief/`, their
-     published specs back on disk), the history, what this week already
-     has (a retry never makes or emails a reel twice), the weekend draft.
-     Only "not enough events" (the drafter's exit 3) means no weekend reel
-     (a `.skip`); any other draft failure fails the run. The env is
-     deleted.
-  2. Claude (`/reel-week topic`, weekly, unless the week has its top 5):
-     picks the topic, or says why there's none. If this step fails, there's
-     no top 5 and the weekend reel goes on.
-  3. env: the top 5 draft. The env is deleted.
-  4. Claude (`/reel-week write`, or `/reel-week fixes` daily): writes the
-     lines and renders.
-  5. Weekly: a read-only Claude critiques each new render; the runner
-     saves what it says to `.reels/brief/critique-<id>.txt`, and Claude
-     (`/reel-week polish`) fixes what's real and re-renders.
-  6. Checks after every Claude step, then env: publish every finished,
-     clean render, then the weekend check. The env is deleted.
+     published specs back on disk). The env is deleted.
+  2. Claude (`/reel-week fixes`): rewrites the lines and renders.
+  3. Checks after it, then env: publish every finished, clean render. The
+     env is deleted.
 - **What Claude can do** (`scripts/reels/claude.sh`): `--tools` is its
   whole toolset, Read, Edit, Write, Bash, Glob and Grep (the critique gets
   Read only), so no other tool exists for it: no subagents, remote or
@@ -383,29 +561,27 @@ launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
 ```
 
 The install makes `~/park-roulette-data/reels`, writes the project ids,
-checks `vercel` is signed in, and loads three jobs: weekly, daily, and
-`reels-check` (no schedule), a dry run of the weekly run that stops
-before Claude (`run.sh weekly --dry-run`: the clone, its checks, the env
-and the runner's reads; nothing published). Kickstarting it once proves
+checks `vercel` is signed in, and loads four jobs: weekly, redraft,
+daily, and `reels-check` (no schedule), a dry run of the weekly run that
+stops before the render (`run.sh weekly --dry-run`: the clone, its
+checks, the env, the runner's reads and the list reel's draft; nothing
+rendered or published). Kickstarting it once proves
 launchd can do all of that: `status-check.json` says `"dry-run"` (a dry
 run never writes the weekly status, and its failure alert says "dry
 run"). The install refuses while a run is going, and unless `origin/main`
 has the runner.
 
 Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
-(or `-daily`). Leave off `-k`: it would kill a run that's going.
+(or `-redraft`, `-daily`). Leave off `-k`: it would kill a run that's going.
 `bash scripts/reels/install.sh --uninstall` removes the jobs.
 
 - A lock names its run's pid: it's held while that pid is a `run.sh`. A
   lock with no pid (a run that couldn't stop what Claude started) is held
   until it's 4 hours old. A weekly start that finds the week's run
   finished today (before or after waiting for the lock) does nothing.
-- If the weekly run only starts on a Saturday or Sunday, there's no
-  weekend reel that week (a `.skip` says why); next weekend's waits for
-  its Thursday.
-- Polish can't lose a finished reel: the runner keeps each spec and
-  render aside first, and puts them back if polish fails or leaves no
-  clean render (`scripts/reels/check-render.mts`).
+- If the weekly run only starts after 9:45 pm Thursday (or later), there's no reel
+  that week (the server told James Thursday evening); next weekend's
+  waits for its Thursday.
 - A reel saved whose email failed (`reel:publish` exit 4) counts as
   published; `scripts/reels/emails.mts` sends any unsent reel email on
   every run (`reels.emailed_at`), and a notification links James to the
@@ -416,8 +592,12 @@ Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels
 **Before this merges:** migration `0037_reel_insights` must be applied to
 production first (the reels pages read its new columns).
 
-James posts by hand, so each reel (posted, or ready: he may forget to tap
-Posted) is matched to its Reel on our account: a Reel within two days of
+An automatic reel (the list reel, `reels.auto`) knows its Instagram media
+from its post: the publisher copies the media id, link and time over when
+it goes out. Only if Meta's answer was lost is it matched like the rest.
+
+For the reels James posts by hand, each reel (posted, or ready: he may
+forget to tap Posted) is matched to its Reel on our account: a Reel within two days of
 when he tapped Posted (or, if he didn't, between when it was made and the
 next reel of its kind), whose caption shares at least 8 meaningful words
 and 60% of the shorter one with ours. Two look-alikes mean no match (a

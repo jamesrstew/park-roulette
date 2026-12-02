@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Thursday afternoon re-draft of the weekly list reel (docs/reels.md,
+  "The scheduler"). Thursdays 14:37 local (Pacific): draft the reel again
+  from the stored events. If they changed what it says, render it again
+  and replace the queued post (only while it's still queued, before the
+  server makes its container at 7:15 pm); otherwise nothing. No Claude.
+  If the Mac is asleep then, launchd runs it on wake.
+
+  Install (once): bash scripts/reels/install.sh, from the linked main
+            checkout in Terminal.
+  Run now:  launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-redraft   (no -k: it would kill a run in progress)
+  Remove:   launchctl bootout gui/$(id -u)/quest.parkroulette.reels-redraft
+  Status:   ~/park-roulette-data/reels/status-redraft.json, logs in ~/park-roulette-data/reels/logs/
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>quest.parkroulette.reels-redraft</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-c</string>
+    <string>R="$HOME/park-roulette-data/reels/repo"; [ -d "$R/.git" ] || git -c core.hooksPath=/dev/null clone --quiet --branch main https://github.com/jamesrstew/park-roulette.git "$R"; [ -d "$HOME/park-roulette-data/reels/lock" ] || { G="git -C $R -c core.hooksPath=/dev/null -c core.fsmonitor=false"; $G fetch --quiet origin main &amp;&amp; $G reset --quiet --hard origin/main; }; exec /bin/bash "$R/scripts/reels/run.sh" redraft</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>4</integer>
+    <key>Hour</key>
+    <integer>14</integer>
+    <key>Minute</key>
+    <integer>37</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-redraft.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/jamesstewart/park-roulette-data/reels/logs/launchd-redraft.err.log</string>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

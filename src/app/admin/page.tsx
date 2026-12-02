@@ -14,6 +14,8 @@ import { newsAdmin } from "@/lib/news/data";
 import { AdminEvents } from "@/components/admin/AdminEvents";
 import { adminEvents, recentEventEdits } from "@/lib/events/store";
 import { socialAdmin } from "@/lib/social/settings";
+import { reelsPanel } from "@/lib/reels/admin-data";
+import { reelChip } from "@/lib/reels/post-status";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -24,13 +26,15 @@ async function Admin() {
   const me = await getMe();
   const queue = me ? await getAdminQueue(me) : null;
   if (!queue) notFound();
-  const [stats, news, events, edits, social] = await Promise.all([
+  const [stats, news, events, edits, social, reels] = await Promise.all([
     getAdminStats(),
     newsAdmin(),
     adminEvents(),
     recentEventEdits(),
     socialAdmin(),
+    reelsPanel(),
   ]);
+  const now = new Date();
   return (
     <div className="flex flex-col gap-8">
       <nav className="flex flex-wrap gap-2">
@@ -46,7 +50,27 @@ async function Admin() {
         stats={stats}
         budgets={{ known: LIMITS.knownPerDay, unknown: LIMITS.unknownPerDay }}
       />
-      <AdminNews {...news} social={social} />
+      <AdminNews
+        {...news}
+        social={{
+          ...social,
+          // A reel row's chip says what James's reels page says.
+          posts: social.posts.map(({ body, report, publishAt, ...p }) => ({
+            ...p,
+            chip:
+              p.kind === "reel"
+                ? reelChip({
+                    reelStatus: null,
+                    post: { ...p, body, report, publishAt },
+                    mode: social.reels.effective,
+                    slotDate: p.slotDate,
+                    now,
+                  })
+                : null,
+          })),
+        }}
+        reels={reels}
+      />
       <AdminEvents
         events={events}
         edits={edits.map((x) => ({

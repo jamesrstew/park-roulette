@@ -1,0 +1,170 @@
+import { CRAYONS } from "@/lib/crayons";
+import { addDays, pacific, pacificInstant } from "@/lib/news/time";
+import { hasReel, neverWentOut, reelReport, reelSlot } from "./autopost";
+
+/**
+ * What James sees about the weekly reel's Instagram post (/admin and
+ * /admin/reels): one chip for its state, in his words, and what he can
+ * do about it from his phone. The stored mode "stage" is "Practice"
+ * wherever a person reads it. Pure.
+ */
+
+import type { Chip, ReelAction, ReelsModeName } from "./mode-words";
+export {
+  type Chip,
+  MODE_LABEL,
+  MODE_LINE,
+  type ReelAction,
+  type ReelsModeName,
+} from "./mode-words";
+
+/** A reel post as the admin pages read it (social_posts, kind reel). */
+export type ReelPostView = {
+  id: number;
+  status: string;
+  reason: string | null;
+  publishAt: Date;
+  slotDate: string;
+  body: unknown;
+  report: unknown;
+};
+
+/** "Thu, Dec 10" (Pacific). */
+const dayLabel = (d: Date) =>
+  d.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "America/Los_Angeles",
+  });
+/** "7:45 pm" (Pacific). */
+const timeLabel = (d: Date) =>
+  d
+    .toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: "America/Los_Angeles",
+    })
+    .replace(" AM", " am")
+    .replace(" PM", " pm");
+
+/** The Thursday 6 pm Pacific after which a missing post is worth a look. */
+const checkTime = (slotDate: string) => pacificInstant(slotDate, 18, 0);
+
+/**
+ * The chip for a week's reel: posted, its post's state under the mode,
+ * or no post yet (calm until Thursday 6 pm). Red only for a failure or
+ * a skip because the events changed.
+ */
+export function reelChip(o: {
+  /** The reels row's status (null: no reel this week, e.g. a quiet week). */
+  reelStatus: string | null;
+  post: ReelPostView | null;
+  mode: ReelsModeName;
+  /** The post's Thursday, for "No post yet". */
+  slotDate: string;
+  now: Date;
+}): Chip {
+  const { post } = o;
+  if (o.reelStatus === "posted" || post?.status === "published")
+    return { label: "Posted", color: CRAYONS.green };
+  if (!post)
+    return {
+      label: "No post yet",
+      color: o.now >= checkTime(o.slotDate) ? CRAYONS.orange : CRAYONS.blue,
+    };
+  const rep = reelReport(post.report);
+  switch (post.status) {
+    case "queued":
+      if (o.mode === "off")
+        return { label: "Won't post (reels off)", color: CRAYONS.orange };
+      if (o.mode === "stage")
+        return {
+          label: `Practice run ${dayLabel(post.publishAt)}`,
+          color: CRAYONS.blue,
+        };
+      return {
+        label: `Posts ${dayLabel(post.publishAt)}, ${timeLabel(post.publishAt)}`,
+        color: CRAYONS.blue,
+      };
+    case "creating":
+    case "publishing":
+      return { label: "Going up now", color: CRAYONS.purple };
+    case "staged":
+      return { label: "Practice worked", color: CRAYONS.blue };
+    case "dry_run":
+      return { label: "Dry run", color: CRAYONS.orange };
+    case "skipped":
+      if (!hasReel(post.body) || rep.why === "thin")
+        return { label: "Quiet week, no reel", color: CRAYONS.green };
+      if (rep.why === "facts" || /^The events changed/.test(post.reason ?? ""))
+        return { label: "Skipped: events changed", color: CRAYONS.red };
+      if (rep.why === "james")
+        return { label: "Stayed home", color: CRAYONS.blue };
+      return { label: "Skipped", color: CRAYONS.orange };
+    case "failed":
+      return rep.unconfirmed
+        ? { label: "Check Instagram", color: CRAYONS.red }
+        : { label: "Didn't post", color: CRAYONS.red };
+    default:
+      return { label: post.status.replace("_", " "), color: CRAYONS.orange };
+  }
+}
+
+/**
+ * Queued: "Don't post this one". Going up: too late to stop. Didn't go
+ * out (surely), with its reel, before 9:45 pm on its Thursday: "Try
+ * again". A publish that never answered: check Instagram, no button.
+ * Any other miss: next week's will come.
+ */
+export function reelAction(post: ReelPostView | null, now: Date): ReelAction {
+  if (!post) return { kind: "none" };
+  if (post.status === "queued") return { kind: "stop" };
+  if (post.status === "creating" || post.status === "publishing")
+    return { kind: "too-late" };
+  if (post.status === "failed" && reelReport(post.report).unconfirmed)
+    return { kind: "check-instagram" };
+  if (!["skipped", "failed", "dry_run"].includes(post.status))
+    return { kind: "none" };
+  if (!hasReel(post.body) || reelReport(post.report).why === "james")
+    return { kind: "none" };
+  const lastRun = pacificInstant(post.slotDate, 21, 45);
+  return neverWentOut(post) && now < lastRun
+    ? { kind: "retry" }
+    : { kind: "next-week" };
+}
+
+/**
+ * This week's Monday (Pacific): its reel goes Thursday and is about the
+ * weekend, so through Sunday it's still "this week's".
+ */
+export function reelWeekOf(now: Date): string {
+  const { date, weekday } = pacific(now);
+  return addDays(date, weekday === 0 ? -6 : 1 - weekday);
+}
+
+/** A week's Thursday (reelSlot), for the "No post yet" chip. */
+export const slotDateOf = (week: string) => reelSlot(week).slotDate;
+
+/** The post's song and container, for its details. */
+export function reelDetails(post: ReelPostView | null): {
+  song: string | null;
+  containers: string[];
+} {
+  if (!post) return { song: null, containers: [] };
+  const rep = reelReport(post.report);
+  const containers = [
+    ...new Set([
+      ...(rep.previous ?? []),
+      ...(rep.staged ? [rep.staged.containerId] : []),
+    ]),
+  ];
+  return {
+    song: rep.audio
+      ? `Song: ${rep.audio.title}${rep.audio.artist ? ` (${rep.audio.artist})` : ""}`
+      : rep.music
+        ? "Song: none this time"
+        : null,
+    containers,
+  };
+}

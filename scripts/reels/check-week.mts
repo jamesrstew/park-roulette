@@ -1,10 +1,14 @@
 /**
  * Has this week's weekend reel (or list reel, and top 5) been made?
- * (scripts/reels/run.sh, before drafting, so a retry never makes or
- * emails one twice, and after publishing; never Claude's.)
+ * (scripts/reels/run.sh, before drafting, so a retry never makes one
+ * twice, and after publishing; never Claude's.)
  *
  *   tsx scripts/reels/check-week.mts [--kind weekend|list] [--countdown-week YYYY-MM-DD]
  *     prints {"id","exists","version","countdown"}
+ *   tsx scripts/reels/check-week.mts --kind list [--spec scripts/reels/specs/<id>.json]
+ *     adds the week's reel post (lib/reels/autopost.ts): "post" (its
+ *     status, or null), "hasReel" (false for a thin week's skip) and,
+ *     with --spec, "same" (the queued post is that spec, byte for byte)
  *
  * The id is the one the drafter gives the coming weekend's reel
  * (<Monday>-weekend, or <Monday>-list with --kind list), and it only
@@ -12,9 +16,18 @@
  * top 5 already exists for the given week (lib/reels/spec.ts weekCheck).
  * Reads DATABASE_URL; writes nothing.
  */
+import { readFileSync } from "node:fs";
+import { hasReel } from "../../src/lib/reels/autopost";
 import { comingWeekend, weekOfWeekend } from "../../src/lib/reels/events";
-import { weekCheck } from "../../src/lib/reels/spec";
-import { getReel, reelsOfWeek, specOf } from "../../src/lib/reels/store";
+import { specHash } from "../../src/lib/reels/publish";
+import { parseSpec, weekCheck } from "../../src/lib/reels/spec";
+import {
+  getReel,
+  reelPost,
+  reelsOfWeek,
+  specOf,
+} from "../../src/lib/reels/store";
+import { mustBeInside, SPECS } from "./paths";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,18 +43,43 @@ if (week !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(week)) {
   console.error("check-week: --countdown-week is YYYY-MM-DD");
   process.exit(1);
 }
+const specArg = arg("spec");
+if (specArg !== undefined && kind !== "list") {
+  console.error("check-week: --spec goes with --kind list");
+  process.exit(1);
+}
 const monday = weekOfWeekend(comingWeekend(new Date()).from);
 const row = await getReel(`${monday}-${kind}`);
-console.log(
-  JSON.stringify(
-    weekCheck({
-      week: monday,
-      kind,
-      row: row ? { kind: specOf(row)?.kind, version: row.version } : null,
-      countdownWeek: week
-        ? (await reelsOfWeek(week)).map((r) => specOf(r)?.kind)
-        : null,
-    }),
-  ),
-);
+const out: Record<string, unknown> = weekCheck({
+  week: monday,
+  kind,
+  row: row ? { kind: specOf(row)?.kind, version: row.version } : null,
+  countdownWeek: week
+    ? (await reelsOfWeek(week)).map((r) => specOf(r)?.kind)
+    : null,
+});
+if (kind === "list") {
+  const post = await reelPost(monday);
+  out.post = post?.status ?? null;
+  out.hasReel = !!post && hasReel(post.body);
+  if (specArg !== undefined) {
+    let file: string;
+    try {
+      file = mustBeInside(SPECS, specArg, "the spec");
+    } catch (e) {
+      console.error(`check-week: ${(e as Error).message}`);
+      process.exit(1);
+    }
+    const parsed = parseSpec(JSON.parse(readFileSync(file, "utf8")));
+    if (!parsed.ok) {
+      console.error(`check-week: ${parsed.problems.join("; ")}`);
+      process.exit(1);
+    }
+    out.same =
+      !!post &&
+      hasReel(post.body) &&
+      post.body.specHash === specHash(parsed.spec);
+  }
+}
+console.log(JSON.stringify(out));
 process.exit(0);

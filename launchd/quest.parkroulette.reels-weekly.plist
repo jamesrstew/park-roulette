@@ -3,11 +3,10 @@
 <!--
   The weekly @park_roulette reels run (docs/reels.md, "The scheduler").
   Thursdays 5:37 local (the Mac is on Pacific time; 9:37 again as a second
-  chance that does nothing once the first finished): fix any reel James
-  flagged, then this week's reels (the weekend reel every week, a top 5
-  every other week): headless Claude Code writes and renders them (with no
-  production access at all) and the runner publishes them. If the Mac is asleep then,
-  launchd runs it on wake. The command refreshes the dedicated clone to
+  chance that does nothing once the first finished): this week's list
+  reel, drafted from the stored events, rendered, checked and queued to
+  post itself at 7:45 pm (reel:publish --auto), or a thin week's skip.
+  No Claude. If the Mac is asleep then, launchd runs it on wake. The command refreshes the dedicated clone to
   origin/main first, so the job always runs the latest merged pipeline.
 
   Install (once): bash scripts/reels/install.sh, from the linked main

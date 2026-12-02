@@ -8,7 +8,8 @@ import { runSocial } from "@/lib/social/store";
  * sent issue, creates each due post's container 30 minutes ahead, and
  * publishes it in a later run once Meta says FINISHED, then echoes each
  * feed post that went out as one Story (lib/social/echo.ts). Kill switch,
- * SOCIAL_PUBLISH=off and dry run (the default) are checked in code.
+ * SOCIAL_PUBLISH=off and dry run (the default) are checked in code. The
+ * weekly list reel (kind reel) goes Thursday 7:45 pm, by reels mode.
  */
 export const maxDuration = 300;
 
