@@ -251,6 +251,9 @@ async function draftListReel() {
   console.log(
     `Drafted ${out}\n(${weekend.from} to ${weekend.to}: ${r.spec.items.length} of ${pool} weekend events, ${pages.length} pages of ${sizes.join(" + ")}, ${listSeconds(sizes)} s)\n`,
   );
+  console.log(
+    `Hook: ${parsed.spec.hook.replace("\n", " ")} / ${parsed.spec.teaser}\n`,
+  );
   for (const p of pages) {
     console.log(p.day);
     for (const n of p.items) {
@@ -260,7 +263,6 @@ async function draftListReel() {
           (it.name !== it.asListed ? `\n     listed as: ${it.asListed}` : ""),
       );
     }
-    if (p.footer) console.log(`  ${p.footer}`);
   }
   console.log(`\nNext: pnpm reel:render ${out}`);
   process.exit(0);

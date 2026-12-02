@@ -71,6 +71,7 @@ if (sinceFile) {
           i.where,
           i.asListed,
           i.town,
+          i.venue,
           i.days,
           i.rank,
         ])

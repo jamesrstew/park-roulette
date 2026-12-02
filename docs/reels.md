@@ -130,7 +130,9 @@ refuses a spec that differs from what its events make.
 - **The events:** the Thursday newsletter's pool for Friday through Sunday,
   ranked like the weekend reel (Bend first, one-offs and annual events
   before weekly regulars, a real place before a town, a printed time
-  before none), less events whose youngest age is 13 or more, one per
+  before none; then a store's own promotion, like one at Anthropologie,
+  and a Friday class before 3 pm after the rest), less events whose
+  youngest age is 13 or more, one per
   program (a title stem) and one per venue on each page's day. 6 to 15
   go. Under 6, no reel (the drafter's exit 3). Over 15: at most 5 weekly
   regulars and 6 a day, a place kept for Redmond, Sisters and Sunriver or
@@ -139,60 +141,74 @@ refuses a spec that differs from what its events make.
   sharing a venue with another day's.
 - **Pages:** one or more per day, in day order, at most 5 events, filled
   by measured height (1,112 px of the panel) and split evenly (6 is 3 +
-  3). An all-weekend event sits on Friday's page, and later days' pages
-  end with an "All weekend:" footer naming them. Within a day:
-  multi-day events, then by time, untimed last.
-- **Each event:** a 72 px doodle (chosen as for the weekend reel), then
-  the name (Gochi 62 px, at most two lines: the stored title, or a word
-  cut of it, never retitled) and the time and place (Shantell 600, 42 px,
-  85% ink): "10:30 AM · Central Library". The page's own day goes from
-  the time; a place that won't fit drops the venue for its town, then
-  goes to a second line. Nothing is ever under 42 px, and type never
+  3). An all-weekend event sits on Friday's page (its line says "All
+  weekend"; there's no footer repeating it). Within a day: multi-day
+  events, then by time, untimed last.
+- **Each event:** a 72 px doodle, then the name (Gochi 62 px, at most two
+  lines: the stored title, or a word cut of it, never retitled; a title
+  ending " at <its place>" drops that first) and the time and place
+  (Shantell 600, 42 px, 85% ink): "10:30 AM · Central Library". The
+  page's own day goes from the time. The place is the stored chip, then
+  the venue's short name (a table in `list-format.ts`: "TEAL Tea + Art
+  Lounge" is "TEAL Art Lounge"; a chip that's only the town uses the
+  stored venue first), then the town, then the same on a second line.
+- **Doodles:** music words (carol, sing, choir, noise, concert) get
+  `sound_on`, market, shop, bazaar and fair get `heart`, ornaments `star`,
+  and LEGO, blocks and build `wrench` (the kit has no music, gift or
+  blocks drawing; these are the closest), before the weekend reel's
+  choices; the title's words beat our line's. Never the calendar, and
+  never one doodle twice on a page. Nothing is ever under 42 px, and type never
   shrinks: names are cut and pages split instead. The drafter measures
   every name and line in Chrome with the reel's own fonts
   (`scripts/reels/list.html`), and the render measures again.
 - **The look:** full-bleed B-roll under a transparent overlay. The hook
-  (2 s, complete on its first frame): the count, huge, in a red crayon
-  circle, "kid things in Bend this weekend" (the town with the most
-  events) on a taped paper chip, and the dates. Then the header ("This
-  weekend · Dec 4–6") and a 96% paper panel with a wobbling ink border
-  and tape; each page's day chip stamps on in its crayon (Friday red,
-  Saturday blue, Sunday green), events fade up 90 ms apart, and the page
-  leaves with a crayon wipe. The end card (4.5 s): "Save this for
-  Saturday.", "Send it to your co-parent.", "New list every Thursday.
-  Follow along.", one doodle and a crayon arrow toward the save button;
-  its last 0.3 s cross-fades into the hook, so the replay loops. All ink
-  stays in x 96 to 904, y 262 to 1556, checked on every overlay frame.
+  (2 s, all there on its first frame but the red crayon circle around the
+  count, which scribbles on from 0.3 s over 0.3 s): the count, huge, "kid
+  things in Bend this weekend" when every event is in Bend, else "kid
+  things around Bend this weekend" (the town with the most events), a
+  teaser from the best-ranked events ("Sticker Creation 101, Celebrate
+  Walt Disney + 13 more", their page names), on a taped paper chip, and
+  the dates. Then the pages: the B-roll 15% darker, a small header tab
+  ("This weekend · Dec 4–6", 36 px) on a 96% paper panel with a wobbling
+  ink border and tape, the two centered in the safe zone; each page's
+  day chip (84 px) stamps on in its crayon (Friday red, Saturday blue,
+  Sunday green), events fade up 90 ms apart, and the page leaves with a
+  crayon wipe. The end card (4.5 s): "Save this for the weekend." and
+  "Send it to your co-parent." at one size, "New list every Thursday.
+  Follow along.", one doodle and a crayon arrow toward the save button.
+  The replay hard-cuts back to the hook. All ink stays in x 96 to 904,
+  y 262 to 1556, checked on every overlay frame.
 - **Timing:** each page 1.6 s plus 1.5 s an event (5 s to 9.1 s), at
   most 45 s in all (past that, the lowest-ranked event goes and the pages
-  are made again). December 4 to 6, 2026: 15 events on 4 pages (5, 5, 2
-  and 3), 35.8 s.
+  are made again). December 4 to 6, 2026: 15 events on 3 pages of 5,
+  33.8 s.
 - **B-roll:** clips from `REELS_BROLL_DIR` (default
   `~/park-roulette-data/broll`), only those `approved: true` in its
   `manifest.json`. One clip a segment (the hook, each page, the end card),
   cut on the page turns, at 0.9x with a slow push from 1.00 to 1.06,
   looped when a page outlasts it. The first clip turns over by ISO week,
   never the same clip twice in a row, and the end card plays the hook's
-  clip.
+  clip, so the loop's hard cut lands on the same scene.
 - **The video** is H.264 high, yuv420p, 30 fps, 1080 x 1920, +faststart,
   with a silent stereo AAC track the length of the video: Instagram's
   Audio API refuses a REELS container with `audio_configuration` when the
   video has no audio stream (ERROR 2207082), and its music replaces the
   silent track. (The countdown and weekend renders stay silent.)
 - **The cover** (`cover.png`) is solid paper, everything in the middle
-  1080 x 1440 for the grid's 3:4 crop: "This weekend", the dates huge on
-  this week's crayon, "15 kid things" and one of the list's doodles; the
-  crayon and doodle turn over weekly.
+  1080 x 1440 for the grid's 3:4 crop, inside a scribbled frame in this
+  week's crayon: "This weekend", the dates huge on that crayon, "15 kid
+  things" and the best-ranked event's doodle.
 - **The caption,** all from data: "15 things to do with kids this weekend
   in Bend, Sunriver and Redmond (Dec 4–6)." (under 125 characters), the
-  list by day, one line an event ("Family Story Time: Sat 10:30 am,
-  Central Library"), then where the facts come from, the newsletter and
-  the send, and 5 hashtags (the fifth a town in the list, or #bendkids, in
+  list by day (a blank line before each day), one line an event cased
+  like the screen and without its day ("Family Story Time: 10:30 AM,
+  Central Library"), then where the facts come from, "Our free Thursday
+  newsletter has every kids' event: link in bio." and the send, and 5 hashtags (the fifth a town in the list, or #bendkids, in
   turn). Past 2,200 characters, the lowest-ranked lines go and "...and
   more in the newsletter" says so. The spec's `songMood` is the week's
   music search.
 - **Facts stay checkable:** each item keeps its raw values from data
-  (`slug`, `days`, `when`, `where`, `town`, `asListed`) apart from what's
+  (`slug`, `days`, `when`, `where`, `town`, `venue`, `asListed`) apart from what's
   shown (`name`, `meta`). Publish compares the raw values to the stored
   events exactly (`weekendDataProblems`): a changed time, a moved place
   or a canceled date stops it.

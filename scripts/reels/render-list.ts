@@ -9,8 +9,8 @@
  * clips with approved: true): one clip per segment, cut on the page
  * turns, at 0.9x with a slow push from 1.00 to 1.06, looped when a page
  * outlasts its clip, the first clip turning over by ISO week and the end
- * card on the hook's clip, cross-fading into its first frame so the
- * replay is seamless. Then it lays the overlay on top.
+ * card on the hook's clip, so the replay's hard cut lands on the same
+ * scene. Then it lays the overlay on top.
  *
  * Writes reel.mp4 (H.264 high, yuv420p, 30 fps, 1080 x 1920, +faststart,
  * with a silent AAC track: see below), cover.png (solid paper, for the
@@ -36,7 +36,6 @@ import { fileHash, specHash } from "../../src/lib/reels/publish";
 import {
   brollOrder,
   COVER_SAFE,
-  LIST,
   LIST_SAFE,
   listView,
 } from "../../src/lib/reels/list-format";
@@ -193,9 +192,6 @@ export async function renderList(spec: ReelSpec, out: string) {
   if (total !== all.length) fail("the timeline and its frames disagree");
   const inputs = [
     ...order.flatMap((id) => ["-stream_loop", "-1", "-i", fileOf(id)]),
-    // The hook's first frame again, for the loop's cross-fade.
-    "-i",
-    fileOf(order[0]),
     "-framerate",
     String(FPS),
     "-i",
@@ -210,9 +206,8 @@ export async function renderList(spec: ReelSpec, out: string) {
     "-i",
     "anullsrc=r=44100:cl=stereo",
   ];
-  const still = order.length;
-  const ov = order.length + 1;
-  const audio = order.length + 2;
+  const ov = order.length;
+  const audio = order.length + 1;
   const norm = `scale=1080:1920,setsar=1,format=yuv420p,settb=1/${FPS},setpts=N`;
   const segs = order.map((_, i) => {
     const n = lens[i];
@@ -221,16 +216,9 @@ export async function renderList(spec: ReelSpec, out: string) {
       `scale=w='2*trunc(1080*(1+${PUSH}*n/${n})/2)':h=-2:eval=frame:flags=bicubic,crop=1080:1920,${norm}[s${i}]`
     );
   });
-  const last = order.length - 1;
-  const loopFrames = sec(LIST.loopSeconds);
   const graph = [
     ...segs,
-    `[${still}:v]trim=end_frame=1,setpts=PTS-STARTPTS,loop=loop=${loopFrames - 1}:size=1:start=0,${norm}[still]`,
-    `[s${last}][still]xfade=transition=fade:duration=${LIST.loopSeconds}:offset=${((lens[last] - loopFrames) / FPS).toFixed(4)}[e]`,
-    `${order
-      .slice(0, last)
-      .map((_, i) => `[s${i}]`)
-      .join("")}[e]concat=n=${order.length}:v=1:a=0[bg]`,
+    `${order.map((_, i) => `[s${i}]`).join("")}concat=n=${order.length}:v=1:a=0[bg]`,
     `[${ov}:v]settb=1/${FPS},setpts=N[o]`,
     `[bg][o]overlay=0:0:format=auto,format=yuv420p[v]`,
   ].join(";");

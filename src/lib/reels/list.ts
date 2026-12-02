@@ -7,8 +7,6 @@ import {
   weekOfWeekend,
 } from "./events";
 import {
-  footerOptions,
-  isAllWeekend,
   LIST,
   LIST_END,
   LIST_TITLE,
@@ -19,7 +17,9 @@ import {
   listSeconds,
   metaOptions,
   musicKeyword,
-  nameCuts,
+  nameOrder,
+  placeOptions,
+  teaserOptions,
 } from "./list-format";
 import type { ReelItem, ReelSpecInput } from "./spec";
 
@@ -38,9 +38,12 @@ export type ListEvent = {
   when: string;
   where: string;
   town: string;
+  /** The stored venue's name (raw; the page may show its short name). */
+  venue: string;
   /** The weekend days it's scheduled on (its page is the first). */
   days: string[];
-  icon: string;
+  /** Doodles that fit it, best first (a page takes the first it hasn't used). */
+  icons: string[];
   kind: EventRow["kind"];
   /** 1 is the best. */
   rank: number;
@@ -55,8 +58,61 @@ const teensUp = (row: EventRow) =>
   (row.data.ages?.range?.[0] ?? 0) >= LIST.teenAge;
 
 /**
+ * A store's own promotion: its venue or title is a retail store's (still
+ * listed, after the rest).
+ */
+const STORES =
+  /\b(anthropologie|target|walmart|barnes (&|and) noble|nordstrom|lululemon|rei|costco|fred meyer|macy'?s|kohl'?s|michaels|joann|hobby lobby|build-a-bear|gap|old navy|pottery barn|williams[- ]sonoma|apple store|lego store)\b/i;
+
+/** Before 3 pm on a Friday: a school-day class most families can't make. */
+const fridayDaytime = (e: { firstAt: string; days: string[] }, fri: string) =>
+  e.days.length === 1 &&
+  e.days[0] === fri &&
+  e.firstAt.length > 10 &&
+  e.firstAt.slice(10) < "15:00";
+
+/**
+ * Doodles for the list, best first: music, gifts and blocks words first
+ * (the kit has no music, gift or blocks drawing: sound_on, heart, star and
+ * wrench are the closest), then the weekend reel's choices
+ * (events.ts eventIcons), and never its calendar fallback: plain,
+ * cheerful doodles instead.
+ */
+const LIST_WORDS: [RegExp, string][] = [
+  [/\bcarol|\bsing|choir|\bnoise\b|concert|\bmusic/, "sound_on"],
+  [/\bmarket|\bshop\b|\bshopping\b|bazaar|\bfair\b/, "heart"],
+  [/ornament/, "star"],
+  [/\blego|\bblocks?\b|\bbuild/, "wrench"],
+];
+const PLAIN = ["sparkles", "star", "heart", "sun", "party", "crayon"];
+
+/** The weekend reel's last resorts (events.ts FALLBACK_WORDS) and its calendar. */
+const LAST_RESORTS = new Set(["crayon", "party", "calendar"]);
+
+export function listIcons(title: string, what: string): string[] {
+  const out: string[] = [];
+  const add = (icon: string) => {
+    if (icon !== "calendar" && !out.includes(icon)) out.push(icon);
+  };
+  const words = (text: string) => {
+    for (const [re, icon] of LIST_WORDS)
+      if (re.test(text.toLowerCase())) add(icon);
+  };
+  // The title's words first (ours, then the weekend reel's specific
+  // ones), then our line's, then the rest.
+  words(title);
+  eventIcons(title, "")
+    .filter((x) => !LAST_RESORTS.has(x))
+    .forEach(add);
+  words(what);
+  [...eventIcons(title, what), ...PLAIN].forEach(add);
+  return out;
+}
+
+/**
  * The list's events, best first: the newsletter's pool for the weekend,
- * ranked like the weekend reel (lib/reels/events.ts rankedWeekend), less
+ * ranked like the weekend reel (lib/reels/events.ts rankedWeekend), then a
+ * store's promotion or a Friday class before 3 pm after the rest; less
  * events for 13 and up, one per program (a title stem) and one per venue
  * on each page's day. Up to 15 all go; past that, at most 5 weekly
  * regulars and 6 a day, with a place kept for Redmond, Sisters and
@@ -72,17 +128,34 @@ export function listPicks(
 ): { events: ListEvent[]; pool: number; left: string[] } {
   const { order, pool, left } = rankedWeekend(rows, o);
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  const dayOf = (slug: string) =>
+    scheduledDays(bySlug.get(slug)!, o.weekend)[0];
+  const later = (e: (typeof order)[number]) =>
+    Number(STORES.test(`${e.venue} ${e.title}`)) +
+    Number(
+      fridayDaytime(
+        {
+          firstAt: e.firstAt,
+          days: scheduledDays(bySlug.get(e.slug)!, o.weekend),
+        },
+        o.weekend.from,
+      ),
+    );
+  // A stable sort: the weekend reel's order within each.
+  const ranked = order
+    .map((e, i) => ({ e, i, k: later(e) }))
+    .sort((a, b) => a.k - b.k || a.i - b.i)
+    .map((x) => x.e);
   const stems = new Set<string>();
   const venues = new Set<string>();
-  const kept = order.filter((e) => {
+  const kept = ranked.filter((e) => {
     const row = bySlug.get(e.slug)!;
     if (teensUp(row)) {
       left.push(`${e.slug}: for ages ${row.data.ages_text ?? "13 and up"}`);
       return false;
     }
-    const days = scheduledDays(row, o.weekend);
     const s = titleStem(e.title);
-    const v = `${venueKey({ name: e.venue, town: e.town })}|${days[0]}`;
+    const v = `${venueKey({ name: e.venue, town: e.town })}|${dayOf(e.slug)}`;
     if (stems.has(s) || venues.has(v)) return false;
     stems.add(s);
     venues.add(v);
@@ -93,13 +166,11 @@ export function listPicks(
   if (kept.length > LIST.maxEvents) {
     const pick: typeof kept = [];
     const series = () => pick.filter((e) => e.kind === "series").length;
-    const onDay = (d: string) =>
-      pick.filter((e) => scheduledDays(bySlug.get(e.slug)!, o.weekend)[0] === d)
-        .length;
+    const onDay = (d: string) => pick.filter((e) => dayOf(e.slug) === d).length;
     const fits = (e: (typeof kept)[number]) =>
       !pick.includes(e) &&
       (e.kind !== "series" || series() < LIST.seriesCap) &&
-      onDay(scheduledDays(bySlug.get(e.slug)!, o.weekend)[0]) < LIST.dayCap;
+      onDay(dayOf(e.slug)) < LIST.dayCap;
     for (const slot of TOWN_SLOTS) {
       const e = kept.find((x) => slot.test(x.town.trim()) && fits(x));
       if (e) pick.push(e);
@@ -111,13 +182,8 @@ export function listPicks(
     chosen = kept.filter((e) => pick.includes(e));
   }
 
-  // A different doodle each where one fits, the best events choosing first.
-  const used = new Set<string>();
   const events = chosen.map((e, i): ListEvent => {
     const row = bySlug.get(e.slug)!;
-    const all = eventIcons(e.title, row.data.what);
-    const icon = all.find((x) => !used.has(x)) ?? all[0];
-    used.add(icon);
     const c = eventChips(row, o.weekend, o.parkNames);
     return {
       slug: e.slug,
@@ -125,8 +191,9 @@ export function listPicks(
       when: c.when,
       where: c.where,
       town: row.data.venue.town,
+      venue: row.data.venue.name,
       days: scheduledDays(row, o.weekend),
-      icon,
+      icons: listIcons(e.title, row.data.what),
       kind: e.kind,
       rank: i + 1,
       firstAt: e.firstAt,
@@ -144,11 +211,8 @@ export type ListMeasure = {
   nameLines: (name: string) => number;
   /** Is each line of this meta within the text column? */
   metaFits: (meta: string) => boolean;
-  /**
-   * A footer's height with the room above it, wrapped in the panel's
-   * width (Infinity past two lines).
-   */
-  footerHeight: (text: string) => number;
+  /** Does the hook's teaser fit its two lines? */
+  teaserFits: (text: string) => boolean;
   /** An event's height with this many name and meta lines. */
   eventHeight: (nameLines: number, metaLines: number) => number;
   /** The day chip, with the room under it. */
@@ -162,7 +226,11 @@ export type Placed = ListEvent & { name: string; meta: string; h: number };
 
 /** The first name and meta that fit, and so the event's height. */
 export function place(e: ListEvent, m: ListMeasure): Placed {
-  const name = nameCuts(e.asListed).find((n) => m.nameLines(n) <= 2);
+  const name = nameOrder(e.asListed, [
+    e.where,
+    e.venue,
+    ...placeOptions(e),
+  ]).find((n) => m.nameLines(n) <= 2);
   if (!name) throw new Error(`no cut of "${e.asListed}" fits two lines`);
   const meta = metaOptions(e, e.days[0]).find((x) => m.metaFits(x));
   if (meta === undefined)
@@ -175,16 +243,12 @@ export function place(e: ListEvent, m: ListMeasure): Placed {
   };
 }
 
-/** A page's content height: its chip, its events and their gaps, its footer. */
+/** A page's content height: its chip, its events and their gaps. */
 export const pageHeight = (
   hs: readonly number[],
-  footer: number,
   m: Pick<ListMeasure, "chip" | "gap">,
 ) =>
-  m.chip +
-  hs.reduce((a, b) => a + b, 0) +
-  m.gap * Math.max(0, hs.length - 1) +
-  footer;
+  m.chip + hs.reduce((a, b) => a + b, 0) + m.gap * Math.max(0, hs.length - 1);
 
 /**
  * One day's events split into pages, in order: the fewest pages that fit
@@ -193,14 +257,12 @@ export const pageHeight = (
  */
 export function packDay(
   hs: readonly number[],
-  /** The footer's height on these pages (0: none). */
-  footer: number,
   m: Pick<ListMeasure, "chip" | "gap">,
 ): number[] {
   const n = hs.length;
   const fits = (a: number, b: number) =>
     b - a <= LIST.perPage &&
-    pageHeight(hs.slice(a, b), footer, m) <= LIST.contentHeight;
+    pageHeight(hs.slice(a, b), m) <= LIST.contentHeight;
   for (let pages = Math.ceil(n / LIST.perPage); pages <= n; pages++) {
     let best: { sizes: number[]; spread: number; tall: number } | null = null;
     const walk = (at: number, left: number, sizes: number[]) => {
@@ -210,7 +272,7 @@ export function packDay(
         let a = 0;
         const tall = Math.max(
           ...sizes.map((k) => {
-            const h = pageHeight(hs.slice(a, a + k), footer, m);
+            const h = pageHeight(hs.slice(a, a + k), m);
             a += k;
             return h;
           }),
@@ -241,9 +303,9 @@ export const dayOrder = (a: ListEvent, b: ListEvent) =>
   a.rank - b.rank;
 
 /**
- * The events on pages: one or more per day, in day order, the footer on
- * a later day's page naming the all-weekend events. Returns the items (n
- * in page order) and the pages.
+ * The events on pages: one or more per day, in day order, each page's
+ * doodles all different (an event takes its best one the page hasn't
+ * used). Returns the items (n in page order) and the pages.
  */
 export function layout(
   events: readonly ListEvent[],
@@ -251,27 +313,26 @@ export function layout(
 ): { items: ReelItem[]; pages: ListPage[] } {
   const placed = events.map((e) => place(e, m));
   const days = [...new Set(placed.map((e) => e.days[0]))].sort();
-  const allWk = placed
-    .filter((e) => isAllWeekend(e.when))
-    .sort((a, b) => dayOrder(a, b));
-  const footer = allWk.length
-    ? footerOptions(allWk.map((e) => e.name)).find(
-        (f) => m.footerHeight(f) < Infinity,
-      )
-    : undefined;
   const items: ReelItem[] = [];
   const pages: ListPage[] = [];
-  for (const [d, day] of days.entries()) {
+  for (const day of days) {
     const evs = placed.filter((e) => e.days[0] === day).sort(dayOrder);
-    const withFooter = d > 0 && !!footer;
     let at = 0;
     for (const k of packDay(
       evs.map((e) => e.h),
-      withFooter ? m.footerHeight(footer) : 0,
       m,
     )) {
       const page: ListPage = { day, items: [] };
-      for (const e of evs.slice(at, at + k)) {
+      const used = new Set<string>();
+      // The best-ranked events on the page choose their doodles first.
+      const mine = evs.slice(at, at + k);
+      const icon = new Map<string, string>();
+      for (const e of [...mine].sort((a, b) => a.rank - b.rank)) {
+        const pick = e.icons.find((x) => !used.has(x)) ?? e.icons[0];
+        used.add(pick);
+        icon.set(e.slug, pick);
+      }
+      for (const e of mine) {
         const n = items.length + 1;
         page.items.push(n);
         items.push({
@@ -279,18 +340,18 @@ export function layout(
           kind: "event",
           slug: e.slug,
           name: e.name,
-          icon: e.icon,
+          icon: icon.get(e.slug)!,
           say: "",
           when: e.when,
           where: e.where,
           asListed: e.asListed,
           town: e.town,
+          venue: e.venue,
           days: e.days,
           meta: e.meta,
           rank: e.rank,
         });
       }
-      if (withFooter) page.footer = footer;
       pages.push(page);
       at += k;
     }
@@ -323,6 +384,7 @@ export function draftList(o: {
     // Ranks are 1..n among the events kept.
     const order = [...items].sort((a, b) => a.rank! - b.rank!);
     order.forEach((it, i) => (it.rank = i + 1));
+    const teasers = teaserOptions(items);
     return {
       spec: {
         id: o.id,
@@ -334,6 +396,7 @@ export function draftList(o: {
         title: LIST_TITLE,
         sub: listDates(o.weekend),
         hook: listHook(items),
+        teaser: teasers.find((t) => o.measure.teaserFits(t)) ?? teasers.at(-1),
         end: LIST_END,
         items,
         pages,

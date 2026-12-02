@@ -8,16 +8,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, chromium, type Page } from "playwright";
 import {
-  dayOrder,
   type ListEvent,
   type ListMeasure,
   place,
 } from "../../src/lib/reels/list";
 import {
-  footerOptions,
-  isAllWeekend,
   metaOptions,
   nameCuts,
+  teaserOptions,
 } from "../../src/lib/reels/list-format";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -46,7 +44,7 @@ export async function openList(): Promise<{ browser: Browser; page: Page }> {
 type Measured = {
   nameLines: Record<string, number>;
   metaFits: Record<string, boolean>;
-  footerHeights: Record<string, number>;
+  teaserFits: Record<string, boolean>;
   heights: Record<string, number>;
   chip: number;
   gap: number;
@@ -54,7 +52,7 @@ type Measured = {
 
 const ask = (
   page: Page,
-  texts: { names: string[]; metas: string[]; footers: string[] },
+  texts: { names: string[]; metas: string[]; teasers: string[] },
 ) =>
   page.evaluate(
     (t) =>
@@ -66,7 +64,8 @@ const ask = (
 
 /**
  * The events measured in the reel's fonts: every cut of each name, every
- * meta line it may take, and the footers its chosen names make.
+ * meta line it may take, and the hook teasers its best events make (for
+ * any count the drafter may end on).
  */
 export async function chromeMeasure(
   events: readonly ListEvent[],
@@ -79,27 +78,28 @@ export async function chromeMeasure(
     ];
     // A two-line meta fits when each of its lines does.
     const lines = [...new Set(metas.flatMap((x) => x.split("\n")))];
-    const got = await ask(page, { names, metas: lines, footers: [] });
+    const got = await ask(page, { names, metas: lines, teasers: [] });
     const make = (m: Measured): ListMeasure => ({
       nameLines: (n) => m.nameLines[n] ?? 99,
       metaFits: (x) => x.split("\n").every((line) => !!m.metaFits[line]),
-      footerHeight: (f) => m.footerHeights[f] ?? Infinity,
+      teaserFits: (t) => !!m.teaserFits[t],
       eventHeight: (nl, ml) => m.heights[`${nl}x${ml}`] ?? 9999,
       chip: m.chip,
       gap: m.gap,
     });
     const first = make(got);
-    // The footer names the all-weekend events in their page order.
-    const allWk = events
-      .filter((e) => isAllWeekend(e.when))
-      .sort(dayOrder)
-      .map((e) => place(e, first).name);
-    const f = await ask(page, {
-      names: [],
-      metas: [],
-      footers: footerOptions(allWk),
-    });
-    return make({ ...got, footerHeights: f.footerHeights });
+    const top = [...events]
+      .sort((a, b) => a.rank - b.rank)
+      .map((e, i) => ({ n: i + 1, rank: i + 1, name: place(e, first).name }));
+    const teasers = [
+      ...new Set(
+        top.flatMap((_, k) =>
+          k >= 1 ? teaserOptions(top.slice(0, k + 1)) : [],
+        ),
+      ),
+    ];
+    const t = await ask(page, { names: [], metas: [], teasers });
+    return make({ ...got, teaserFits: t.teaserFits });
   } finally {
     await browser.close();
   }

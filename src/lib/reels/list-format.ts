@@ -26,8 +26,9 @@ export const LIST = {
   capSeconds: 45,
   /** The page leaves with a crayon wipe this long. */
   wipeSeconds: 0.25,
-  /** The end card's last moments cross-fade into the hook (the loop). */
-  loopSeconds: 0.3,
+  /** The hook's circle scribbles itself on from 0.3 s, over 0.3 s. */
+  circleAt: 0.3,
+  circleSeconds: 0.3,
 } as const;
 
 /** The safe zone for a list reel's ink (x0, y0, x1, y1). */
@@ -115,7 +116,7 @@ export function softWhen(when: string): string {
 
 const MULTI_DAY = /^(FRI|SAT|SUN|MON|TUE|WED|THU) (\+|to) /;
 
-/** Is this event on every day of the weekend (Friday's page, and the footer)? */
+/** Is this event on every day of the weekend (it sits on Friday's page)? */
 export const isAllWeekend = (when: string) => /^ALL WEEKEND/.test(when);
 
 /**
@@ -135,18 +136,64 @@ export function screenWhen(when: string, pageDay: string): string {
 }
 
 /**
+ * Venues whose names run long, as people say them (shown only: the raw
+ * venue and where stay as stored, for publish's recheck).
+ */
+const VENUE_SHORT: Record<string, string> = {
+  "teal tea + art lounge": "TEAL Art Lounge",
+  "old mill district center plaza": "Old Mill District",
+  "the lodge at sunriver resort": "Sunriver Lodge",
+  "sunriver resort lodge": "Sunriver Lodge",
+  "downtown bend public library": "Downtown Library",
+  "deschutes public library - downtown bend": "Downtown Library",
+  "high desert museum": "High Desert Museum",
+  "bend park and recreation district": "Bend Parks",
+};
+
+/** A venue as a place line shows it: its short name, or its head before " - " or ",". */
+export function shortVenue(name: string): string {
+  const n = name.trim();
+  return VENUE_SHORT[n.toLowerCase()] ?? n.split(/ - | – |, /)[0].trim();
+}
+
+/**
+ * The places an event's line may print, best first: the stored chip
+ * (when it's more than the town), then the venue's short name (with its
+ * town outside Bend, when that isn't in it), then the town.
+ */
+export function placeOptions(
+  i: Pick<ReelItem, "where" | "town" | "venue">,
+): string[] {
+  const town = (i.town ?? "").trim();
+  const bend = town.toLowerCase() === "bend";
+  const withTown = (p: string) =>
+    !town || bend || p.toLowerCase().includes(town.toLowerCase())
+      ? p
+      : `${p}, ${town}`;
+  const where = (i.where ?? "").trim();
+  const v = i.venue ? shortVenue(i.venue) : "";
+  const out = [
+    ...(where && where !== town ? [where] : []),
+    ...(v.length >= 4 && v.toLowerCase() !== town.toLowerCase()
+      ? [withTown(v), v]
+      : []),
+    town,
+  ];
+  return [...new Set(out.filter((p) => p.trim()))];
+}
+
+/**
  * An event's meta line, best first: "10 AM · Central Library" on one line,
- * then the venue dropped for its town, then the same on two lines (the
- * time, then the place). The page takes the first that fits.
+ * then a shorter place (the venue's short name, then its town), then the
+ * same on two lines (the time, then the place). The page takes the first
+ * that fits.
  */
 export function metaOptions(
-  i: Pick<ReelItem, "when" | "where" | "town">,
+  i: Pick<ReelItem, "when" | "where" | "town" | "venue">,
   pageDay: string,
 ): string[] {
   const w = screenWhen(i.when ?? "", pageDay);
-  const places = [
-    ...new Set([i.where ?? "", i.town ?? ""].filter((p) => p.trim())),
-  ];
+  const places = placeOptions(i);
   const one = places.map((p) => (w ? `${w} · ${p}` : p));
   const two = w ? places.map((p) => `${w}\n${p}`) : [];
   return [...new Set([...one, ...two])];
@@ -184,33 +231,40 @@ export function nameCuts(title: string): string[] {
   return [...new Set(out)];
 }
 
+/**
+ * A title's names in the order a page tries them: as nameCuts, except a
+ * title that ends " at <its place>" tries the cut before it first (the
+ * place line already says where: "Sugar Plum Sunday at Anthropologie").
+ */
+export function nameOrder(title: string, places: readonly string[]): string[] {
+  const cuts = nameCuts(title);
+  const m = / at (.+)$/i.exec(title.trim());
+  const at = m?.[1].trim().toLowerCase();
+  if (
+    !at ||
+    !places.some((p) => {
+      const q = p.trim().toLowerCase();
+      return q && (q.startsWith(at) || at.startsWith(q));
+    })
+  )
+    return cuts;
+  const head = title.trim().slice(0, m!.index).trim();
+  return cuts.includes(head) ? [head, ...cuts.filter((c) => c !== head)] : cuts;
+}
+
 const joinAnd = (xs: readonly string[]) =>
   xs.length <= 1
     ? (xs[0] ?? "")
     : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`;
 
-/**
- * The "All weekend:" footer on a later day's page, best first: every
- * all-weekend event's name, then fewer with "+ 2 more", then a count.
- */
-export function footerOptions(names: readonly string[]): string[] {
-  const n = names.length;
-  if (!n) return [];
-  const out = [`All weekend: ${joinAnd(names)}`];
-  for (let k = n - 1; k >= 1; k--)
-    out.push(`All weekend: ${names.slice(0, k).join(", ")} + ${n - k} more`);
-  out.push(`Plus ${n} all weekend (on Friday's page)`);
-  return out;
-}
-
 export const LIST_TITLE = "This weekend";
-export const LIST_END = "Save this for Saturday.";
+export const LIST_END = "Save this for the weekend.";
 export const LIST_SEND = "Send it to your co-parent.";
 export const LIST_FOLLOW = "New list every Thursday. Follow along.";
 
 type Shown = Pick<
   ReelItem,
-  "n" | "name" | "when" | "where" | "town" | "days" | "rank"
+  "n" | "name" | "when" | "where" | "town" | "venue" | "days" | "rank"
 >;
 
 const byRank = (a: Shown, b: Shown) =>
@@ -228,9 +282,32 @@ export function townsOf(items: readonly Shown[]): string[] {
   );
 }
 
-/** The hook under the big count: "kid things in Bend\nthis weekend". */
-export const listHook = (items: readonly Shown[]) =>
-  `kid things in ${townsOf(items)[0] ?? "Central Oregon"}\nthis weekend`;
+/**
+ * The hook under the big count: "kid things in Bend\nthis weekend" when
+ * every event is in Bend, else "kid things around\nBend this weekend".
+ */
+export function listHook(items: readonly Shown[]): string {
+  const towns = townsOf(items);
+  const town = towns[0] ?? "Central Oregon";
+  return towns.length === 1
+    ? `kid things in ${town}\nthis weekend`
+    : `kid things around\n${town} this weekend`;
+}
+
+/**
+ * The hook's teaser, best first: the two best-ranked events' names and a
+ * count, then one and a count ("Sticker Creation 101, Celebrate Walt
+ * Disney + 13 more"). The names are the ones on the pages.
+ */
+export function teaserOptions(items: readonly Shown[]): string[] {
+  const top = [...items].sort(byRank).map((i) => i.name);
+  const n = top.length;
+  if (n < 2) return [];
+  return [
+    `${top[0]}, ${top[1]}${n > 2 ? ` + ${n - 2} more` : ""}`,
+    `${top[0]} + ${n - 1} more`,
+  ];
+}
 
 const TOWN_TAGS: Record<string, string> = {
   redmond: "#redmondoregon",
@@ -274,15 +351,21 @@ export function captionHead(
 
 const CAPTION_TAIL = [
   "Times and places are from each event's own page. Plans change, so check before you go.",
-  "Every kids' event, every Thursday: link in bio.",
+  "Our free Thursday newsletter has every kids' event: link in bio.",
   "Save this, and send it to your co-parent.",
 ];
 export const CAPTION_MORE = "...and more in the newsletter";
 const CAPTION_MAX = 2200;
 
-/** One event's caption line, from its data: "Family Story Time: Sat 10:30 am, Central Library". */
-export const listLine = (i: Pick<ReelItem, "name" | "when" | "where">) =>
-  `${i.name}: ${softWhen(i.when ?? "")}${i.where ? `, ${i.where}` : ""}`;
+/**
+ * One event's caption line under its day, from its data, cased like the
+ * screen: "Family Story Time: 10:30 AM, Central Library".
+ */
+export function listLine(i: Shown): string {
+  const w = screenWhen(i.when ?? "", i.days?.[0] ?? "");
+  const place = placeOptions(i)[0] ?? "";
+  return `${i.name}: ${[w, place].filter(Boolean).join(", ")}`;
+}
 
 /**
  * The caption, all from data: the count and towns, then the list by
@@ -305,13 +388,13 @@ export function listCaption(o: {
       if (keep.has(i.n) && !days.includes(i.days?.[0] ?? ""))
         days.push(i.days?.[0] ?? "");
     const list = days.flatMap((d) => [
+      "",
       `${DAY_FULL[weekday(d)]}, ${md(d)}`,
       ...shown.filter((i) => keep.has(i.n) && i.days?.[0] === d).map(listLine),
     ]);
     const cut = keep.size < shown.length;
     return [
       head,
-      "",
       ...list,
       ...(cut ? [CAPTION_MORE] : []),
       "",
@@ -361,16 +444,15 @@ export const WEEK_COLORS = [
   "#e0559b",
 ];
 
-/** The cover's crayon and doodle: both change week to week. */
+/** The cover: this week's crayon, and the best-ranked event's doodle. */
 export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
   color: string;
   icon: string;
 } {
   const wk = isoWeek(listWeekend(spec.week ?? "2026-01-05").from);
-  const icons = [...new Set([...spec.items].sort(byRank).map((i) => i.icon))];
   return {
     color: WEEK_COLORS[wk % WEEK_COLORS.length],
-    icon: icons[wk % icons.length] ?? "calendar",
+    icon: [...spec.items].sort(byRank)[0]?.icon ?? "star",
   };
 }
 
@@ -378,7 +460,7 @@ export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
  * Which B-roll clip plays under each segment (the hook, each page, the
  * end card): one per segment, the first clip turning over by ISO week,
  * never the same clip twice in a row, and the end card on the hook's
- * clip so the replay reads as one video.
+ * clip, so the replay's hard cut lands on the same scene.
  */
 export function brollOrder(
   clips: readonly string[],
@@ -410,8 +492,8 @@ export const COVER_SAFE = [0, 240, 1080, 1680] as const;
 
 /**
  * What the list template (scripts/reels/list.html) draws, all from the
- * spec: the header, each page's day chip, events and footer, the hook,
- * the end card and the cover.
+ * spec: the header, each page's day chip and events, the hook and its
+ * teaser, the end card and the cover.
  */
 export function listView(spec: ReelSpec) {
   const w = listWeekend(spec.week ?? "2026-01-05");
@@ -422,14 +504,14 @@ export function listView(spec: ReelSpec) {
     dates: spec.sub,
     count: String(spec.items.length),
     hook: spec.hook,
+    teaser: spec.teaser ?? "",
     end: spec.end.replace(" for ", "\nfor "),
-    send: LIST_SEND,
+    send: LIST_SEND.replace(" your ", "\nyour "),
     follow: LIST_FOLLOW.replace(". ", ".\n"),
     endIcon: "crayon",
     pages: (spec.pages ?? []).map((p) => ({
       chip: dayChip(p.day),
       color: DAY_COLORS[Math.max(0, days.indexOf(p.day))],
-      footer: p.footer ?? "",
       items: p.items.map((n) => {
         const it = byN.get(n);
         return {
@@ -445,7 +527,7 @@ export function listView(spec: ReelSpec) {
 export type ListView = ReturnType<typeof listView>;
 
 /** A page of a list reel, as the spec stores it. */
-export type ListPage = { day: string; items: number[]; footer?: string };
+export type ListPage = { day: string; items: number[] };
 
 /**
  * Everything that stops a list reel, in words: it must be exactly what
@@ -465,10 +547,13 @@ export function listProblems(
     title: LIST_TITLE,
     sub: listDates(w),
     hook: listHook(spec.items),
+    teaser: spec.teaser,
     end: LIST_END,
     caption: listCaption({ week: spec.week, items: spec.items }),
     songMood: musicKeyword(spec.week),
   };
+  if (!teaserOptions(spec.items).includes(spec.teaser ?? ""))
+    out.push("teaser must name the best-ranked events (made from data)");
   for (const k of Object.keys(want) as (keyof typeof want)[])
     if (spec[k] !== want[k])
       out.push(
@@ -488,13 +573,9 @@ export function listProblems(
     out.push(`each event needs its rank, 1..${n} once each`);
 
   const days = [w.from, plusDays(w.from, 1), w.to];
-  const allWk = spec.items
-    .filter((i) => isAllWeekend(i.when ?? ""))
-    .sort((a, b) => a.n - b.n);
   const pages = spec.pages ?? [];
   if (!pages.length) out.push("a list reel needs its pages (draft it again)");
   const seen: number[] = [];
-  const firstDay = pages[0]?.day;
   for (const [p, page] of pages.entries()) {
     const at = `page ${p + 1}`;
     if (!days.includes(page.day))
@@ -506,16 +587,11 @@ export function listProblems(
         `${at} has ${page.items.length} events (at most ${LIST.perPage})`,
       );
     seen.push(...page.items);
-    const footer =
-      page.day !== firstDay && allWk.length
-        ? footerOptions(allWk.map((i) => i.name))
-        : [];
-    if (footer.length ? !footer.includes(page.footer ?? "") : page.footer)
-      out.push(
-        footer.length
-          ? `${at}: its footer must name the all-weekend events (from data)`
-          : `${at}: only a later day's page has an "All weekend:" footer`,
-      );
+    const icons = page.items.map(
+      (m) => spec.items.find((i) => i.n === m)?.icon,
+    );
+    if (new Set(icons).size !== icons.length)
+      out.push(`${at}: a doodle is on it twice`);
     for (const m of page.items) {
       const it = spec.items.find((i) => i.n === m);
       if (it && it.days?.[0] !== page.day)
@@ -533,7 +609,14 @@ export function listProblems(
   for (const it of spec.items) {
     const at = `#${it.n} ${it.name || "(no name)"}`;
     if (it.kind !== "event") out.push(`${at}: a list reel's items are events`);
-    for (const k of ["slug", "when", "where", "town", "asListed"] as const)
+    for (const k of [
+      "slug",
+      "when",
+      "where",
+      "town",
+      "venue",
+      "asListed",
+    ] as const)
       if (!it[k]?.trim())
         out.push(`${at}: needs "${k}" (from the events data, never typed)`);
     if (!it.days?.length || it.days.some((d) => !days.includes(d)))

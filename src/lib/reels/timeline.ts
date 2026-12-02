@@ -84,13 +84,14 @@ export type FrameState =
   /** The weekend cover: its own design for the profile grid. */
   | { screen: "cover" }
   /**
-   * A list reel (an overlay over B-roll): the hook; a page, t seconds in
-   * (held once it settles) and its crayon wipe out (0..1); the end card,
-   * with its loop back into the hook (0..1); the cover.
+   * A list reel (an overlay over B-roll), t seconds in (held once it
+   * settles): the hook (its circle scribbles on); a page and its crayon
+   * wipe out (0..1); the end card (a hard cut back to the hook loops it);
+   * the cover.
    */
-  | { screen: "lhook" }
+  | { screen: "lhook"; t: number }
   | { screen: "lpage"; page: number; t: number; wipe: number }
-  | { screen: "lend"; t: number; loop: number }
+  | { screen: "lend"; t: number }
   | { screen: "lcover" };
 
 export type Frame = FrameState & { seed: number };
@@ -160,13 +161,8 @@ function listState(beat: Beat, i: number): FrameState {
       t,
       wipe: +ramp(i, len - sec(LIST.wipeSeconds), len - 1).toFixed(3),
     };
-  if (beat.kind === "end")
-    return {
-      screen: "lend",
-      t,
-      loop: +ramp(i, len - sec(LIST.loopSeconds), len - 1).toFixed(3),
-    };
-  return { screen: "lhook" };
+  if (beat.kind === "end") return { screen: "lend", t };
+  return { screen: "lhook", t };
 }
 
 /**
@@ -182,15 +178,13 @@ export function cover(spec: Pick<ReelSpec, "kind">): Frame {
 
 /**
  * Each beat's settled frame (2 frames before it ends; a list page's
- * before its wipe, its end card's before the loop), for review sheets.
+ * before its wipe), for review sheets.
  */
 export function settled(spec: Planned) {
   let f = 0;
   return plan(spec).map((b) => {
     const out =
-      spec.kind !== "list" || b.kind === "hook"
-        ? 0
-        : sec(b.kind === "end" ? LIST.loopSeconds : LIST.wipeSeconds);
+      spec.kind === "list" && b.kind === "page" ? sec(LIST.wipeSeconds) : 0;
     const at = f + sec(b.s) - out - 2;
     f += sec(b.s);
     return { beat: b, frame: at };

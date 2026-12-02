@@ -91,10 +91,11 @@ export const ReelItem = z.strictObject({
   facts: z.array(z.string()).optional(),
   /**
    * List events, raw from data (publish compares them exactly): the
-   * weekend days it's scheduled on and its venue's town.
+   * weekend days it's scheduled on, and its venue's town and name.
    */
   days: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   town: z.string().optional(),
+  venue: z.string().optional(),
   /** List events: the time and place as the page shows them (made from data). */
   meta: z.string().optional(),
   /** List events: 1 is the best (the first kept when time or room runs out). */
@@ -125,14 +126,15 @@ export const ReelSpec = z.strictObject({
   /** The beat before #1 (countdown only). */
   drum: Text.default("And #1 is..."),
   end: Text,
+  /** A list reel's hook teaser: its best-ranked events' names (from data). */
+  teaser: z.string().optional(),
   items: z.array(ReelItem).min(1).max(15),
-  /** A list reel's pages: a day, its events (by n), a later day's footer. */
+  /** A list reel's pages: a day and its events (by n). */
   pages: z
     .array(
       z.strictObject({
         day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         items: z.array(z.number().int().min(1)).min(1),
-        footer: z.string().optional(),
       }),
     )
     .optional(),
@@ -348,11 +350,9 @@ export function renderProblems(
       [`#${it.n} asListed`, it.asListed],
       [`#${it.n} meta`, it.meta],
       [`#${it.n} town`, it.town],
+      [`#${it.n} venue`, it.venue],
     ]),
-    ...(spec.pages ?? []).map((p, i): [string, string | undefined] => [
-      `page ${i + 1} footer`,
-      p.footer,
-    ]),
+    ["teaser", spec.teaser],
   ];
   for (const [where, v] of fields)
     if (v && LINKY.test(v))

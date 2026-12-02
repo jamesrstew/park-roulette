@@ -509,7 +509,7 @@ export function weekendDataProblems(
 
 /**
  * A list reel against the stored events: every item's raw values (its
- * when, where, title, town and weekend days) must be exactly what the
+ * when, where, title, town, venue and weekend days) must be exactly what the
  * data makes today, and the event still confirmed and scheduled that
  * weekend. A changed time, a moved place or a canceled date is a
  * problem. The shortened text on screen is made from these values, so
@@ -536,6 +536,7 @@ function listDataProblems(
     const want = {
       ...eventChips(row, wk, o.parkNames),
       town: row.data.venue.town,
+      venue: row.data.venue.name,
       days: scheduledDays(row, wk).join(","),
     };
     if (!want.when || row.confirm !== "ok")
@@ -543,7 +544,14 @@ function listDataProblems(
         `${at}: no longer on this weekend (canceled, moved or unconfirmed)`,
       );
     const have = { ...it, days: (it.days ?? []).join(",") };
-    for (const k of ["when", "where", "asListed", "town", "days"] as const)
+    for (const k of [
+      "when",
+      "where",
+      "asListed",
+      "town",
+      "venue",
+      "days",
+    ] as const)
       if (have[k] !== want[k])
         out.push(
           `${at}: ${k} is "${have[k] ?? ""}"; the data says "${want[k]}"`,

@@ -60,6 +60,12 @@
       }
 
       /* ---- the ink scrims over full-bleed B-roll (hook and end) ---- */
+      /* pages and the end card: the B-roll a little darker (15% ink) */
+      .dim {
+        position: absolute;
+        inset: 0;
+        background: #2b2a3326;
+      }
       .scrim-top,
       .scrim-bottom {
         position: absolute;
@@ -131,11 +137,23 @@
         inset: 0;
         overflow: visible;
       }
+      .teaser {
+        margin-top: 14px;
+        font-family: "Shantell Sans";
+        font-weight: 600;
+        font-size: 42px;
+        line-height: 1.2;
+        white-space: normal;
+        color: #2b2a33d9;
+        max-width: 700px;
+        margin-left: auto;
+        margin-right: auto;
+      }
       .hookline {
         position: relative;
         padding: 16px 34px 24px;
         font-family: Gochi;
-        font-size: 96px;
+        font-size: 84px;
         line-height: 1.02;
         text-align: center;
         white-space: nowrap;
@@ -153,27 +171,31 @@
         transform: rotate(1.5deg);
       }
 
-      /* ---- the header, kept through the pages ---- */
+      /* ---- the header: a small tab over the panel, kept through the pages ---- */
       .header {
         position: absolute;
-        left: 102px;
-        top: 278px;
-        height: 82px;
-        padding: 0 30px 4px;
+        left: 104px;
+        height: 56px;
+        padding: 0 22px 2px;
         display: flex;
         align-items: center;
         font-family: Gochi;
-        font-size: 60px;
+        font-size: 36px;
         line-height: 1;
         white-space: nowrap;
         transform-origin: left center;
+        border-width: 4px;
+        box-shadow: 5px 6px 0 #2b2a3333;
       }
       .header .dot {
-        margin: 0 14px;
+        margin: 0 10px;
       }
 
       /* ---- the panel ---- */
-      /* at most y 372..1556; a short page's panel ends under its events */
+      /*
+       * At most 1,184 px tall, ending under its events; the header and
+       * panel together are centered in the safe zone (y 262..1556).
+       */
       .panel {
         position: absolute;
         left: 96px;
@@ -209,7 +231,7 @@
         z-index: 0;
         margin: 4px 0 22px 6px;
         font-family: Gochi;
-        font-size: 80px;
+        font-size: 84px;
         line-height: 1.05;
         white-space: nowrap;
         transform-origin: left center;
@@ -256,16 +278,6 @@
         width: fit-content;
         max-width: none;
       }
-      .footer {
-        width: 736px;
-        margin-top: 20px;
-        padding-top: 10px;
-        border-top: 5px dashed #2b2a3340;
-        font-weight: 600;
-        font-size: 42px;
-        line-height: 1.25;
-        color: #2b2a33d9;
-      }
       .wipe {
         position: absolute;
         top: -20px;
@@ -283,18 +295,15 @@
         padding: 54px 50px 56px;
         transform: rotate(-1.5deg);
       }
-      .save {
+      .save,
+      .send {
         font-family: Gochi;
-        font-size: 96px;
+        font-size: 88px;
         line-height: 1.02;
         white-space: nowrap;
       }
       .send {
-        margin-top: 30px;
-        font-weight: 700;
-        font-size: 48px;
-        line-height: 1.2;
-        white-space: nowrap;
+        margin-top: 26px;
         color: #2f78d4;
       }
       .follow {
@@ -371,6 +380,26 @@
         transform: rotate(-1.5deg);
         white-space: nowrap;
       }
+      /* a scribbled crayon frame inside the grid's 3:4 crop */
+      .cover .frame {
+        position: absolute;
+        left: 70px;
+        right: 70px;
+        top: 300px;
+        bottom: 300px;
+        border: 12px solid var(--wc);
+        border-radius: 60px 24px 70px 30px;
+        opacity: 0.85;
+      }
+      .cover .frame.two {
+        left: 86px;
+        right: 58px;
+        top: 316px;
+        bottom: 288px;
+        border-width: 5px;
+        border-radius: 30px 70px 24px 60px;
+        opacity: 0.6;
+      }
       .cover .doodle svg {
         width: 300px;
         height: 300px;
@@ -443,13 +472,23 @@
       const scrims = () =>
         `<div class="scrim-top"></div><div class="scrim-bottom"></div>`;
 
-      // The hook: complete on its first frame (it has to stop the scroll).
-      function hook() {
+      // The teaser breaks after its first name, never inside one.
+      const teaserHtml = (s) => named(s).replace(", ", ",<br/>");
+
+      // The hook: complete on its first frame (it has to stop the scroll),
+      // all but its circle, which scribbles on from 0.3 s over 0.3 s.
+      function hook(t) {
         const ring =
           "M210 40 C 330 30, 420 120, 410 220 C 400 330, 290 380, 200 372 C 100 364, 22 290, 30 196 C 38 100, 120 44, 236 52 C 300 58, 352 84, 372 112";
+        const len = 1250;
+        const k = ease(clamp((t - 0.3) / 0.3));
+        const circle =
+          k > 0
+            ? `<svg viewBox="0 0 440 400"><path d="${ring}" fill="none" stroke="#e5432f" stroke-width="16" stroke-linecap="round" class="wob" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - k)).toFixed(0)}"/></svg>`
+            : "";
         return `${scrims()}<div class="hook">
-          <div class="count"><div class="disc"></div><svg viewBox="0 0 440 400"><path d="${ring}" fill="none" stroke="#e5432f" stroke-width="16" stroke-linecap="round" class="wob"/></svg><div class="num">${esc(V.count)}</div></div>
-          <div class="hookline paper"><div class="tape" style="left:18px;top:-24px;transform:rotate(-10deg)"></div>${br(V.hook)}</div>
+          <div class="count"><div class="disc"></div>${circle}<div class="num">${esc(V.count)}</div></div>
+          <div class="hookline paper"><div class="tape" style="left:18px;top:-24px;transform:rotate(-10deg)"></div>${br(V.hook)}${V.teaser ? `<div class="teaser">${teaserHtml(V.teaser)}</div>` : ""}</div>
           <div class="dates">${esc(V.dates)}</div>
         </div>`;
       }
@@ -494,11 +533,6 @@
         const t = P.t;
         const enter = first ? clamp(t / 0.2) : 1;
         const items = p.items;
-        const lastIn = 0.12 + 0.09 * (items.length - 1);
-        const footK = clamp((t - lastIn) / 0.22);
-        const footer = p.footer
-          ? `<p class="footer" style="opacity:${footK.toFixed(3)}">${esc(p.footer)}</p>`
-          : "";
         const x = P.wipe * 780;
         const clip =
           P.wipe > 0 ? `clip-path:inset(-40px -40px -40px ${x - 30}px);` : "";
@@ -506,8 +540,8 @@
           P.wipe > 0 && P.wipe < 1
             ? `<div class="wipe wob" style="left:${(x - 40).toFixed(0)}px;background:${p.color}"></div>`
             : "";
-        return `${header(enter)}${panel(enter)}
-          <div class="content"><div class="inner" style="${clip}">${dayEl(p, clamp(t / 0.18))}${events(items, t)}${footer}</div>${band}</div></div>`;
+        return `<div class="dim"></div>${header(enter)}${panel(enter)}
+          <div class="content"><div class="inner" style="${clip}">${dayEl(p, clamp(t / 0.18))}${events(items, t)}</div>${band}</div></div>`;
       }
 
       // The end card: save, send, follow, one doodle, and a crayon arrow
@@ -521,17 +555,18 @@
             <path d="M650 1250 C 700 1350, 820 1360, 860 1460 C 872 1490, 876 1510, 878 1530" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - draw)).toFixed(0)}"/>
             ${draw >= 1 ? '<path d="M838 1494 L 880 1538 L 896 1478"/>' : ""}
           </g></svg>`;
-        return `${scrims()}<div class="endcard paper" style="transform:scale(${s.toFixed(3)}) rotate(-1.5deg)">
+        return `<div class="dim"></div>${scrims()}<div class="endcard paper" style="transform:scale(${s.toFixed(3)}) rotate(-1.5deg)">
             <div class="tape" style="left:300px;top:-24px;transform:rotate(3deg)"></div>
             <div class="enddoodle">${icon(V.endIcon)}</div>
             <div class="save">${br(V.end)}</div>
-            <div class="send">${esc(V.send)}</div>
+            <div class="send">${br(V.send)}</div>
             <div class="follow">${br(V.follow)}</div>
           </div>${arrow}`;
       }
 
       function cover() {
         return `<div class="cover" style="--wc:${V.cover.color}">
+          <div class="frame wob"></div><div class="frame two wob"></div>
           <div class="kick">${named(V.title)}</div>
           <div class="big">${named(V.dates)}</div>
           <div class="things">${esc(V.count)} kid things</div>
@@ -551,13 +586,13 @@
           for (const el of content.querySelectorAll(".name"))
             if (el.offsetHeight > 62 * 1.1 * 2 + 2 || el.scrollWidth > 648)
               out.push(`"${el.textContent}" is more than two lines`);
-          for (const el of content.querySelectorAll(".meta, .footer"))
-            if (el.scrollWidth > (el.classList.contains("meta") ? 648 : 736))
+          for (const el of content.querySelectorAll(".meta"))
+            if (el.scrollWidth > 648)
               out.push(`"${el.textContent}" is wider than its line`);
           void box;
         }
         for (const el of document.querySelectorAll(
-          "#page .hookline, #page .save, #page .send, #page .follow, #page .header",
+          "#page .hookline, #page .save, #page .send, #page .follow, #page .header, #page .teaser",
         )) {
           const r = el.getBoundingClientRect();
           if (r.left < 96 || r.right > 904)
@@ -590,21 +625,21 @@
 
       /**
        * The drafter's measurements, in these fonts: how many lines each
-       * name wraps to, which metas and footers fit their line, and the
-       * heights an event, the day chip and the footer take.
+       * name wraps to, which metas fit their line, which teasers fit two
+       * lines, and the heights an event and the day chip take.
        */
-      window.measure = async ({ names, metas, footers }) => {
+      window.measure = async ({ names, metas, teasers }) => {
         await window.setup({ title: "", dates: "", pages: [], count: 0 }, {});
         const room = document.getElementById("measure");
         room.innerHTML = `<div class="content" style="position:relative">
           <div class="day">Saturday Dec 6</div>
           <div class="ev"><div class="ic"><svg></svg></div><div class="txt"><div class="name">x</div><div class="meta">x</div></div></div>
-          <p class="footer">x</p></div>`;
+          <div class="teaser">x</div></div>`;
         const day = room.querySelector(".day");
         const ev = room.querySelector(".ev");
         const name = room.querySelector(".name");
         const meta = room.querySelector(".meta");
-        const foot = room.querySelector(".footer");
+        const teaser = room.querySelector(".teaser");
         const lineH = 62 * 1.1;
         const nameLines = {};
         for (const n of names) {
@@ -617,13 +652,12 @@
           meta.textContent = m;
           metaFits[m] = meta.scrollWidth <= 648;
         }
-        const footerHeights = {};
-        for (const f of footers) {
-          foot.textContent = f;
-          footerHeights[f] =
-            foot.scrollWidth <= 736 && foot.offsetHeight <= 2 * 42 * 1.25 + 24
-              ? foot.offsetHeight + 20
-              : null;
+        const teaserFits = {};
+        for (const x of teasers) {
+          teaser.innerHTML = teaserHtml(x);
+          teaserFits[x] =
+            teaser.scrollWidth <= 700 &&
+            teaser.offsetHeight <= 2 * 42 * 1.2 + 2;
         }
         const heights = {};
         for (const nl of [1, 2])
@@ -638,7 +672,7 @@
         return {
           nameLines,
           metaFits,
-          footerHeights,
+          teaserFits,
           heights,
           chip,
           gap: 28,
@@ -648,24 +682,23 @@
       window.draw = async (P) => {
         document.getElementById("turb").setAttribute("seed", String(P.seed));
         let html = "";
-        if (P.screen === "lhook") html = hook();
+        // The end card hard-cuts back to the hook: the replay loops.
+        if (P.screen === "lhook") html = hook(P.t);
         else if (P.screen === "lpage") html = page(P);
         else if (P.screen === "lcover") html = cover();
-        else {
-          // The last 0.3 s cross-fades into the hook: the replay is seamless.
-          const a = 1 - P.loop;
-          html =
-            `<div class="layer" style="opacity:${a.toFixed(3)}">${end(P)}</div>` +
-            (P.loop > 0
-              ? `<div class="layer" style="opacity:${P.loop.toFixed(3)}">${hook()}</div>`
-              : "");
-        }
+        else html = end(P);
         document.getElementById("page").innerHTML = html;
-        // A page's panel ends 36 px under its events (never past y 1556).
+        // A page's panel ends 36 px under its events, and the header and
+        // panel sit centered in the safe zone (y 262..1556).
         const inner = document.querySelector("#page .inner");
-        if (inner)
-          document.querySelector("#page .panel").style.height =
-            `${Math.min(1184, Math.max(560, inner.offsetHeight + 72))}px`;
+        if (inner) {
+          const h = Math.min(1184, Math.max(480, inner.offsetHeight + 72));
+          const top = Math.round(262 + (1294 - (h + 66)) / 2);
+          const panelEl = document.querySelector("#page .panel");
+          panelEl.style.height = `${h}px`;
+          panelEl.style.top = `${top + 66}px`;
+          document.querySelector("#page .header").style.top = `${top}px`;
+        }
         await document.fonts.ready;
         await new Promise((r) =>
           requestAnimationFrame(() => requestAnimationFrame(r)),
