@@ -20,7 +20,13 @@ import { dayChip, listLine } from "@/lib/reels/list-format";
 import { feedbackAllowed } from "@/lib/reels/package";
 import { reelName, showOrder } from "@/lib/reels/spec";
 import { ReelNumbers } from "@/components/admin/ReelNumbers";
-import { autoChip } from "@/lib/reels/post-status";
+import { postPanel } from "@/lib/reels/admin-data";
+import { reelsState } from "@/lib/social/settings";
+import {
+  ReelChip,
+  ReelPostActions,
+  ReelsModeControl,
+} from "@/components/admin/ReelsControl";
 import { getReel, reelPostsById, specOf } from "@/lib/reels/store";
 import { beatMarks } from "@/lib/reels/timeline";
 
@@ -149,53 +155,56 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   const autoPost = row.auto
     ? ((await reelPostsById([row.id])).get(row.id) ?? null)
     : null;
-  const autoState = row.auto
-    ? (() => {
-        const chip = autoChip(row.status, autoPost?.status ?? null);
-        return (
-          <section className="doodle-box flex flex-col gap-2 p-4">
-            <h2 className="flex flex-wrap items-center gap-2 font-hand text-3xl">
-              <Icon name="stamp" size={32} /> It posts itself
-            </h2>
-            <p className="flex flex-wrap items-center gap-2">
-              <span
-                className="rounded-full border-2 px-2.5 py-0.5 font-hand text-lg"
-                style={{ borderColor: chip.color, color: chip.color }}
-              >
-                {chip.label}
-              </span>
-              {autoPost && !posted ? (
-                <span className="text-sm text-ink-soft">
-                  {autoPost.publishAt.toLocaleString("en-US", {
-                    weekday: "long",
-                    hour: "numeric",
-                    minute: "2-digit",
-                    timeZone: PACIFIC,
-                  })}
-                </span>
+  const reelMode = row.auto ? await reelsState() : null;
+  const auto =
+    row.auto && reelMode
+      ? postPanel({
+          post: autoPost,
+          reelStatus: row.status,
+          week: row.week,
+          mode: reelMode.effective,
+          now,
+        })
+      : null;
+  const autoState =
+    auto && reelMode ? (
+      <section className="doodle-box flex flex-col gap-3 p-4">
+        <h2 className="flex flex-wrap items-center gap-2 font-hand text-3xl">
+          <Icon name="stamp" size={32} /> It posts itself
+        </h2>
+        <p className="flex flex-wrap items-center gap-2">
+          <ReelChip chip={auto.chip} />
+        </p>
+        {auto.song ? <p className="text-base">{auto.song}</p> : null}
+        {autoPost ? (
+          <ReelPostActions postId={autoPost.id} action={auto.action} />
+        ) : null}
+        {row.igPermalink ? (
+          <a
+            href={row.igPermalink}
+            className="crayon-btn wax w-full bg-crayon-pink text-xl text-white"
+          >
+            <Icon name="camera" size={26} /> See it on Instagram
+          </a>
+        ) : null}
+        <Fold label="Change how reels post">
+          <ReelsModeControl {...reelMode} />
+        </Fold>
+        {autoPost?.reason || auto.containers.length ? (
+          <Fold label="The details">
+            <div className="flex flex-col gap-2 text-sm text-ink-soft">
+              {autoPost?.reason ? <p>{autoPost.reason}</p> : null}
+              {auto.containers.length ? (
+                <p className="break-all">
+                  Instagram container{auto.containers.length > 1 ? "s" : ""}:{" "}
+                  {auto.containers.join(", ")}
+                </p>
               ) : null}
-            </p>
-            {autoPost?.reason ? (
-              <p className="text-sm text-ink-soft">{autoPost.reason}</p>
-            ) : null}
-            {row.igPermalink ? (
-              <a
-                href={row.igPermalink}
-                className="crayon-btn wax w-full bg-crayon-pink text-xl text-white"
-              >
-                <Icon name="camera" size={26} /> See it on Instagram
-              </a>
-            ) : null}
-            <Link
-              href="/admin"
-              className="flex min-h-11 items-center gap-1 self-start text-sm underline"
-            >
-              Reels mode and Instagram posts on /admin
-            </Link>
-          </section>
-        );
-      })()
-    : null;
+            </div>
+          </Fold>
+        ) : null}
+      </section>
+    ) : null;
   const rewrote = new Set(row.rewrote);
   // A list reel has no lines to check: its events, read-only, instead.
   const checksLines = feedbackAllowed(spec);
@@ -417,6 +426,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         <>
           {autoState}
           {watch}
+          {check}
         </>
       ) : (
         <>

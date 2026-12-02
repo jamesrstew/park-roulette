@@ -18,9 +18,11 @@ export type ReelAudio = {
 };
 
 /** Words that mean a vocal, a cover or the wrong mood. */
-const NOT_OUR_SOUND = /\b(feat|remix|vocal|explicit|lyric|sad|dark|epic)/i;
+const NOT_OUR_SOUND =
+  /\b(feat|featuring|ft|remix|remixed|vocal|vocals|explicit|lyric|lyrics|sad|dark|epic)\b/i;
 /** Holiday words: only from November 25 to December 31. */
-const HOLIDAY = /\b(christmas|xmas|santa|jingle|sleigh|holiday|herald|noel)/i;
+const HOLIDAY =
+  /\b(christmas|xmas|santa|jingle|jingles|sleigh|holiday|holidays|herald|noel)\b/i;
 /** A track longer than this isn't a reel's song. */
 export const MAX_TRACK_MS = 240_000;
 /** A track isn't used again within this many reel posts. */
@@ -29,6 +31,10 @@ export const AUDIO_REPEAT_POSTS = 8;
 /**
  * Production-library tracks the 2026-12-02 stage test proved reach
  * FINISHED on our account. The holiday one only in its season.
+ *
+ * TODO(after launch): add "Sunny Days", "Good Day" and "Bright" (Giulio
+ * Cercato; all in the 2026-12-02 probe's results) by their audio ids,
+ * read from a real ig_audio search. Never a guessed id.
  */
 export const AUDIO_ALLOWLIST: (ReelAudio & { holiday: boolean })[] = [
   {

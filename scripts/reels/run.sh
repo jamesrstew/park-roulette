@@ -166,7 +166,7 @@ env_open() {
     echo "env_open: the clone hasn't passed its checks" >&2
     return 1
   }
-  ENVDIR="$(mktemp -d "$DATA/env.XXXXXX")"
+  ENVDIR="$(mktemp -d "$DATA/env.XXXXXX")" || return 1
   chmod 700 "$ENVDIR"
   reels_env_pull "$ENVDIR" || return 1
   local missing=""
@@ -193,7 +193,7 @@ runenv() {
     return 70
   }
   local f
-  f="$(mktemp "$ENVDIR/script.XXXXXX")"
+  f="$(mktemp "$ENVDIR/script.XXXXXX")" || return 70
   # shellcheck disable=SC2046
   reels_env_filter "$ENVDIR/full.env" "$f" $(reels_env_keys "$name")
   local code=0
@@ -448,52 +448,85 @@ json_field() {
 
 # --- The weekly list reel: no Claude, every step the runner's --------------
 
+# too_late: past this week's last chance (9:45 pm Thursday, the
+# publisher's last run, or Friday and later; the Mac is on Pacific time).
+too_late() {
+  local day hhmm
+  day="$(date +%u)"
+  hhmm="$(date +%H%M)"
+  [ "$day" -ge 5 ] || { [ "$day" = 4 ] && [ "$((10#$hhmm))" -ge 2145 ]; }
+}
+
+# post_state: this week's reel post into POST and HAS (env open). Every
+# command substitution says when it fails: under set -e a failure inside
+# one would otherwise end the run with no reason (bash 3.2 has no -E).
+post_state() {
+  local check
+  check="$(runenv check-week.mts --kind list "$@")" ||
+    fail "couldn't check what this week already has"
+  WID="$(printf '%s' "$check" | json_field id)" || fail "check-week gave no id"
+  POST="$(printf '%s' "$check" | json_field post)" || fail "check-week gave no post"
+  HAS="$(printf '%s' "$check" | json_field hasReel)" || fail "check-week gave no hasReel"
+  SAME="$(printf '%s' "$check" | json_field same)" || fail "check-week gave no same"
+}
+
+# open_post: is this week's post one the Mac may still hand in or
+# replace (none, queued, or a thin week's skip)?
+open_post() {
+  case "$POST:$HAS" in
+    null:* | queued:* | skipped:false) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # list_reel: this week's list reel, drafted from the stored events,
 # rendered, checked and queued to post itself (the env open). Sets
 # LIST_RESULT. Only "not enough events" (the drafter's exit 3) means no
 # reel, recorded as a skipped reel post (and a .skip); any other failure
 # fails the run. A post past queued (being made, out, or skipped by the
-# server) is left alone: the server's alert names the runbook.
+# server) is left alone: the server's alert names the runbook. So is a
+# post the server claims while this one renders (a clean exit, no alert).
 LIST_RESULT=""
+POST=""
+HAS=""
+SAME=""
 list_reel() {
-  local code=0 check post has same id why
-  check="$(runenv check-week.mts --kind list)" ||
-    fail "couldn't check what this week already has"
-  WID="$(printf '%s' "$check" | json_field id)"
-  post="$(printf '%s' "$check" | json_field post)"
-  has="$(printf '%s' "$check" | json_field hasReel)"
-  case "$post:$has" in
-    null:* | queued:* | skipped:false) ;;
-    *)
-      LIST_RESULT="this week's reel post is $post; nothing to do"
-      echo "$LIST_RESULT"
-      return 0
-      ;;
-  esac
+  local code=0 id why
+  post_state
+  if ! open_post; then
+    LIST_RESULT="this week's reel post is $POST; nothing to do"
+    echo "$LIST_RESULT"
+    return 0
+  fi
   runenv draft.mts --source events --kind list --force >"$BRIEF/draft-list.txt" 2>&1 || code=$?
-  id="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-list.txt" | head -1)"
+  id="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-list.txt" | head -1)" ||
+    fail "couldn't read the draft's output"
   if [ "$code" = 3 ]; then
-    why="$(plain "$(grep 'reel:draft:' "$BRIEF/draft-list.txt" | head -1 | sed 's/^.*reel:draft: //')" 200)"
+    why="$(plain "$(grep 'reel:draft:' "$BRIEF/draft-list.txt" | head -1 | sed 's/^.*reel:draft: //')" 200)" ||
+      fail "couldn't read why the draft stopped"
     why="${why:-not enough events this weekend}"
     LIST_RESULT="no reel this week: $why"
     echo "$LIST_RESULT"
-    [ "$post" = skipped ] && return 0 # already recorded
+    if [ "$POST" = skipped ]; then return 0; fi # already recorded
     if [ "$DRY" = 1 ]; then
       echo "(dry run: the skip isn't recorded)"
       return 0
     fi
     printf '%s\n' "$why" >"$REPO/scripts/reels/specs/$WID.skip"
-    runenv publish.mts --auto --skip "$why" ||
-      fail "couldn't record this week's skip in the database"
+    code=0
+    runenv publish.mts --auto --skip "$why" || code=$?
+    case "$code" in
+      0) ;;
+      5) LIST_RESULT="this week's reel post moved on; nothing to do" ;;
+      *) fail "couldn't record this week's skip in the database" ;;
+    esac
     return 0
   fi
   [ "$code" = 0 ] && [ -n "$id" ] || fail "the list reel's draft failed (exit $code)"
   [ "$id" = "$WID" ] || fail "the draft made $id, not this week's $WID"
-  if [ "$post" = queued ]; then
-    check="$(runenv check-week.mts --kind list --spec "scripts/reels/specs/$id.json")" ||
-      fail "couldn't compare the draft with the queued post"
-    same="$(printf '%s' "$check" | json_field same)"
-    if [ "$same" = true ]; then
+  if [ "$POST" = queued ]; then
+    post_state --spec "scripts/reels/specs/$id.json"
+    if [ "$SAME" = true ]; then
       LIST_RESULT="the queued post already says this ($id); nothing to do"
       echo "$LIST_RESULT"
       return 0
@@ -515,25 +548,44 @@ list_reel() {
   (cd "$REPO" && pnpm exec tsx scripts/reels/check-render.mts ".reels/$id" "scripts/reels/specs/$id.json") ||
     fail "the list reel's render isn't clean"
   env_open || fail "couldn't pull the production env to publish"
-  runenv publish.mts --auto ".reels/$id" "scripts/reels/specs/$id.json" ||
-    fail "reel:publish --auto refused $id"
-  LIST_RESULT="queued $id to post Thursday 7:45 pm"
+  # The server may have claimed it (or the evening gone) while this one
+  # rendered: then there's nothing to hand in, and nothing is wrong.
+  if too_late; then
+    LIST_RESULT="the render finished after 9:45 pm Thursday; nothing to hand in"
+    echo "$LIST_RESULT"
+    return 0
+  fi
+  post_state
+  if ! open_post; then
+    LIST_RESULT="this week's reel post is $POST now; nothing to do"
+    echo "$LIST_RESULT"
+    return 0
+  fi
+  code=0
+  runenv publish.mts --auto ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
+  case "$code" in
+    0) LIST_RESULT="queued $id to post Thursday 7:45 pm" ;;
+    # The server claimed it between the check and the publish.
+    5) LIST_RESULT="this week's reel post moved on; nothing to do" ;;
+    *) fail "reel:publish --auto refused $id" ;;
+  esac
+  echo "$LIST_RESULT"
 }
 
 if [ "$MODE" != daily ]; then
-  if [ "$(date +%u)" -ge 5 ]; then
-    # Woke on a Friday or later: Thursday's post time is gone (the server
+  if too_late; then
+    # Past Thursday 9:45 pm: this week's post time is gone (the server
     # said so Thursday evening), and next weekend's waits for its Thursday.
-    LIST_RESULT="the $MODE run only started on $(date +%A), too late for this weekend's reel"
+    LIST_RESULT="the $MODE run only started $(date '+%A %H:%M'), too late for this weekend's reel"
     echo "$LIST_RESULT"
   else
     list_reel
-  fi
-  # The week must be decided: a reel post, or a thin week's skip.
-  if [ "$DRY" = 0 ] && [ "$(date +%u)" -lt 5 ]; then
-    check="$(runenv check-week.mts --kind list)" || fail "couldn't check this week's reel post"
-    [ "$(printf '%s' "$check" | json_field post)" != null ] ||
-      fail "the run ended with no reel post and no skip for this week"
+    # The week must be decided: a reel post, or a thin week's skip.
+    if [ "$DRY" = 0 ]; then
+      post_state
+      [ "$POST" != null ] ||
+        fail "the run ended with no reel post and no skip for this week"
+    fi
   fi
   env_close
   if [ "$DRY" = 1 ]; then
@@ -624,7 +676,7 @@ run_claude() {
   local args=("/reel-week $step")
   out="$DATA/logs/$MODE-$STAMP.claude-$step.txt"
   echo "-- Claude: /reel-week $step"
-  raw="$(mktemp "$DATA/logs/.claude.XXXXXX")"
+  raw="$(mktemp "$DATA/logs/.claude.XXXXXX")" || fail "couldn't make a temp file for Claude"
   TRUSTED=0
   PR_REELS_RUN="$TAG" /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$limit" \
     bash "$REPO/scripts/reels/claude.sh" "$REPO" "${args[@]}" \

@@ -10,7 +10,13 @@ import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { reelName } from "@/lib/reels/spec";
 import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
-import { autoChip } from "@/lib/reels/post-status";
+import { reelsPanel } from "@/lib/reels/admin-data";
+import { reelChip } from "@/lib/reels/post-status";
+import { reelSlot } from "@/lib/reels/autopost";
+import {
+  ReelsModeControl,
+  ReelThisWeek,
+} from "@/components/admin/ReelsControl";
 import {
   latestInsights,
   listReels,
@@ -54,11 +60,12 @@ function StatusChip({ s }: { s: { label: string; color: string } }) {
 async function Reels() {
   const me = await getMe();
   if (!me?.isAdmin || !me.trusted) notFound();
-  const listed = await listReels();
+  const [listed, panel] = await Promise.all([listReels(), reelsPanel()]);
   // An automatic reel's state is its Instagram post's (lib/reels/autopost.ts).
   const posts = await reelPostsById(
     listed.filter((r) => r.auto).map((r) => r.id),
   );
+  const at = new Date();
   const rows = listed.map((r) => {
     const spec = specOf(r);
     const fixes =
@@ -71,7 +78,13 @@ async function Reels() {
       title: spec ? reelName(spec) : r.topic,
       fixes,
       chip: r.auto
-        ? autoChip(r.status, posts.get(r.id)?.status ?? null)
+        ? reelChip({
+            reelStatus: r.status,
+            post: posts.get(r.id) ?? null,
+            mode: panel.state.effective,
+            slotDate: reelSlot(r.week).slotDate,
+            now: at,
+          })
         : fixes
           ? FIX
           : STATUS[r.status],
@@ -138,8 +151,18 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="Every Thursday, ready to post."
+        subtitle="A new one every Thursday."
       />
+
+      <section className="doodle-box flex flex-col gap-4 p-4">
+        <ReelsModeControl {...panel.state} />
+        <ReelThisWeek
+          chip={panel.thisWeek.chip}
+          reelId={panel.thisWeek.reelId}
+          postId={panel.thisWeek.post?.id ?? null}
+          action={panel.thisWeek.action}
+        />
+      </section>
 
       {current ? (
         <section className="doodle-box flex rotate-[-0.6deg] flex-col gap-3 p-4">
@@ -212,6 +235,13 @@ async function Reels() {
                         })}`
                       : `Week of ${weekLabel(r.week)}`}
                   </span>
+                  {r.auto && r.status !== "posted" ? (
+                    // An automatic reel's chip sits under its title: it
+                    // says more ("Posts Thu, Dec 3, 7:45 pm").
+                    <span className="mt-1">
+                      <StatusChip s={r.chip} />
+                    </span>
+                  ) : null}
                   {r.top && r.status === "posted" ? (
                     <span className="text-sm text-ink">#1: {r.top}</span>
                   ) : null}
@@ -241,7 +271,9 @@ async function Reels() {
                     </span>
                   ) : null}
                 </span>
-                {r.status === "posted" ? null : <StatusChip s={r.chip} />}
+                {r.status === "posted" || r.auto ? null : (
+                  <StatusChip s={r.chip} />
+                )}
               </Link>
             </li>
           ))}

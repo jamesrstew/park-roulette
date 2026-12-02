@@ -66,7 +66,23 @@ export type ReelReport = {
   droppedAudio?: boolean;
   /** Stage mode: the container that reached FINISHED (never published). */
   staged?: { containerId: string; at: string };
+  /**
+   * Every container this post has had, oldest first: kept through a
+   * retry, a resend and a new render, so before another is made each is
+   * asked whether it went out (a lost answer must never post twice).
+   */
+  previous?: string[];
+  /**
+   * A publish that never answered, and whose container's state couldn't
+   * be read: it may be up. Never resent (check @park_roulette).
+   */
+  unconfirmed?: boolean;
+  /** Why it was skipped (the admin's chip). */
+  why?: SkipWhy;
 };
+
+/** Why a reel post was skipped. */
+export type SkipWhy = "facts" | "late" | "quota" | "off" | "james" | "thin";
 
 export const reelReport = (r: unknown): ReelReport => ({
   errors: [],
@@ -81,16 +97,22 @@ export const reelReport = (r: unknown): ReelReport => ({
  * or staged). Never once it's being created, published or out.
  */
 export function canReplace(
-  post: { status: string; body: unknown } | null,
+  post: { status: string; body: unknown; report?: unknown } | null,
   o: { now: boolean },
 ): boolean {
   if (!post) return true;
   if (post.status === "queued") return true;
   if (post.status === "skipped" && !hasReel(post.body)) return true;
-  return (
-    o.now && ["skipped", "failed", "dry_run", "staged"].includes(post.status)
-  );
+  return o.now && neverWentOut(post);
 }
+
+/**
+ * A post that surely never went out: skipped, failed, a dry run or
+ * staged, and not a publish that never answered (that one may be up).
+ */
+export const neverWentOut = (post: { status: string; report?: unknown }) =>
+  ["skipped", "failed", "dry_run", "staged"].includes(post.status) &&
+  !reelReport(post.report).unconfirmed;
 
 /** May `--skip` record a thin week over what's there (none, or queued)? */
 export const canSkip = (post: { status: string } | null) =>
@@ -100,9 +122,11 @@ export const canSkip = (post: { status: string } | null) =>
  * May `--at now` (with no new render) send this post again? One that
  * never went out and still has its reel.
  */
-export const canReschedule = (post: { status: string; body: unknown }) =>
-  ["skipped", "failed", "dry_run", "staged"].includes(post.status) &&
-  hasReel(post.body);
+export const canReschedule = (post: {
+  status: string;
+  body: unknown;
+  report?: unknown;
+}) => neverWentOut(post) && hasReel(post.body);
 
 /**
  * The re-check right before the container is made (the social

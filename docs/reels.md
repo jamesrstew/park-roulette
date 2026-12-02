@@ -118,39 +118,75 @@ The list reel rides the Instagram publisher (`src/lib/social/store.ts`,
   post's `report`.
 - **An ERROR with music** makes the container once more with none; a
   second ERROR fails the post (James hears). EXPIRED fails it too.
+- **Never twice:** every container a post has had is kept on its report
+  (`previous`), through a retry, a resend and a new render. Before any new
+  container is made, each earlier one is asked for its status: if one is
+  PUBLISHED (a publish whose answer was lost), the post is marked
+  published and copied back instead; if one can't be read, nothing new is
+  made that run.
 - **Published at 7:45 pm** once Meta says FINISHED, by the same claim
   (`creating` to `publishing`, once) and `media_publish` as every post, so
   it's never published twice; a lost answer settles from the container's
   status. Then the reels row is `posted`, with the media id, permalink
   and Instagram's time copied over, and the insights loop reads it by
-  its media id.
+  its media id. A publish that never answered, whose status still can't
+  be read 2 hours later, fails as **unconfirmed** (`report.unconfirmed`):
+  it may be up, so nothing (not `--at now`, not a new render, not "Try
+  again") will send it again, and the alert says "Check @park_roulette
+  first. Don't resend."
 - **What every post has, reels too:** the kill switch and
   `SOCIAL_PUBLISH=off` stop it, Meta's daily limit is read first, only
-  production posts (`VERCEL_ENV`), a post over 2 hours late is skipped
-  (never posted at 3 am), and every skip or failure emails James through
-  `tell()`. A reel has no Story echo, no keyword DMs and no preflight
+  production posts (`VERCEL_ENV`; production with no `IG_ACCESS_TOKEN` or
+  `IG_USER_ID` fails the post and tells James, never a quiet dry run), a
+  post over 2 hours late is skipped (never posted at 3 am), and every
+  skip or failure emails James through `tell()`. A reel has no Story
+  echo, no keyword DMs and no preflight button.
+- **Reels mode** (`news_settings.reels_mode`; on /admin under Instagram
+  and at the top of /admin/reels as "How reels post"; `REELS_MODE` in
+  Vercel wins, and then /admin shows both and locks its buttons):
+  - `off` ("Off"): the publisher leaves reel posts alone (one past its
+    window is skipped quietly). The Mac still makes them.
+  - `stage` ("Practice", the default): everything up to `media_publish`.
+    The real container is made, with its song, and waited on to
+    FINISHED; the post is then `staged` and nothing is published. No
+    alert. The container expires by itself.
+  - `live` ("Live"): it posts.
+  - The Instagram dry run caps it: while dry run is on, live runs as
+    practice. A post already `publishing` when the mode leaves live is
+    never published: it's settled as out only if Meta says PUBLISHED,
+    and otherwise fails with an alert.
+- **Thursday evening is the reel's own window.** From 6 pm Pacific (the
+  cron's `*/15 2-5 * * 5` in UTC, vercel.json), a run does only the reel
+  posts and the reel's week check: nothing else is made, posted or
+  skip-alerted then. With the 30-minute lead, the container is made at
+  the 7:30 run and published at 7:45 (8:00 if Meta is slow).
+- **Thursday 6 pm:** no reel post or skip for this Thursday: James hears
+  once, with the runbook. **9:30 pm:** a reel post still queued, being
+  made or publishing won't go out tonight: he hears that too.
+
+### On James's phone
+
+/admin/reels (and the reel's own page, under "It posts itself") shows
+this week's post as one chip: "Posts Thu, Dec 10, 7:45 pm", "Practice
+run Thu, Dec 10", "Won't post (reels off)", "Going up now", "Practice
+worked", "Posted", "Quiet week, no reel", "Stayed home", "Skipped: events
+changed", "Didn't post" or "Check Instagram" (red only for a failure or
+changed events). Under it:
+
+- While it's queued: **Don't post this one** skips it (only while it's
+  still queued, so it can't race the publisher).
+- While it's going up: "Going up now. Too late to stop it."
+- Didn't go out, surely (not unconfirmed), with its reel, before 9:45
+  pm Thursday: **Try again** (the runbook's `--at now`).
+- Unconfirmed: "Check @park_roulette first. It may already be up." No
   button.
-- **Reels mode** (`news_settings.reels_mode`, on /admin under Instagram;
-  `REELS_MODE` in Vercel wins) stands in for dry run, for reels only:
-  - `off`: the publisher leaves reel posts alone (one past its window is
-    skipped quietly). The Mac still makes them.
-  - `stage` (the default): everything up to `media_publish`. The real
-    container is made, with its song, and waited on to FINISHED; the post
-    is then `staged` (its container id and song in its reason and report)
-    and nothing is published. No alert. The container expires by itself.
-  - `live`: it posts.
-- **Thursday 6 pm:** each social cron run from then on (Pacific) checks
-  for this Thursday's reel post or skip. Neither: James hears once, with
-  the runbook.
-- The cron runs every 15 minutes Thursday 6 to 9:45 pm Pacific
-  (`*/15 2-5 * * 5` in UTC, vercel.json), so with the 30-minute lead the
-  container is made at the 7:30 run and published at 7:45 (8:00 if Meta
-  is slow).
+- Otherwise: "It'll try again next week. Nothing to do."
 
 ### Runbook
 
-- **Skipped or failed** (an alert says why): on James's Mac, from the
-  linked main checkout, before 9:45 pm:
+- **Skipped or failed** (an alert says why), before 9:45 pm: **Try
+  again** on /admin/reels, or on James's Mac, from the linked main
+  checkout:
   - Facts changed: draft and render again (`pnpm reel:draft --source
 events --kind list --force`, `pnpm reel:render
 scripts/reels/specs/<Monday>-list.json`), then `bash
@@ -161,29 +197,38 @@ publish.mts --auto --at now` sends the same post at the next cron run
     (its facts are checked again first).
   - The cron only runs in the Thursday evening window. To go sooner,
     call `/api/cron/social` with `CRON_SECRET` as the bearer.
+- **Unconfirmed** ("Check @park_roulette first. Don't resend."): look
+  at the account. If the reel is up, paste its link on its page
+  ("Paste its link"); if it isn't, it waits for next week. Never resend
+  it: every resend path refuses it.
 - **Nothing for this week:** check `~/park-roulette-data/reels/status-*.json`
   and the logs on the Mac, then run `launchctl kickstart
 gui/$(id -u)/quest.parkroulette.reels-redraft`.
-- **Stop reels now:** reels mode `off` on /admin (or `REELS_MODE=off` in
-  Vercel, then redeploy). The Instagram kill switch stops everything.
-- A post on `staged` stays there: after switching to live, `--at now`
-  sends it.
+- **Stop reels now:** Off on /admin/reels (or `REELS_MODE=off` in
+  Vercel, then redeploy), or **Don't post this one** for just this week.
+  The Instagram kill switch stops everything.
+- A `staged` post stays there: after switching to Live, Try again (or
+  `--at now`) sends it.
+- `reel:publish --auto` exits 5 when the week's post has moved on (the
+  server claimed it, or it's out): the Mac's run says "nothing to do"
+  and stops cleanly, with no alert.
 
-### Launch: stage, then live
+### Launch: practice, then live
 
 1. Apply migration `0038_reels_autopost` to production (it adds
    `reels.auto`, `news_settings.reels_mode` with `stage` as the default,
    and kind `reel` and status `staged` to `social_posts`'s checks), then
-   merge (merging deploys).
+   merge (merging deploys). Code that runs before the migration reads the
+   mode as practice rather than breaking the publisher.
 2. Reinstall launchd (`bash scripts/reels/install.sh`), and kickstart
    `reels-check` once (`status-check.json` says `"dry-run"`).
-3. Leave reels mode on `stage` for the first Thursday: the reel is made,
+3. Leave reels on Practice for the first Thursday: the reel is made,
    queued, its container made with its song and waited to FINISHED, then
-   `staged`. Check /admin (Instagram: the reel post `staged`) and its
-   reason (the container id and song), and /admin/reels (it says "Staged
-   (not posted)").
-4. A clean stage: set reels mode to `live` on /admin. The next Thursday
-   it posts. (Or, the same evening, `--at now` posts the staged one.)
+   `staged`. /admin/reels says "Practice worked", with its song; the
+   container id is under "The details". The Instagram dry run must be off
+   for Live to mean live (on, Live runs as practice).
+4. A clean practice: tap Live. The next Thursday it posts. (Or, the same
+   evening, Try again posts the staged one.)
 
 ## The weekend reel
 
@@ -424,8 +469,11 @@ server's (see "Posting"), so a Mac asleep at 7:45 pm doesn't matter.
   `reel:publish --auto`. Last, it checks the database has this week's
   reel post or skip, and fails the run (an alert) if not. A post already
   past `queued` (being made, out, or skipped by the server) is left
-  alone. Started on a Friday or later, it does nothing: Thursday's post
-  time is gone.
+  alone.
+- Before handing in, the run checks the post again: one the server has
+  claimed since (or a render that finished after 9:45 pm Thursday) is
+  "nothing to do", a clean exit. Started after 9:45 pm Thursday, it
+  doesn't render at all.
 - **Thursday 2:37 pm, the re-draft, no Claude** (`run.sh redraft`, its
   own job): drafts again. If the spec is what the queued post already has
   (`check-week.mts --spec`, by its hash), nothing; if the events changed
@@ -531,7 +579,7 @@ Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels
   lock with no pid (a run that couldn't stop what Claude started) is held
   until it's 4 hours old. A weekly start that finds the week's run
   finished today (before or after waiting for the lock) does nothing.
-- If the weekly run only starts on a Friday or later, there's no reel
+- If the weekly run only starts after 9:45 pm Thursday (or later), there's no reel
   that week (the server told James Thursday evening); next weekend's
   waits for its Thursday.
 - A reel saved whose email failed (`reel:publish` exit 4) counts as

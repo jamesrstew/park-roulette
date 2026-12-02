@@ -311,6 +311,8 @@ export async function collectWeek(
       select id, kind, slot_date::text as day, ig_media_id, fb_post_id
       from social_posts
       where status = 'published' and ${inWeek(sql`published_at`)}
+        -- The weekly reel is counted once, in the Reels section.
+        and kind <> 'reel'
       order by published_at`);
     metrics.posts_published = posts.filter((p) => p.ig_media_id).length;
     metrics.fb_posts = posts.filter((p) => p.fb_post_id).length;

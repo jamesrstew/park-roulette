@@ -2,7 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { ErrorLine } from "@/components/ErrorLine";
-import { setNewsSwitch, setReelsMode } from "@/lib/client-actions";
+import { setNewsSwitch } from "@/lib/client-actions";
+import type { ReelsPanel } from "@/lib/reels/admin-data";
+import {
+  ReelChip,
+  ReelsModeControl,
+  ReelThisWeek,
+} from "@/components/admin/ReelsControl";
 
 type IssueRow = {
   id: number;
@@ -30,6 +36,7 @@ export function AdminNews({
   audience,
   issues,
   social,
+  reels,
 }: {
   paused: boolean;
   dryRun: boolean;
@@ -46,9 +53,6 @@ export function AdminNews({
     enabled: boolean;
     dryRun: boolean;
     envOff: boolean;
-    /** The weekly reel's mode, and REELS_MODE when Vercel sets it. */
-    reelsMode: "off" | "stage" | "live";
-    reelsModeEnv: "off" | "stage" | "live" | null;
     /** IG_ACCESS_TOKEN and IG_USER_ID are set (preflight can run). */
     canPreflight: boolean;
     posts: {
@@ -57,9 +61,13 @@ export function AdminNews({
       slotDate: string;
       status: string;
       reason: string | null;
+      /** A reel row's chip (lib/reels/post-status.ts). */
+      chip: { label: string; color: string } | null;
     }[];
     signups: Record<string, number>;
   };
+  /** The weekly reel: its mode and this week's post. */
+  reels: ReelsPanel;
 }) {
   return (
     <section className="flex flex-col gap-3">
@@ -125,11 +133,19 @@ export function AdminNews({
           label="Instagram dry run"
           line={
             social.dryRun
-              ? "On: posts are drawn and checked, and the preview is emailed. Nothing goes to Instagram."
-              : "Off: posts publish to @park_roulette."
+              ? "On: posts are drawn and checked, and the preview is emailed. Nothing posts, and the weekly reel goes no further than Practice."
+              : "Off: posts publish to @park_roulette. The weekly reel follows How reels post below."
           }
         />
-        <ReelsMode mode={social.reelsMode} env={social.reelsModeEnv} />
+        <div className="doodle-box flex flex-col gap-3 p-3">
+          <ReelsModeControl {...reels.state} />
+          <ReelThisWeek
+            chip={reels.thisWeek.chip}
+            reelId={reels.thisWeek.reelId}
+            postId={reels.thisWeek.post?.id ?? null}
+            action={reels.thisWeek.action}
+          />
+        </div>
         <p className="text-sm text-ink-soft">
           Signups from Instagram this week: {social.signups.ig_bio ?? 0} bio
           link, {social.signups.ig_dm ?? 0} DM link, {social.signups.fb ?? 0}{" "}
@@ -148,9 +164,16 @@ export function AdminNews({
                   (p.status === "queued" || p.status === "dry_run") ? (
                     <Preflight id={p.id} />
                   ) : null}
-                  <span className="chip text-xs" title={p.reason ?? undefined}>
-                    {p.status.replace("_", " ")}
-                  </span>
+                  {p.chip ? (
+                    <ReelChip chip={p.chip} />
+                  ) : (
+                    <span
+                      className="chip text-xs"
+                      title={p.reason ?? undefined}
+                    >
+                      {p.status.replace("_", " ")}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}
@@ -238,72 +261,6 @@ function Switch({
       <p className="text-sm text-ink-soft">{line}</p>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </div>
-  );
-}
-
-const REELS_MODES = [
-  {
-    mode: "off",
-    label: "Off",
-    line: "Off: the weekly reel isn't posted (it's still made on the Mac).",
-  },
-  {
-    mode: "stage",
-    label: "Stage",
-    line: "Stage: Instagram gets the real reel with its song, and it stops there. Nothing posts.",
-  },
-  {
-    mode: "live",
-    label: "Live",
-    line: "Live: the weekly reel posts Thursday at 7:45 pm.",
-  },
-] as const;
-
-/** The weekly reel's mode: off, stage or live (one of three). */
-function ReelsMode({
-  mode,
-  env,
-}: {
-  mode: "off" | "stage" | "live";
-  env: "off" | "stage" | "live" | null;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const now = env ?? mode;
-  return (
-    <fieldset className="flex flex-col gap-1">
-      <legend className="font-hand text-xl">Weekly reel</legend>
-      <div className="flex gap-2">
-        {REELS_MODES.map((m) => (
-          <label
-            key={m.mode}
-            className="chip flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2"
-          >
-            <input
-              type="radio"
-              name="reels-mode"
-              className="size-5"
-              checked={mode === m.mode}
-              disabled={pending}
-              onChange={() =>
-                start(async () => {
-                  setError(null);
-                  const r = await setReelsMode(m.mode);
-                  if (!r.ok) setError(r.error);
-                })
-              }
-            />
-            {m.label}
-          </label>
-        ))}
-      </div>
-      <p className="text-sm text-ink-soft">
-        {env
-          ? `REELS_MODE=${env} in Vercel: ${REELS_MODES.find((m) => m.mode === env)!.line}`
-          : REELS_MODES.find((m) => m.mode === now)!.line}
-      </p>
-      {error ? <ErrorLine>{error}</ErrorLine> : null}
-    </fieldset>
   );
 }
 

@@ -17,12 +17,15 @@ import {
   canReschedule,
   canSkip,
   hasReel,
+  neverWentOut,
   reelReport,
   reelSlot,
   type ReelPostBody,
+  type SkipWhy,
 } from "./autopost";
 import { INSIGHT_DAYS, type ReelNumbers, type Unmatched } from "./insights";
 import { flagged, planRepublish, RepublishError, type Stored } from "./package";
+import type { ReelPostView } from "./post-status";
 import type { UpsertInput } from "./publish";
 import { parseSpec, type ReelSpec } from "./spec";
 
@@ -162,38 +165,31 @@ async function reelPostRow(tx: Tx | typeof db, week: string, lock: boolean) {
   return row ?? null;
 }
 
-/** This week's reel post, as check-week and the runbook read it. */
-export async function reelPost(week: string) {
+const postView = (row: typeof socialPosts.$inferSelect): ReelPostView => ({
+  id: row.id,
+  status: row.status,
+  reason: row.reason,
+  publishAt: row.publishAt,
+  slotDate: row.slotDate,
+  body: row.body as ReelPostBody,
+  report: row.report,
+});
+
+/** A week's reel post, as check-week, the runbook and /admin read it. */
+export async function reelPost(
+  week: string,
+): Promise<(ReelPostView & { body: ReelPostBody }) | null> {
   const row = await reelPostRow(db, week, false);
-  return row
-    ? {
-        id: row.id,
-        status: row.status,
-        body: row.body as ReelPostBody,
-        reason: row.reason,
-        publishAt: row.publishAt,
-      }
-    : null;
+  return row ? (postView(row) as ReelPostView & { body: ReelPostBody }) : null;
 }
 
 /** Each automatic reel's Instagram post (/admin/reels): by reel id. */
 export async function reelPostsById(
   ids: readonly string[],
-): Promise<
-  Map<
-    string,
-    { id: number; status: string; reason: string | null; publishAt: Date }
-  >
-> {
+): Promise<Map<string, ReelPostView>> {
   if (!ids.length) return new Map();
   const rows = await db
-    .select({
-      id: socialPosts.id,
-      status: socialPosts.status,
-      reason: socialPosts.reason,
-      publishAt: socialPosts.publishAt,
-      reelId: sql<string>`${socialPosts.body} ->> 'reelId'`,
-    })
+    .select()
     .from(socialPosts)
     .where(
       and(
@@ -202,10 +198,14 @@ export async function reelPostsById(
         inArray(sql`${socialPosts.body} ->> 'reelId'`, [...ids]),
       ),
     );
-  return new Map(rows.map((r) => [r.reelId, r]));
+  return new Map(
+    rows.map((r) => [(r.body as { reelId: string }).reelId, postView(r)]),
+  );
 }
 
-export class ReelPostError extends Error {}
+export class ReelPostError extends Error {
+  override name = "ReelPostError";
+}
 
 /**
  * `reel:publish --auto`: the reels row (auto, never emailed) and its
@@ -231,7 +231,9 @@ export async function upsertAutoReel(
     const post = await reelPostRow(tx, o.week, true);
     if (!canReplace(post, { now: !!o.publishAt }))
       throw new ReelPostError(
-        `this week's reel post (${post!.id}) is ${post!.status}, so it can't be replaced${["skipped", "failed", "dry_run", "staged"].includes(post!.status) ? " (add --at now to send a new one)" : ""}`,
+        reelReport(post!.report).unconfirmed
+          ? `this week's reel post (${post!.id}) may already be up (its publish never answered): check @park_roulette first. Don't resend.`
+          : `this week's reel post (${post!.id}) is ${post!.status}, so it can't be replaced${neverWentOut(post!) ? " (add --at now to send a new one)" : ""}`,
       );
     const r = await writeReel(tx, o, true);
     const slot = reelSlot(o.week);
@@ -250,11 +252,13 @@ export async function upsertAutoReel(
       spec: o.spec,
       media: [],
       caption: o.spec.caption,
-      // Songs tried before stay counted (never one twice in 8 reels).
+      // Songs tried before stay counted (never one twice in 8 reels), and
+      // every container it had is kept (each is asked before a new one).
       report: {
         errors: [],
         warnings: [],
         tried: reelReport(post?.report).tried ?? [],
+        previous: previousOf(post),
       },
       childIds: null,
       containerId: null,
@@ -291,6 +295,7 @@ export async function upsertAutoReel(
 export async function skipReelWeek(
   week: string,
   reason: string,
+  why: SkipWhy = "thin",
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const post = await reelPostRow(tx, week, true);
@@ -298,11 +303,16 @@ export async function skipReelWeek(
       throw new ReelPostError(
         `this week's reel post (${post!.id}) is ${post!.status}, so it can't be skipped now`,
       );
-    const why = reason.trim().slice(0, 300) || "No reel this week.";
+    const text = reason.trim().slice(0, 300) || "No reel this week.";
     if (post) {
       await tx
         .update(socialPosts)
-        .set({ status: "skipped", reason: why, updatedAt: sql`now()` })
+        .set({
+          status: "skipped",
+          reason: text,
+          report: { ...reelReport(post.report), why },
+          updatedAt: sql`now()`,
+        })
         .where(eq(socialPosts.id, post.id));
       return post.id;
     }
@@ -316,10 +326,10 @@ export async function skipReelWeek(
         publishAt: slot.publishAt,
         origin: "mac",
         status: "skipped",
-        reason: why,
+        reason: text,
         body,
         spec: {},
-        report: { errors: [], warnings: [] },
+        report: { errors: [], warnings: [], why },
       })
       .returning({ id: socialPosts.id });
     return row.id;
@@ -340,8 +350,11 @@ export async function rescheduleReel(
     if (!post) throw new ReelPostError("there's no reel post this week");
     if (!canReschedule(post))
       throw new ReelPostError(
-        `this week's reel post (${post.id}) is ${post.status}${hasReel(post.body) ? "" : " with no reel"}: only one that never went out, with its reel, can go again`,
+        reelReport(post.report).unconfirmed
+          ? `this week's reel post (${post.id}) may already be up (its publish never answered): check @park_roulette first. Don't resend.`
+          : `this week's reel post (${post.id}) is ${post.status}${hasReel(post.body) ? "" : " with no reel"}: only one that never went out, with its reel, can go again`,
       );
+    const rep = reelReport(post.report);
     await tx
       .update(socialPosts)
       .set({
@@ -350,11 +363,70 @@ export async function rescheduleReel(
         containerId: null,
         childIds: null,
         reason: null,
+        // Its old containers stay on record: each is asked before a new one.
+        report: {
+          ...rep,
+          previous: previousOf(post),
+          staged: undefined,
+          why: undefined,
+        },
         updatedAt: sql`now()`,
       })
       .where(eq(socialPosts.id, post.id));
     return post.id;
   });
+}
+
+/** A post's containers so far (its report's, and the current one). */
+function previousOf(
+  post: { containerId: string | null; report: unknown } | null,
+): string[] {
+  if (!post) return [];
+  const ids = reelReport(post.report).previous ?? [];
+  return [
+    ...new Set([...ids, ...(post.containerId ? [post.containerId] : [])]),
+  ];
+}
+
+/**
+ * /admin/reels "Don't post this one": this week's post, only while it's
+ * still queued (in one statement, so it can't race the server's claim).
+ * False: it's no longer queued (going up, or out).
+ */
+export async function stopReelPost(postId: number): Promise<boolean> {
+  const rows = await db
+    .update(socialPosts)
+    .set({
+      status: "skipped",
+      reason: "James said not this one.",
+      report: sql`coalesce(${socialPosts.report}, '{}'::jsonb) || '{"why":"james"}'::jsonb`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(socialPosts.id, postId),
+        eq(socialPosts.kind, "reel"),
+        eq(socialPosts.status, "queued"),
+      ),
+    )
+    .returning({ id: socialPosts.id });
+  return rows.length > 0;
+}
+
+/**
+ * /admin/reels "Try again": the runbook's --at now from James's phone,
+ * for this post (only one that surely never went out, with its reel).
+ */
+export async function retryReelPost(postId: number, now = new Date()) {
+  const [row] = await db
+    .select({ body: socialPosts.body, kind: socialPosts.kind })
+    .from(socialPosts)
+    .where(eq(socialPosts.id, postId));
+  const week = row?.kind === "reel" && hasReel(row.body) ? row.body : null;
+  if (!week) throw new ReelPostError("that isn't a reel post with a reel");
+  const reel = await getReel(week.reelId);
+  if (!reel) throw new ReelPostError("its reel is gone");
+  return rescheduleReel(reel.week, now);
 }
 
 /** James's email for this version went out. */

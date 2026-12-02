@@ -95,6 +95,7 @@ import {
   reelFactsProblem,
   reelReport,
   type ReelReport,
+  type SkipWhy,
 } from "@/lib/reels/autopost";
 import { musicKeyword } from "@/lib/reels/list-format";
 import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
@@ -1646,6 +1647,10 @@ export async function runSocial(
   const notes: string[] = [];
   try {
     const wd = pacific(now).weekday;
+    // Thursday from 6 pm Pacific is the weekly reel's own window (vercel.json
+    // */15 2-5 * * 5): only the reel posts and the reel's week check run, so
+    // nothing else is made, posted or skip-alerted outside its usual hours.
+    const reelOnly = wd === 4 && pacific(now).minutes >= REEL_CHECK_MIN;
     if (wd === 2)
       try {
         notes.push(`events_week: ${await ensureEventsWeek(now)}`);
@@ -1673,7 +1678,7 @@ export async function runSocial(
         });
       }
     for (const kind of [wd === 4 ? "teaser" : null, wd === 5 ? "story" : null])
-      if (kind)
+      if (kind && !reelOnly)
         try {
           notes.push(
             `${kind}: ${await ensureCodePost(kind as "teaser" | "story", now)}`,
@@ -1716,9 +1721,10 @@ export async function runSocial(
     // The weekly reel has its own mode (off | stage | live) in place of
     // dry run; the kill switch, SOCIAL_PUBLISH=off and production-only
     // still hold.
-    const reelsMode = await getReelsMode();
+    const reelsMode = await getReelsMode(settings.dryRun);
     const reelCtx: ReelCtx = {
       mode: reelsMode,
+      production: process.env.VERCEL_ENV === "production",
       o: process.env.VERCEL_ENV === "production" ? graphOpts(fetchImpl) : null,
       quota: async (o) => {
         if (quota === undefined)
@@ -1731,6 +1737,7 @@ export async function runSocial(
         await reelStep(post, now, reelCtx, notes);
         continue;
       }
+      if (reelOnly) continue;
       const lateBy = now.getTime() - post.publishAt.getTime();
       if (post.status === "queued") {
         if (tooLate(post, now)) {
@@ -1845,21 +1852,13 @@ export async function runSocial(
       if (post.status === "publishing")
         await resolvePublishing(post, live, notes, now);
     }
-    // Thursday evening: the week's reel must be decided by now (a post,
-    // or a thin week's skip), or James hears once.
-    if (
-      wd === 4 &&
-      pacific(now).minutes >= REEL_CHECK_MIN &&
-      reelsMode !== "off"
-    )
-      await reelWeekCheck(now, notes).catch((e) =>
-        notes.push(`reel check: failed (${(e as Error).message})`),
-      );
-    // A park pairings post that just went out is born as its own guide
-    // page (lib/pairing-pages-data.ts). After the feed posts, and any
-    // trouble only waits for the next run: it never holds a post up. A
-    // long run leaves it to the next one (or the daily guides cron), so it
-    // never pushes the run past its time with the lease held.
+    if (reelOnly) {
+      if (reelsMode !== "off")
+        await reelWeekCheck(now, notes).catch((e) =>
+          notes.push(`reel check: failed (${(e as Error).message})`),
+        );
+      return { action: "ran", notes };
+    }
     if (Date.now() - startedAt < BIRTH_BEFORE_MS)
       await import("@/lib/pairing-pages-data")
         .then((m) => m.birthPairingPages(now))
@@ -2087,11 +2086,17 @@ async function resolvePublishing(
       await setPost(post.id, {
         status: "failed",
         reason: "Publish never confirmed, and Meta's status can't be read.",
+        // A reel's resend is refused while this is on it (it may be up).
+        ...(post.kind === "reel"
+          ? { report: { ...reelReport(post.report), unconfirmed: true } }
+          : {}),
       });
       tell(
         post,
         "unclear",
-        "Publishing didn't answer and its status still can't be read 2 hours later. Check @park_roulette: it may or may not be up.",
+        post.kind === "reel"
+          ? "Publishing the weekly reel didn't answer, and its status still can't be read 2 hours later. It may already be up. Check @park_roulette first. Don't resend."
+          : "Publishing didn't answer and its status still can't be read 2 hours later. Check @park_roulette: it may or may not be up.",
       );
     }
     return;
@@ -2130,9 +2135,14 @@ async function resolvePublishing(
 
 /** Thursday 6 pm Pacific: the week's reel post or skip is there by now. */
 const REEL_CHECK_MIN = 18 * 60;
+/** Thursday 9:30 pm Pacific: a reel post not out yet won't be tonight. */
+const REEL_LATE_MIN = 21 * 60 + 30;
 
 type ReelCtx = {
+  /** The effective mode (REELS_MODE, /admin, capped at stage by dry run). */
   mode: ReelsMode;
+  /** VERCEL_ENV is production. */
+  production: boolean;
   /** Meta, in production only (null: nothing goes to Meta). */
   o: GraphOpts | null;
   /** Meta's publishing count, read once a run. */
@@ -2141,7 +2151,7 @@ type ReelCtx = {
 
 /** What every reel alert ends with: the runbook (docs/reels.md). */
 const REEL_RUNBOOK =
-  'To send it again tonight, on James\'s Mac: pnpm reel:publish --auto --at now (with the production env; docs/reels.md, "Runbook"). The next cron run picks it up.';
+  'To send it again tonight: /admin/reels ("Try again"), or on James\'s Mac, pnpm reel:publish --auto --at now with the production env (docs/reels.md, "Runbook"). The next cron run picks it up.';
 
 function tellReel(post: PostRow, what: string, text: string) {
   tell(post, what, `${text}\n\n${REEL_RUNBOOK}`);
@@ -2152,13 +2162,44 @@ const PARK_NAMES: ReadonlyMap<string, string> = new Map(
   (parksJson as { slug: string; name: string }[]).map((p) => [p.slug, p.name]),
 );
 
+/** A reel post skipped, and why (the admin's chip reads `why`). */
+async function skipReel(post: PostRow, why: SkipWhy, reason: string) {
+  await setPost(post.id, {
+    status: "skipped",
+    reason: reason.slice(0, 300),
+    report: { ...reelReport(post.report), why },
+  });
+}
+
+/**
+ * Did one of this post's earlier containers go out after all (a publish
+ * whose answer was lost)? Asked before any new container is made, so a
+ * resend never posts twice. "unknown": one couldn't be read (wait).
+ */
+async function earlierWentOut(
+  post: PostRow,
+  o: GraphOpts,
+): Promise<"published" | "unknown" | "no"> {
+  const ids = reelReport(post.report).previous ?? [];
+  for (const id of ids) {
+    try {
+      if ((await containerStatus(id, o)).code === "PUBLISHED")
+        return "published";
+    } catch {
+      return "unknown";
+    }
+  }
+  return "no";
+}
+
 /**
  * One reel post's turn in a run. Queued: the late rule, the facts
  * re-check, then its container (with music) 30 minutes ahead. Creating:
  * Meta's status; an ERROR with music makes it again once without; at
  * FINISHED, stage mode records `staged` and stops, live mode publishes at
- * its minute. Publishing resolves as for every post. Off: left alone (a
- * queued one past its window is skipped quietly).
+ * its minute. Publishing resolves as for every post, but only live mode
+ * ever calls media_publish. Off: left alone (a post past its window is
+ * skipped quietly).
  */
 async function reelStep(
   post: PostRow,
@@ -2168,28 +2209,56 @@ async function reelStep(
 ) {
   const { o, mode } = ctx;
   if (post.status === "publishing") {
-    // It may already be out: settle it whatever the mode says.
-    if (o) await resolvePublishing(post, o, notes, now);
+    if (!o) return;
+    if (mode === "live") {
+      await resolvePublishing(post, o, notes, now);
+      return;
+    }
+    // Not live any more: never publish. Only a post that went out is
+    // settled as out; anything else stops here.
+    let status;
+    try {
+      status = await containerStatus(post.containerId!, o);
+    } catch {
+      if (tooLate(post, now)) await resolvePublishing(post, o, notes, now);
+      return;
+    }
+    if (status.code === "PUBLISHED") {
+      await setPost(post.id, {
+        status: "published",
+        publishedAt: new Date(),
+        reason: null,
+      });
+      await reelPosted(post, null, o, notes);
+      return;
+    }
+    await setPost(post.id, {
+      status: "failed",
+      reason: `Reels mode turned ${mode} before it went out (Meta: ${status.code}). Not published.`,
+    });
+    tellReel(
+      post,
+      "not sent",
+      `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Nothing went out.`,
+    );
     return;
   }
   if (mode === "off") {
     if (tooLate(post, now)) {
-      await setPost(post.id, {
-        status: "skipped",
-        reason: "Reels mode was off.",
-      });
+      await skipReel(post, "off", "Reels mode was off.");
       notes.push(`${post.id}: skipped (reels off)`);
     }
     return;
   }
   if (post.status === "queued") {
     if (tooLate(post, now)) {
-      await setPost(post.id, {
-        status: "skipped",
-        reason: post.reason
+      await skipReel(
+        post,
+        "late",
+        post.reason
           ? `Over 2 hours late (${post.reason}).`
           : "Over 2 hours late.",
-      });
+      );
       tellReel(
         post,
         "skipped",
@@ -2209,16 +2278,10 @@ async function reelStep(
     const broken = reelFactsProblem(
       post.spec,
       [...(await eventRows()).values()],
-      {
-        now,
-        parkNames: PARK_NAMES,
-      },
+      { now, parkNames: PARK_NAMES },
     );
     if (broken) {
-      await setPost(post.id, {
-        status: "skipped",
-        reason: broken.slice(0, 300),
-      });
+      await skipReel(post, "facts", broken);
       tellReel(
         post,
         "skipped",
@@ -2228,19 +2291,30 @@ async function reelStep(
       return;
     }
     if (!o) {
+      if (ctx.production) {
+        // Production with no token is a real problem, never a quiet dry run.
+        await setPost(post.id, {
+          status: "failed",
+          reason: "IG_ACCESS_TOKEN or IG_USER_ID is missing.",
+        });
+        tellReel(
+          post,
+          "not sent",
+          "IG_ACCESS_TOKEN or IG_USER_ID is missing in Vercel's production env, so the weekly reel wasn't sent. Nothing went out.",
+        );
+        notes.push(`${post.id}: not sent (no token)`);
+        return;
+      }
       await setPost(post.id, {
         status: "dry_run",
-        reason: "Not live (no production token).",
+        reason: "Not production.",
       });
       notes.push(`${post.id}: dry run`);
       return;
     }
     const used = await ctx.quota(o);
     if (used != null && used >= DAILY_PUBLISH_LIMIT) {
-      await setPost(post.id, {
-        status: "skipped",
-        reason: "Daily publishing limit reached.",
-      });
+      await skipReel(post, "quota", "Daily publishing limit reached.");
       tellReel(
         post,
         "skipped",
@@ -2273,10 +2347,7 @@ async function reelStep(
   }
   if (post.status !== "creating" || !o) return;
   if (tooLate(post, now)) {
-    await setPost(post.id, {
-      status: "skipped",
-      reason: "Not ready 2 hours after its time.",
-    });
+    await skipReel(post, "late", "Not ready 2 hours after its time.");
     tellReel(
       post,
       "skipped",
@@ -2307,19 +2378,17 @@ async function reelStep(
   if (status.code === "ERROR" || status.code === "EXPIRED") {
     if (status.code === "ERROR" && report.audio && !report.droppedAudio) {
       // The music is the likely cause (2207082 on a video with no audio
-      // stream): once more, with none.
+      // stream): once more, with none. The ERRORed container stays on
+      // record (report.previous).
       notes.push(`${post.id}: ERROR with music; again without`);
+      const next = { ...report, droppedAudio: true };
       await setPost(post.id, {
         containerId: null,
-        report: { ...report, droppedAudio: true },
+        report: next,
         reason: `Meta: ERROR with music ${status.detail ?? ""}`.trim(),
       });
       await reelCreate(
-        {
-          ...post,
-          containerId: null,
-          report: { ...report, droppedAudio: true },
-        },
+        { ...post, containerId: null, report: next },
         o,
         notes,
         now,
@@ -2347,7 +2416,7 @@ async function reelStep(
   if (mode === "stage") {
     await setPost(post.id, {
       status: "staged",
-      reason: `Staged: container ${post.containerId} FINISHED${report.audio ? ` with "${report.audio.title}" (${report.audio.artist})` : " with no music"}. Never published.`,
+      reason: `Practice worked: Meta finished it${report.audio ? ` with "${report.audio.title}" (${report.audio.artist})` : " with no music"}. Never published.`,
       report: {
         ...report,
         staged: { containerId: post.containerId, at: now.toISOString() },
@@ -2367,7 +2436,10 @@ async function reelStep(
   await publish(post, o, notes);
 }
 
-/** The reel posts' songs lately (every attempt's), newest first. */
+/**
+ * The songs of the last reel posts that had one (every attempt's song
+ * counts, so a failed or skipped one's too).
+ */
 async function recentReelAudio(exceptId: number): Promise<Set<string>> {
   const rows = await db
     .select({ report: socialPosts.report })
@@ -2377,6 +2449,10 @@ async function recentReelAudio(exceptId: number): Promise<Set<string>> {
         eq(socialPosts.kind, "reel"),
         sql`${socialPosts.id} <> ${exceptId}`,
         sql`${socialPosts.status} <> 'replaced'`,
+        // Only posts that had a song: a quiet week or a silent reel
+        // doesn't use up one of the 8.
+        sql`(${socialPosts.report} -> 'audio' ->> 'id' is not null
+          or jsonb_array_length(coalesce(${socialPosts.report} -> 'tried', '[]'::jsonb)) > 0)`,
       ),
     )
     .orderBy(desc(socialPosts.slotDate), desc(socialPosts.id))
@@ -2391,9 +2467,11 @@ async function recentReelAudio(exceptId: number): Promise<Set<string>> {
 }
 
 /**
- * Makes the reel's container: the song (unless `withAudio` is false), the
- * video and cover as short-lived private Blob links made now (never
- * stored), the caption, shared to the feed. The song goes on the post's
+ * Makes the reel's container: first, each container the post had before
+ * is asked whether it went out (then it's published, never made again);
+ * then the song (unless `withAudio` is false), the video and cover as
+ * short-lived private Blob links made now (never stored), the caption,
+ * shared to the feed. The song and the new container go on the post's
  * report whether or not the create works.
  */
 async function reelCreate(
@@ -2406,6 +2484,30 @@ async function reelCreate(
   const body = post.body;
   if (!hasReel(body)) return;
   const report = reelReport(post.report);
+  const before = await earlierWentOut(post, o);
+  if (before === "published") {
+    await setPost(post.id, {
+      status: "published",
+      publishedAt: new Date(),
+      reason: "An earlier container had gone out.",
+    });
+    await reelPosted(post, null, o, notes);
+    tell(
+      post,
+      "published (no media id)",
+      "The weekly reel went out from an earlier try (Meta's answer was lost then), so it wasn't made again. Its media id isn't recorded.",
+    );
+    notes.push(`${post.id}: an earlier container was published`);
+    return;
+  }
+  if (before === "unknown") {
+    // Never a second container while an earlier one's fate is unknown.
+    await setPost(post.id, {
+      reason: "An earlier container's status can't be read yet.",
+    });
+    notes.push(`${post.id}: earlier container unreadable; next run`);
+    return;
+  }
   let audio = withAudio ? (report.audio ?? null) : null;
   let music = withAudio ? (report.music ?? null) : "Made again without music.";
   if (withAudio && report.audio === undefined) {
@@ -2449,7 +2551,10 @@ async function reelCreate(
       status: "creating",
       containerId,
       reason: null,
-      report: next,
+      report: {
+        ...next,
+        previous: [...new Set([...(report.previous ?? []), containerId])],
+      },
     });
     notes.push(
       `${post.id}: container ${containerId}${audio ? ` (${audio.title})` : " (no music)"}`,
@@ -2510,12 +2615,14 @@ async function reelPosted(
 
 /**
  * Thursday from 6 pm Pacific: is the week's reel decided (a reel post, or
- * a thin week's skip, for this Thursday)? If not, James hears once.
+ * a thin week's skip, for this Thursday)? If not, James hears once. From
+ * 9:30 pm, one still waiting or going up won't go out tonight: he hears
+ * that too, rather than on Friday.
  */
 async function reelWeekCheck(now: Date, notes: string[]) {
-  const today = pacific(now).date;
+  const { date: today, minutes } = pacific(now);
   const [row] = await db
-    .select({ id: socialPosts.id })
+    .select({ id: socialPosts.id, status: socialPosts.status })
     .from(socialPosts)
     .where(
       and(
@@ -2524,14 +2631,28 @@ async function reelWeekCheck(now: Date, notes: string[]) {
         sql`${socialPosts.status} <> 'replaced'`,
       ),
     );
-  if (row) return;
-  notes.push("reel: nothing for this week");
-  alertLater({
-    key: `social:reel-missing:${today}`,
-    subject: "Instagram reel: nothing for this weekend",
-    text: `It's Thursday evening and there's no weekly reel post (and no skip) for ${today}. The Mac's 5:37 am, 9:37 am and 2:37 pm runs didn't hand one in: check ~/park-roulette-data/reels/status-*.json and the logs on James's Mac.\n\n${REEL_RUNBOOK}`,
-    everyMinutes: 24 * 60,
-  });
+  if (!row) {
+    notes.push("reel: nothing for this week");
+    alertLater({
+      key: `social:reel-missing:${today}`,
+      subject: "Instagram reel: nothing for this weekend",
+      text: `It's Thursday evening and there's no weekly reel post (and no skip) for ${today}. The Mac's 5:37 am, 9:37 am and 2:37 pm runs didn't hand one in: check ~/park-roulette-data/reels/status-*.json and the logs on James's Mac.\n\n${REEL_RUNBOOK}`,
+      everyMinutes: 24 * 60,
+    });
+    return;
+  }
+  if (
+    minutes >= REEL_LATE_MIN &&
+    ["queued", "creating", "publishing"].includes(row.status)
+  ) {
+    notes.push(`reel: still ${row.status} at 9:30 pm`);
+    alertLater({
+      key: `social:reel-stuck:${today}`,
+      subject: "Instagram reel: not out yet at 9:30 pm",
+      text: `The weekly reel post (${row.id}) is still ${row.status} at 9:30 pm, and the publisher's last run tonight is 9:45. ${row.status === "publishing" ? "Its publish hasn't answered: check @park_roulette first. Don't resend." : "If it isn't up by 10, it won't go out tonight (it's skipped once it's 2 hours late)."}`,
+      everyMinutes: 24 * 60,
+    });
+  }
 }
 
 async function crossPost(post: PostRow, notes: string[]) {

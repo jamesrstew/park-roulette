@@ -47,6 +47,8 @@
  *       at the next cron run, as it is.
  *
  * The week is the coming weekend's (as check-week.mts has it), or --week.
+ * Exit 5: the week's post has moved on (claimed by the server, or out),
+ * so nothing was handed in.
  */
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -75,10 +77,19 @@ const TO = process.env.ALERT_EMAIL || "hello@parkroulette.quest";
 /** Saved, but James's email didn't go (run.sh retries it). */
 const EMAIL_FAILED = 4;
 
-function fail(msg: string): never {
+function fail(msg: string, code = 1): never {
   console.error(`\nreel:publish: ${msg}`);
-  process.exit(1);
+  process.exit(code);
 }
+
+/**
+ * Exit 5: this week's reel post has moved on (the server claimed it, or
+ * it's out): nothing to hand in, and nothing wrong (run.sh says so and
+ * stops cleanly).
+ */
+const POST_MOVED_ON = 5;
+const moved = (e: unknown) =>
+  (e as Error)?.name === "ReelPostError" ? POST_MOVED_ON : 1;
 
 /** --skip, --at and --week take a value (the next argument). */
 const VALUED = new Set(["--skip", "--at", "--week"]);
@@ -115,7 +126,7 @@ async function autoWithoutRender(args: string[]) {
       );
     } else fail('--auto with no render needs --skip "<reason>" or --at now');
   } catch (e) {
-    fail((e as Error).message);
+    fail((e as Error).message, moved(e));
   }
   process.exit(0);
 }
@@ -321,4 +332,4 @@ async function main() {
   process.exit(0);
 }
 
-await main().catch((e: Error) => fail(e.message));
+await main().catch((e: Error) => fail(e.message, moved(e)));

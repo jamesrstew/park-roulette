@@ -16,6 +16,9 @@ import {
   unmatchReel,
   setPosted,
   specOf,
+  ReelPostError,
+  retryReelPost,
+  stopReelPost,
 } from "./reels/store";
 import { igShortcode } from "./reels/insights";
 import { feedbackAllowed } from "./reels/package";
@@ -203,3 +206,49 @@ export async function linkReel(input: {
     return fail("linkReel", e);
   }
 }
+
+const PostId = z.number().int().positive();
+
+/**
+ * "Don't post this one": this week's reel post stays home, only while
+ * it's still queued (the publisher hasn't started on it).
+ */
+export async function stopReelPostAction(
+  postId: number,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    if (!(await stopReelPost(PostId.parse(postId))))
+      throw new UserError("It's already going up. Too late to stop it.");
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("stopReelPost", e);
+  }
+}
+
+/**
+ * "Try again": the runbook's --at now, from James's phone. Only a post
+ * that surely never went out, with its reel; the publisher's next run
+ * checks its events again first.
+ */
+export async function retryReelPostAction(
+  postId: number,
+): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    await retryReelPost(PostId.parse(postId)).catch((e: Error) => {
+      if (e instanceof ReelPostError) throw new UserError(retryWords(e));
+      throw e;
+    });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("retryReelPost", e);
+  }
+}
+
+const retryWords = (e: Error) =>
+  /may already be up/.test(e.message)
+    ? "Check @park_roulette first. It may already be up."
+    : "This one can't go again. Next week's will.";

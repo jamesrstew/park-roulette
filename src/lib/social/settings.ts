@@ -51,22 +51,68 @@ export function reelsModeEnv(): ReelsMode | null {
     : null;
 }
 
+/** /admin's stored mode (stage when it can't be read). */
+async function storedReelsMode(): Promise<ReelsMode> {
+  try {
+    await getSocialSettings();
+    const [s] = await db
+      .select({ mode: newsSettings.reelsMode })
+      .from(newsSettings)
+      .where(eq(newsSettings.id, 1));
+    return (REELS_MODES as readonly string[]).includes(s?.mode ?? "")
+      ? (s.mode as ReelsMode)
+      : "stage";
+  } catch {
+    // Code that runs before its migration (no reels_mode column yet) must
+    // never break the rest of the publisher: practice, the safe default.
+    return "stage";
+  }
+}
+
+export type ReelsState = {
+  /** What /admin says. */
+  stored: ReelsMode;
+  /** REELS_MODE in Vercel, which wins (null: not set). */
+  env: ReelsMode | null;
+  /** The Instagram dry run is on: a reel goes no further than stage. */
+  dryRun: boolean;
+  /** What the publisher does. */
+  effective: ReelsMode;
+};
+
+/** The effective mode: REELS_MODE over /admin, and dry run caps it at stage. */
+export function effectiveReelsMode(o: {
+  stored: ReelsMode;
+  env: ReelsMode | null;
+  dryRun: boolean;
+}): ReelsMode {
+  const m = o.env ?? o.stored;
+  return o.dryRun && m === "live" ? "stage" : m;
+}
+
 /**
  * The weekly reel's mode (docs/reels.md, "Posting"): off leaves reel
- * posts alone, stage makes the real container (with its music) and
- * stops before media_publish, live posts. REELS_MODE overrides /admin.
+ * posts alone, stage ("Practice" on /admin) makes the real container
+ * (with its music) and stops before media_publish, live posts.
+ * REELS_MODE overrides /admin, and the Instagram dry run caps it at stage.
  */
-export async function getReelsMode(): Promise<ReelsMode> {
+export async function reelsState(dryRun?: boolean): Promise<ReelsState> {
+  const [stored, dry] = await Promise.all([
+    storedReelsMode(),
+    dryRun ?? getSocialSettings().then((s) => s.dryRun),
+  ]);
   const env = reelsModeEnv();
-  if (env) return env;
-  await getSocialSettings();
-  const [s] = await db
-    .select({ mode: newsSettings.reelsMode })
-    .from(newsSettings)
-    .where(eq(newsSettings.id, 1));
-  return (REELS_MODES as readonly string[]).includes(s?.mode ?? "")
-    ? (s.mode as ReelsMode)
-    : "stage";
+  return {
+    stored,
+    env,
+    dryRun: dry,
+    effective: effectiveReelsMode({ stored, env, dryRun: dry }),
+  };
+}
+
+/** The mode the publisher uses now. */
+export async function getReelsMode(dryRun?: boolean): Promise<ReelsMode> {
+  return (await reelsState(dryRun)).effective;
 }
 
 export async function setReelsMode(mode: ReelsMode): Promise<void> {
@@ -129,9 +175,9 @@ export { socialOk } from "@/lib/news/http";
 
 /** /admin: the switches, recent posts and the week's signups from Instagram. */
 export async function socialAdmin() {
-  const [settings, reelsMode, posts, signups] = await Promise.all([
+  const [settings, reels, posts, signups] = await Promise.all([
     getSocialSettings(),
-    getReelsMode(),
+    reelsState(),
     db
       .select({
         id: socialPosts.id,
@@ -139,6 +185,9 @@ export async function socialAdmin() {
         slotDate: socialPosts.slotDate,
         status: socialPosts.status,
         reason: socialPosts.reason,
+        publishAt: socialPosts.publishAt,
+        body: socialPosts.body,
+        report: socialPosts.report,
       })
       .from(socialPosts)
       .where(sql`${socialPosts.status} <> 'replaced'`)
@@ -159,8 +208,7 @@ export async function socialAdmin() {
   return {
     ...settings,
     envOff: envKilled(),
-    reelsMode,
-    reelsModeEnv: reelsModeEnv(),
+    reels,
     canPreflight: !!graphOpts(),
     posts,
     signups: Object.fromEntries(
