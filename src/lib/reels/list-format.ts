@@ -21,7 +21,8 @@ export const LIST = {
   dayCap: 6,
   /** Events whose youngest age is this or older aren't for little kids. */
   teenAge: 13,
-  hookSeconds: 2,
+  /** The hook holds 3 s (James, 2026-12-02: a second longer to read). */
+  hookSeconds: 3,
   endSeconds: 4.5,
   capSeconds: 45,
   /** The page leaves with a crayon wipe this long. */

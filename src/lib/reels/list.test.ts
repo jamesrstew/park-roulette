@@ -376,7 +376,10 @@ describe("the list's words", () => {
 describe("pages and timing", () => {
   it("a page holds 1.6 s plus 1.5 s an event, 5 s to 9.1 s", () => {
     expect([1, 2, 3, 4, 5].map(pageSeconds)).toEqual([5, 5, 6.1, 7.6, 9.1]);
-    expect(listSeconds([5, 5, 2, 3])).toBe(35.8);
+    // The hook (3 s) and the end card (4.5 s) count toward the 45 s cap.
+    expect(listSeconds([5, 5, 2, 3])).toBe(36.8);
+    expect(listSeconds([5, 5, 5, 5])).toBe(43.9);
+    expect(listSeconds([5, 5, 5, 5, 1])).toBe(48.9);
   });
 
   it("splits a day into the fewest pages, evenly", () => {
@@ -420,17 +423,20 @@ describe("pages and timing", () => {
       ],
     };
     expect(plan(spec).map((b) => [b.kind, b.s])).toEqual([
-      ["hook", 2],
+      ["hook", 3],
       ["page", 6.1],
       ["page", 9.1],
       ["end", 4.5],
     ]);
     const all = frames(spec);
-    expect(all).toHaveLength(Math.round(21.7 * 30));
+    expect(all).toHaveLength(Math.round(22.7 * 30));
+    // The hook holds 3 s: the first page comes in at frame 90.
+    expect(all[89]).toMatchObject({ screen: "lhook" });
+    expect(all[90]).toMatchObject({ screen: "lpage", page: 1, t: 0 });
     // The hook is there on frame 0 (its circle scribbles on from 0.3 s),
     // and a page holds once settled.
     expect(all[0]).toMatchObject({ screen: "lhook", t: 0 });
-    const page1 = all.slice(60, 60 + 183);
+    const page1 = all.slice(90, 90 + 183);
     expect(page1[0]).toMatchObject({ screen: "lpage", page: 1, t: 0, wipe: 0 });
     expect(page1[100]).toMatchObject({ t: 0.8, wipe: 0 });
     expect(page1.at(-1)).toMatchObject({ wipe: 1 });

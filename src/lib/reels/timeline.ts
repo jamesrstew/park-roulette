@@ -15,7 +15,7 @@ import type { ReelSpec } from "./spec";
  * that holds 5.5 s (it's the one people screenshot): about 26.5 s.
  * No ranks and no list.
  *
- * List ("This weekend with kids"): the hook 2.0 s, each page 1.6 s plus
+ * List ("This weekend with kids"): the hook 3.0 s, each page 1.6 s plus
  * 1.5 s per event (5 s to 9.1 s), and the end card 4.5 s, at most 45 s.
  */
 

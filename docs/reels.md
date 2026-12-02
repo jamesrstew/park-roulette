@@ -163,7 +163,7 @@ refuses a spec that differs from what its events make.
   weekend reel's choices; the title's words beat our line's. Never the
   calendar, and never one doodle twice on a page.
 - **The look:** full-bleed B-roll under a transparent overlay. The hook
-  (2 s, all there on its first frame but the brand's yellow crayon
+  (3 s, all there on its first frame but the brand's yellow crayon
   highlighter behind the count, which swipes on from 0.3 s over 0.3 s):
   the count, huge, "kid things in Bend this weekend" when every event is
   in Bend, else "kid things around Bend this weekend" (the town with the
@@ -186,8 +186,9 @@ refuses a spec that differs from what its events make.
   stays in x 96 to 904, y 262 to 1556, checked on every overlay frame.
 - **Timing:** each page 1.6 s plus 1.5 s an event (5 s to 9.1 s), at
   most 45 s in all (past that, the lowest-ranked event goes and the pages
-  are made again). December 4 to 6, 2026: 15 events on 3 pages of 5,
-  33.8 s.
+  are made again; the hook's 3 s counts). December 4 to 6, 2026: 15
+  events on 3 pages of 5, 33.8 s as posted with a 2 s hook; the same
+  week drafted now runs 34.8 s.
 - **B-roll:** clips from `REELS_BROLL_DIR` (default
   `~/park-roulette-data/broll`), only those `approved: true` in its
   `manifest.json`. One clip for the whole reel (the hook, every page and
