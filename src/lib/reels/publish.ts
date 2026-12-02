@@ -32,6 +32,8 @@ export type RenderSummary = {
   zones: unknown;
   /** sha256 of reel.mp4 and cover.png as encoded. */
   files?: { "reel.mp4"?: string; "cover.png"?: string };
+  /** "list" from the list renderer (scripts/reels/render-list.ts). */
+  kind?: string;
 };
 
 /**
@@ -47,6 +49,10 @@ export function renderProblem(
 ): string | null {
   if (!summary || summary.id !== spec.id)
     return `No finished render of ${spec.id} in ${outDir} (run pnpm reel:render first)`;
+  // A list reel goes out over B-roll from its own renderer, whose summary
+  // says so; any other render of it is an old one.
+  if (spec.kind === "list" && summary.kind !== "list")
+    return "That render isn't a list render (B-roll and all): re-render it";
   if (summary.zones !== "clean")
     return "That render has ink under Instagram's overlays; fix and re-render";
   if (summary.specHash !== specHash(spec))
@@ -98,7 +104,7 @@ export type PublishDeps = {
     idempotencyKey: string,
   ) => Promise<boolean>;
   log: (line: string) => void;
-  /** A weekend spec against the stored events (empty: it matches). */
+  /** A weekend or list spec against the stored events (empty: it matches). */
   eventProblems?: (spec: ReelSpec) => Promise<string[]>;
 };
 
@@ -161,21 +167,21 @@ export async function publishReel(
   const problems = renderProblems(spec, o.isIcon);
   if (problems.length)
     throw new Error(`The spec isn't finished: ${problems.join("; ")}`);
-  // A weekend reel's chips must be what the stored events say, today
+  // A weekend or list reel's chips must be what the stored events say, today
   // (lib/reels/events.ts weekendDataProblems): a real publish never goes
   // without that check.
-  if (spec.kind === "weekend") {
+  if (spec.kind === "weekend" || spec.kind === "list") {
     if (!d.eventProblems) {
       if (!o.dryRun)
         throw new Error(
-          "A weekend reel is checked against the stored events before it goes: run it with the production database",
+          "A weekend or list reel is checked against the stored events before it goes: run it with the production database",
         );
       d.log("(dry run: the events weren't checked against the database)");
     } else {
       const bad = await d.eventProblems(spec);
       if (bad.length)
         throw new Error(
-          `The weekend reel doesn't match the events data: ${bad.join("; ")}. Draft it again (--source events --force); never retype a time or place`,
+          `The ${spec.kind} reel doesn't match the events data: ${bad.join("; ")}. Draft it again (--source events --force); never retype a time or place`,
         );
     }
   }

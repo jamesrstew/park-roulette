@@ -1,3 +1,4 @@
+import { LIST, pageSeconds } from "./list-format";
 import type { ReelSpec } from "./spec";
 
 /**
@@ -13,6 +14,9 @@ import type { ReelSpec } from "./spec";
  * Weekend: a hook card 2.6 s, each event's card 4.6 s, and an end card
  * that holds 5.5 s (it's the one people screenshot): about 26.5 s.
  * No ranks and no list.
+ *
+ * List ("This weekend with kids"): the hook 3.0 s, each page 1.6 s plus
+ * 1.5 s per event (5 s to 9.1 s), and the end card 4.5 s, at most 45 s.
  */
 
 export const FPS = 30;
@@ -21,13 +25,28 @@ export const BOIL = 4;
 
 export type Beat =
   | { kind: "hook" | "drum" | "end"; s: number }
-  | { kind: "reveal" | "card"; s: number; n: number };
+  | { kind: "reveal" | "card"; s: number; n: number }
+  /** A list reel's page (n is the page, from 1). */
+  | { kind: "page"; s: number; n: number };
+
+type Planned = Pick<ReelSpec, "kind" | "items"> &
+  Partial<Pick<ReelSpec, "pages">>;
 
 export const sec = (s: number) => Math.round(s * FPS);
 const ramp = (f: number, a: number, b: number) =>
   Math.max(0, Math.min(1, (f - a) / (b - a)));
 
-export function plan(spec: Pick<ReelSpec, "kind" | "items">): Beat[] {
+export function plan(spec: Planned): Beat[] {
+  if (spec.kind === "list")
+    return [
+      { kind: "hook", s: LIST.hookSeconds },
+      ...(spec.pages ?? []).map((p, i) => ({
+        kind: "page" as const,
+        s: pageSeconds(p.items.length),
+        n: i + 1,
+      })),
+      { kind: "end", s: LIST.endSeconds },
+    ];
   if (spec.kind === "weekend") {
     const order = [...spec.items].sort((a, b) => a.n - b.n);
     return [
@@ -63,11 +82,21 @@ export type FrameState =
   /** Weekend's hook and end cards: t seconds into the beat. */
   | { screen: "hook" | "end"; t: number }
   /** The weekend cover: its own design for the profile grid. */
-  | { screen: "cover" };
+  | { screen: "cover" }
+  /**
+   * A list reel (an overlay over B-roll), t seconds in (held once it
+   * settles): the hook (its circle scribbles on); a page and its crayon
+   * wipe out (0..1); the end card (a hard cut back to the hook loops it);
+   * the cover.
+   */
+  | { screen: "lhook"; t: number }
+  | { screen: "lpage"; page: number; t: number; wipe: number }
+  | { screen: "lend"; t: number }
+  | { screen: "lcover" };
 
 export type Frame = FrameState & { seed: number };
 
-export function frames(spec: Pick<ReelSpec, "kind" | "items">): Frame[] {
+export function frames(spec: Planned): Frame[] {
   const out: Frame[] = [];
   const shown = new Set<number>();
   for (const beat of plan(spec)) {
@@ -88,6 +117,7 @@ function state(
   i: number,
   snap: Set<number>,
 ): FrameState {
+  if (kind === "list") return listState(beat, i);
   const t = +(i / FPS).toFixed(2);
   if (beat.kind === "card") return { screen: "card", n: beat.n, t };
   if (kind === "weekend")
@@ -118,21 +148,44 @@ function state(
   };
 }
 
+/** Everything on a list page has landed by then: later frames hold. */
+const LIST_SETTLE = 0.8;
+
+function listState(beat: Beat, i: number): FrameState {
+  const len = sec(beat.s);
+  const t = +(Math.min(i, sec(LIST_SETTLE)) / FPS).toFixed(2);
+  if (beat.kind === "page")
+    return {
+      screen: "lpage",
+      page: beat.n,
+      t,
+      wipe: +ramp(i, len - sec(LIST.wipeSeconds), len - 1).toFixed(3),
+    };
+  if (beat.kind === "end") return { screen: "lend", t };
+  return { screen: "lhook", t };
+}
+
 /**
  * The cover: the countdown's hook, settled, with the ranking hidden; the
  * weekend's own grid-sized design (two giant words, the dates, a doodle).
  */
 export function cover(spec: Pick<ReelSpec, "kind">): Frame {
+  if (spec.kind === "list") return { screen: "lcover", seed: 1 };
   return spec.kind === "weekend"
     ? { screen: "cover", seed: 1 }
     : { screen: "list", rows: {}, call: "hook", callTop: 1120, seed: 1 };
 }
 
-/** Each beat's settled frame (2 frames before it ends), for review sheets. */
-export function settled(spec: Pick<ReelSpec, "kind" | "items">) {
+/**
+ * Each beat's settled frame (2 frames before it ends; a list page's
+ * before its wipe), for review sheets.
+ */
+export function settled(spec: Planned) {
   let f = 0;
   return plan(spec).map((b) => {
-    const at = f + sec(b.s) - 2;
+    const out =
+      spec.kind === "list" && b.kind === "page" ? sec(LIST.wipeSeconds) : 0;
+    const at = f + sec(b.s) - out - 2;
     f += sec(b.s);
     return { beat: b, frame: at };
   });
@@ -145,7 +198,7 @@ const ORDINAL = ["", "first", "second", "third", "fourth", "fifth"];
  * reel page says how far people watched ("until #4", "until the second
  * event", "until the end card"). The hook has no label.
  */
-export function beatMarks(spec: Pick<ReelSpec, "kind" | "items">): {
+export function beatMarks(spec: Planned): {
   seconds: number;
   beats: { label: string | null; start: number }[];
 } {
@@ -154,6 +207,7 @@ export function beatMarks(spec: Pick<ReelSpec, "kind" | "items">): {
   for (const b of plan(spec)) {
     const start = +t.toFixed(2);
     if (b.kind === "hook") beats.push({ label: null, start });
+    else if (b.kind === "page") beats.push({ label: `page ${b.n}`, start });
     else if (b.kind === "card")
       beats.push({
         label:

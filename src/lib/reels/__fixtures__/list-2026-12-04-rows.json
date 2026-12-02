@@ -1,0 +1,3023 @@
+[
+  {
+    "id": 176,
+    "slug": "toddlers-and-tots-cascade-indoor-sports",
+    "kind": "series",
+    "data": {
+      "url": "https://cascadeindoorsports.com/kids-programs/",
+      "ages": null,
+      "what": "Little ones get the run of a giant climbing structure, an indoor soccer field and balance bikes during a morning open play.",
+      "dates": [
+        {
+          "day": "2026-11-30"
+        },
+        {
+          "day": "2026-12-03"
+        },
+        {
+          "day": "2026-12-04"
+        },
+        {
+          "day": "2026-12-07"
+        },
+        {
+          "day": "2026-12-10"
+        },
+        {
+          "day": "2026-12-11"
+        },
+        {
+          "day": "2026-12-14"
+        },
+        {
+          "day": "2026-12-17"
+        },
+        {
+          "day": "2026-12-18"
+        }
+      ],
+      "point": null,
+      "short": "Little ones get the run of a giant climbing structure",
+      "title": "Toddlers & Tots",
+      "venue": {
+        "name": "Cascade Indoor Sports",
+        "town": "Bend",
+        "postal": "97701",
+        "street": "20775 High Desert Ln"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-11-30": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "TODDLERS & TOTS Monday November 30th"
+        },
+        "2026-12-03": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 3rd"
+        },
+        "2026-12-04": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 4th"
+        },
+        "2026-12-07": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Monday December 7th"
+        },
+        "2026-12-10": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 10th"
+        },
+        "2026-12-11": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 11th"
+        },
+        "2026-12-14": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Monday December 14th"
+        },
+        "2026-12-17": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 17th"
+        },
+        "2026-12-18": {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 18th"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "TODDLERS & TOTS Monday November 30th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 3rd"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 4th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Monday December 7th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 10th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 11th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Monday December 14th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Thursday December 17th"
+        },
+        {
+          "url": "https://cascadeindoorsports.com/kids-programs/",
+          "quote": "Friday December 18th"
+        }
+      ],
+      "organizer": {
+        "url": "https://cascadeindoorsports.com/",
+        "name": "Cascade Indoor Sports"
+      },
+      "checkQuote": "TODDLERS & TOTS Monday November 30th"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:41.202Z",
+    "facts_changed_at": "2026-11-30T12:58:22.101Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 177,
+    "slug": "sugar-plum-sunday-at-anthropologie-anthropologie-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.oldmilldistrict.com/event/sugar-plum-sunday-at-anthropologie/",
+      "ages": null,
+      "what": "Ballet students in full costume dance scenes from The Nutcracker right in the shop, so kids can watch the Sugar Plum Fairy up close.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end": "16:00",
+          "start": "10:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids watch ballet students dance scenes from The Nutcracker",
+      "title": "Sugar Plum Sunday at Anthropologie",
+      "venue": {
+        "name": "Anthropologie",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "520 SW Powerhouse Dr"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://www.oldmilldistrict.com/event/sugar-plum-sunday-at-anthropologie/",
+          "quote": "December 6 @ 10:00 am - 4:00 pm"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.oldmilldistrict.com/event/sugar-plum-sunday-at-anthropologie/",
+          "quote": "December 6 @ 10:00 am - 4:00 pm"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.oldmilldistrict.com/",
+        "name": "Old Mill District"
+      },
+      "checkQuote": "December 6 @ 10:00 am - 4:00 pm"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:42.999Z",
+    "facts_changed_at": "2026-11-30T12:58:22.997Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 154,
+    "slug": "holiday-tree-lighting-brookswood-meadow-plaza-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://brookswoodmeadowplaza.com/calendar/holiday-tree-lighting",
+      "ages": null,
+      "what": "Families hunt for clues on a holiday scavenger hunt, decorate cookies and sing carols before the plaza's new tree lights up at 6.",
+      "dates": [
+        {
+          "day": "2026-12-04",
+          "end": "19:00",
+          "start": "16:00"
+        }
+      ],
+      "point": null,
+      "short": "Families decorate cookies and sing carols before the tree lights up",
+      "title": "Holiday Tree Lighting",
+      "venue": {
+        "name": "Brookswood Meadow Plaza",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "19570 Amber Meadow Dr"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-04": {
+          "url": "https://bendbuzz.com/events/holiday-tree-lighting-celebration-brookswood-meadow-plaza-2026-12-04",
+          "quote": "Holiday Tree Lighting Celebration at Brookswood Meadow Plaza | 2026-12-04T16:00:00-08:00 | 2026-12-04T19:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/holiday-tree-lighting-celebration-brookswood-meadow-plaza-2026-12-04",
+          "quote": "Holiday Tree Lighting Celebration at Brookswood Meadow Plaza | 2026-12-04T16:00:00-08:00 | 2026-12-04T19:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Holiday Tree Lighting Celebration at Brookswood Meadow Plaza | 2026-12-04T16:00:00-08:00 | 2026-12-04T19:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:30.993Z",
+    "facts_changed_at": "2026-11-23T12:57:57.511Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 164,
+    "slug": "princess-skate-brasada-ranch-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.brasadaranch.com/holidays.htm",
+      "ages": null,
+      "what": "Kids glide around the outdoor rink alongside costumed fairytale princesses, with music and plenty of photo moments on the ice.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "end": "14:00",
+          "start": "12:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids glide around the rink alongside costumed fairytale princesses",
+      "title": "Princess Skate",
+      "venue": {
+        "name": "Brasada Ranch",
+        "town": "Powell Butte",
+        "postal": "97753",
+        "street": "16986 SW Brasada Ranch Rd"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://bendbuzz.com/events/princess-skate-at-brasada-ranch-2026-12-05",
+          "quote": "Princess Skate at Brasada Ranch | 2026-12-05T12:00:00-08:00 | 2026-12-05T14:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/princess-skate-at-brasada-ranch-2026-12-05",
+          "quote": "Princess Skate at Brasada Ranch | 2026-12-05T12:00:00-08:00 | 2026-12-05T14:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Princess Skate at Brasada Ranch | 2026-12-05T12:00:00-08:00 | 2026-12-05T14:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:32.562Z",
+    "facts_changed_at": "2026-11-26T12:56:34.712Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 165,
+    "slug": "joyful-noise-redmond-library-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.deschuteslibrary.org/calendar/",
+      "ages": null,
+      "what": "A small group from the community choir sings holiday favorites like sleigh-ride and winter songs at the library, an easy afternoon stop for families.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "end": "14:30",
+          "start": "13:30"
+        }
+      ],
+      "point": null,
+      "short": "A community choir group sings holiday favorites at the library",
+      "title": "Joyful Noise",
+      "venue": {
+        "name": "Redmond Library",
+        "town": "Redmond",
+        "postal": "97756",
+        "street": "827 SW Deschutes Ave"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://dpl.libnet.info/event/17537237",
+          "quote": "Joyful Noise Singers from the Redmond Community Choir. Redmond Library - Community 3 Saturday, December 05 1:30pm - 2:30pm"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://dpl.libnet.info/event/17537237",
+          "quote": "Joyful Noise Singers from the Redmond Community Choir. Redmond Library - Community 3 Saturday, December 05 1:30pm - 2:30pm"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.deschuteslibrary.org/",
+        "name": "Deschutes Public Library"
+      },
+      "checkQuote": "Joyful Noise Singers from the Redmond Community Choir. Redmond Library - Community 3 Saturday, December 05 1:30pm - 2:30pm"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:33.570Z",
+    "facts_changed_at": "2026-11-26T12:56:35.588Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 93,
+    "slug": "hydro-dipping-ornaments-and-cards-playshop-teal-tea-art-lounge-2026",
+    "kind": "series",
+    "data": {
+      "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [6, 99]
+      },
+      "cost": {
+        "free": false,
+        "text": "$50",
+        "prices": [
+          {
+            "label": "ticket",
+            "amount": 50
+          }
+        ]
+      },
+      "what": "Kids and a grown-up dip ornaments and cards into floating paint to make swirly marbled holiday keepsakes together.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end": "12:00",
+          "start": "10:00"
+        },
+        {
+          "day": "2026-12-13",
+          "end": "12:00",
+          "start": "10:00"
+        },
+        {
+          "day": "2026-12-20",
+          "end": "12:00",
+          "start": "10:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids and a grown-up dip ornaments and cards into floating paint",
+      "title": "Hydro Dipping Ornaments and Cards Playshop",
+      "venue": {
+        "name": "TEAL Tea + Art Lounge",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "1024 NW Bond St, Suite 101"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop",
+          "quote": "Dec 06, 2026, 10:00 AM - 12:00 PM"
+        },
+        "2026-12-13": {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop-2",
+          "quote": "Dec 13, 2026, 10:00 AM - 12:00 PM"
+        },
+        "2026-12-20": {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop-3",
+          "quote": "Dec 20, 2026, 10:00 AM - 12:00 PM"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop",
+          "quote": "Dec 06, 2026, 10:00 AM - 12:00 PM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop-2",
+          "quote": "Dec 13, 2026, 10:00 AM - 12:00 PM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop-3",
+          "quote": "Dec 20, 2026, 10:00 AM - 12:00 PM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop",
+          "quote": "Suitable for ages 6 and up."
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/hydro-dipping-ornaments-and-cards-playshop",
+          "quote": "$50.00 +$1.25 ticket service fee"
+        }
+      ],
+      "ages_text": "ages 6 and up",
+      "organizer": {
+        "url": "https://www.bendteal.com/",
+        "name": "TEAL Tea + Art Lounge"
+      },
+      "checkQuote": "Dec 06, 2026, 10:00 AM - 12:00 PM",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:34.834Z",
+    "facts_changed_at": "2026-11-27T12:53:02.116Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 114,
+    "slug": "sisters-tour-of-gingerbread-homes-downtown-sisters",
+    "kind": "annual",
+    "data": {
+      "url": "https://exploresisters.com/sisters-tour-of-gingerbread-homes-registration/",
+      "ages": null,
+      "what": "Kids hunt for gingerbread houses on display in shops and windows all over downtown Sisters, trying to spot every one.",
+      "dates": [
+        {
+          "day": "2026-12-04"
+        }
+      ],
+      "point": null,
+      "short": "Kids hunt for gingerbread houses in shop windows all over downtown",
+      "title": "Sisters Tour of Gingerbread Homes",
+      "venue": {
+        "name": "Downtown Sisters",
+        "town": "Sisters",
+        "postal": "97759",
+        "street": "Cascade Ave and Hood Ave"
+      },
+      "annual": true,
+      "setting": "indoor",
+      "targets": {
+        "2026-12-04": {
+          "url": "https://bendbuzz.com/events/sisters-tour-of-gingerbread-homes-2026-12-04",
+          "quote": "Sisters Tour of Gingerbread Homes | 2026-12-04T00:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/sisters-tour-of-gingerbread-homes-2026-12-04",
+          "quote": "Sisters Tour of Gingerbread Homes | 2026-12-04T00:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Sisters Tour of Gingerbread Homes | 2026-12-04T00:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:23.883Z",
+    "facts_changed_at": "2026-11-21T20:08:09.595Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 100,
+    "slug": "christmas-carolers-rove-the-district-old-mill-district",
+    "kind": "series",
+    "data": {
+      "url": "https://www.oldmilldistrict.com/event/christmas-caroling/",
+      "ages": null,
+      "what": "School choirs and a cappella groups stroll the shops and Center Plaza singing holiday songs, so families can stop, listen and sing along.",
+      "dates": [
+        {
+          "day": "2026-12-03",
+          "end": "18:30",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-06",
+          "end": "13:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-11",
+          "end": "17:30",
+          "start": "16:30"
+        },
+        {
+          "day": "2026-12-12",
+          "end": "13:00",
+          "start": "12:00"
+        },
+        {
+          "day": "2026-12-12",
+          "end": "15:30",
+          "start": "14:30"
+        },
+        {
+          "day": "2026-12-18",
+          "end": "18:30",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-20",
+          "end": "13:00",
+          "start": "12:00"
+        },
+        {
+          "day": "2026-12-20",
+          "end": "15:30",
+          "start": "14:30"
+        }
+      ],
+      "point": null,
+      "short": "School choirs stroll the shops singing holiday songs",
+      "title": "Christmas Carolers Rove the District",
+      "venue": {
+        "name": "Old Mill District",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "520 SW Powerhouse Dr"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-03": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-03/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-03T17:30:00-08:00 | 2026-12-03T18:30:00-08:00"
+        },
+        "2026-12-06": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-06/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-06T11:00:00-08:00 | 2026-12-06T13:00:00-08:00"
+        },
+        "2026-12-11": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-11/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-11T16:30:00-08:00 | 2026-12-11T17:30:00-08:00"
+        },
+        "2026-12-12": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-12/1/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-12T12:00:00-08:00 | 2026-12-12T13:00:00-08:00"
+        },
+        "2026-12-18": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-18/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-18T17:30:00-08:00 | 2026-12-18T18:30:00-08:00"
+        },
+        "2026-12-20": {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-20/1/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-20T12:00:00-08:00 | 2026-12-20T13:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-03/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-03T17:30:00-08:00 | 2026-12-03T18:30:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-06/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-06T11:00:00-08:00 | 2026-12-06T13:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-11/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-11T16:30:00-08:00 | 2026-12-11T17:30:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-12/1/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-12T12:00:00-08:00 | 2026-12-12T13:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-12/2/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-12T14:30:00-08:00 | 2026-12-12T15:30:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-18/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-18T17:30:00-08:00 | 2026-12-18T18:30:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-20/1/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-20T12:00:00-08:00 | 2026-12-20T13:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/christmas-caroling/2026-12-20/2/",
+          "quote": "Christmas Carolers Rove the District | 2026-12-20T14:30:00-08:00 | 2026-12-20T15:30:00-08:00"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.oldmilldistrict.com/",
+        "name": "Old Mill District"
+      },
+      "checkQuote": "Christmas Carolers Rove the District | 2026-12-03T17:30:00-08:00 | 2026-12-03T18:30:00-08:00"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:30.622Z",
+    "facts_changed_at": "2026-11-21T20:06:35.250Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 99,
+    "slug": "santaland-in-the-old-mill-district-old-mill-district",
+    "kind": "series",
+    "data": {
+      "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/",
+      "ages": null,
+      "what": "Kids visit Santa in his ground-floor workshop between the shops, tell him their wishes and drop letters in the North Pole mailboxes for a written reply.",
+      "dates": [
+        {
+          "day": "2026-11-27",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-11-28",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-11-29",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-04",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-05",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-06",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-11",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-12",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-13",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-18",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-19",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-20",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-21",
+          "end": "17:00",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-22",
+          "end": "17:00",
+          "start": "11:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids tell Santa their wishes and drop letters in North Pole mailboxes",
+      "title": "SantaLand in the Old Mill District",
+      "venue": {
+        "name": "Old Mill District",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "520 SW Powerhouse Dr"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-11-27": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-27/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-27T11:00:00-08:00 | 2026-11-27T17:00:00-08:00"
+        },
+        "2026-11-28": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-28/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-28T11:00:00-08:00 | 2026-11-28T17:00:00-08:00"
+        },
+        "2026-11-29": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-29/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-29T11:00:00-08:00 | 2026-11-29T17:00:00-08:00"
+        },
+        "2026-12-04": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-04/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-04T11:00:00-08:00 | 2026-12-04T17:00:00-08:00"
+        },
+        "2026-12-05": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-05/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-05T11:00:00-08:00 | 2026-12-05T17:00:00-08:00"
+        },
+        "2026-12-06": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-06/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-06T11:00:00-08:00 | 2026-12-06T17:00:00-08:00"
+        },
+        "2026-12-11": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-11/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-11T11:00:00-08:00 | 2026-12-11T17:00:00-08:00"
+        },
+        "2026-12-12": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-12/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-12T11:00:00-08:00 | 2026-12-12T17:00:00-08:00"
+        },
+        "2026-12-13": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-13/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-13T11:00:00-08:00 | 2026-12-13T17:00:00-08:00"
+        },
+        "2026-12-18": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-18/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-18T11:00:00-08:00 | 2026-12-18T17:00:00-08:00"
+        },
+        "2026-12-19": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-19/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-19T11:00:00-08:00 | 2026-12-19T17:00:00-08:00"
+        },
+        "2026-12-20": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-20/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-20T11:00:00-08:00 | 2026-12-20T17:00:00-08:00"
+        },
+        "2026-12-21": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-21/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-21T11:00:00-08:00 | 2026-12-21T17:00:00-08:00"
+        },
+        "2026-12-22": {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-22/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-22T11:00:00-08:00 | 2026-12-22T17:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-27/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-27T11:00:00-08:00 | 2026-11-27T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-28/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-28T11:00:00-08:00 | 2026-11-28T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-11-29/",
+          "quote": "SantaLand in the Old Mill District | 2026-11-29T11:00:00-08:00 | 2026-11-29T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-04/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-04T11:00:00-08:00 | 2026-12-04T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-05/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-05T11:00:00-08:00 | 2026-12-05T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-06/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-06T11:00:00-08:00 | 2026-12-06T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-11/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-11T11:00:00-08:00 | 2026-12-11T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-12/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-12T11:00:00-08:00 | 2026-12-12T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-13/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-13T11:00:00-08:00 | 2026-12-13T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-18/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-18T11:00:00-08:00 | 2026-12-18T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-19/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-19T11:00:00-08:00 | 2026-12-19T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-20/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-20T11:00:00-08:00 | 2026-12-20T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-21/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-21T11:00:00-08:00 | 2026-12-21T17:00:00-08:00"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/santaland-in-the-old-mill-district/2026-12-22/",
+          "quote": "SantaLand in the Old Mill District | 2026-12-22T11:00:00-08:00 | 2026-12-22T17:00:00-08:00"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.oldmilldistrict.com/",
+        "name": "Old Mill District"
+      },
+      "checkQuote": "SantaLand in the Old Mill District | 2026-11-27T11:00:00-08:00 | 2026-11-27T17:00:00-08:00"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:27.354Z",
+    "facts_changed_at": "2026-11-21T20:06:34.359Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 85,
+    "slug": "community-christmas-tree-lighting-brandis-square",
+    "kind": "annual",
+    "data": {
+      "url": "https://www.downtownbend.org/christmas",
+      "ages": null,
+      "what": "Families gather downtown to watch the big tree light up, snap their own photos with Santa and listen to choirs sing.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "end": "19:30",
+          "start": "17:00"
+        }
+      ],
+      "point": null,
+      "short": "Families watch the big tree light up and listen to choirs sing",
+      "title": "Community Christmas Tree Lighting",
+      "venue": {
+        "name": "Brandis Square",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "NW Wall St and NW Oregon Ave"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://www.downtownbend.org/christmas",
+          "quote": "CHRISTMAS TREE LIGHTING SATURDAY, DECEMBER 5TH, 2026 5pm-7:30pm (TREE WILL BE LIT APPX. 6PM) Brandis Square"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.downtownbend.org/christmas",
+          "quote": "CHRISTMAS TREE LIGHTING SATURDAY, DECEMBER 5TH, 2026 5pm-7:30pm (TREE WILL BE LIT APPX. 6PM) Brandis Square"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.downtownbend.org/",
+        "name": "Downtown Bend Business Association"
+      },
+      "checkQuote": "CHRISTMAS TREE LIGHTING SATURDAY, DECEMBER 5TH, 2026 5pm-7:30pm (TREE WILL BE LIT APPX. 6PM) Brandis Square"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:13.501Z",
+    "facts_changed_at": "2026-11-21T10:01:54.896Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 122,
+    "slug": "stargazing-at-sunriver-resort-the-backyard-at-sunriver-resort",
+    "kind": "series",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=stargazing-at-sunriver-resort-2e48f4dd",
+      "ages": null,
+      "what": "An observatory astronomy guide points out constellations with a green laser so families can find star patterns in the night sky.",
+      "dates": [
+        {
+          "day": "2026-11-27",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2026-12-04",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2026-12-11",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2026-12-18",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2027-01-01",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2027-01-08",
+          "end": "21:00",
+          "start": "20:00"
+        },
+        {
+          "day": "2027-01-15",
+          "end": "21:00",
+          "start": "20:00"
+        }
+      ],
+      "point": null,
+      "short": "Families find constellations in the night sky with an astronomy guide",
+      "title": "Stargazing at Sunriver Resort",
+      "venue": {
+        "name": "The Backyard at Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707",
+        "street": "17600 Center Dr"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-11-27": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2026-12-04": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2026-12-11": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2026-12-18": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2027-01-01": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2027-01-08": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        },
+        "2027-01-15": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Fridays from 8 pm - 9 pm"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2026-12-25, 2027-01-01, 2027-01-08, 2027-01-15"
+    },
+    "status": "scheduled",
+    "confirm": "unconfirmed",
+    "last_seen_at": "2026-11-27T11:20:38.954Z",
+    "facts_changed_at": "2026-11-29T11:20:23.633Z",
+    "state_changed_at": "2026-11-29T11:20:23.633Z"
+  },
+  {
+    "id": 73,
+    "slug": "advanced-art-teal-tea-art-lounge",
+    "kind": "series",
+    "data": {
+      "url": "https://www.bendteal.com/event-details/kids-advanced-art-22",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 8-12"],
+        "range": [9, 18]
+      },
+      "cost": {
+        "free": false,
+        "text": "$5 to $20",
+        "prices": [
+          {
+            "label": "Heart of Art ticket",
+            "amount": 5
+          },
+          {
+            "label": "standard",
+            "amount": 20
+          }
+        ]
+      },
+      "what": "Older kids pick up a new art technique each week, trying painting, drawing, sculpture and mixed media.",
+      "dates": [
+        {
+          "day": "2026-12-02",
+          "end": "16:00",
+          "start": "14:45"
+        },
+        {
+          "day": "2026-12-04",
+          "end": "10:45",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-09",
+          "end": "16:00",
+          "start": "14:45"
+        },
+        {
+          "day": "2026-12-11",
+          "end": "10:45",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-16",
+          "end": "16:00",
+          "start": "14:45"
+        },
+        {
+          "day": "2026-12-18",
+          "end": "10:45",
+          "start": "09:30"
+        }
+      ],
+      "point": null,
+      "short": "Older kids try painting, drawing, sculpture and mixed media",
+      "title": "Advanced Art",
+      "venue": {
+        "name": "TEAL Tea + Art Lounge",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "1024 NW Bond St, Suite 101"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-02": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-20",
+          "quote": "Dec 02, 2026, 2:45 PM - 4:00 PM"
+        },
+        "2026-12-04": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-25",
+          "quote": "Kids: Advanced Art | 2026-12-04T09:30:00-08:00 | 2026-12-04T10:45:00-08:00"
+        },
+        "2026-12-09": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-21",
+          "quote": "Kids: Advanced Art | 2026-12-09T14:45:00-08:00 | 2026-12-09T16:00:00-08:00"
+        },
+        "2026-12-11": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-26",
+          "quote": "Kids: Advanced Art | 2026-12-11T09:30:00-08:00 | 2026-12-11T10:45:00-08:00"
+        },
+        "2026-12-16": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-22",
+          "quote": "Dec 16, 2026, 2:45 PM – 4:00 PM"
+        },
+        "2026-12-18": {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-27",
+          "quote": "Dec 18, 2026, 9:30 AM – 10:45 AM"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-20",
+          "quote": "Dec 02, 2026, 2:45 PM - 4:00 PM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-20",
+          "quote": "New skills will be introduced and applied each week. Ages 9 thru teens"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-advanced-art-20",
+          "quote": "From $5.00 to $20.00"
+        }
+      ],
+      "ages_text": "Ages 9 thru teens",
+      "organizer": {
+        "url": "https://www.bendteal.com/",
+        "name": "TEAL Tea + Art Lounge"
+      },
+      "checkQuote": "Dec 02, 2026, 2:45 PM - 4:00 PM",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:24.462Z",
+    "facts_changed_at": "2026-11-23T03:38:45.357Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 42,
+    "slug": "sticker-creation-101-central-library-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.deschuteslibrary.org/calendar/",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [4, 99]
+      },
+      "what": "Kids turn their own drawings or paper scraps into winter stickers with help and supplies from the library.",
+      "dates": [
+        {
+          "day": "2026-12-04",
+          "end": "16:30",
+          "start": "15:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids turn their own drawings into winter stickers",
+      "title": "Sticker Creation 101",
+      "venue": {
+        "name": "Central Library",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "61956 SE Santorini St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-04": {
+          "url": "https://dpl.libnet.info/event/17627470",
+          "quote": "Sticker Creation 101 | 2026-12-04T15:00 | 2026-12-04T16:30"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://dpl.libnet.info/event/17627470",
+          "quote": "Sticker Creation 101 | 2026-12-04T15:00 | 2026-12-04T16:30"
+        },
+        {
+          "url": "https://dpl.libnet.info/event/17627470",
+          "quote": "This event is suitable for everyone ages 4+."
+        }
+      ],
+      "ages_text": "ages 4+",
+      "organizer": {
+        "url": "https://www.deschuteslibrary.org/",
+        "name": "Deschutes Public Library"
+      },
+      "checkQuote": "Sticker Creation 101 | 2026-12-04T15:00 | 2026-12-04T16:30",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:28.135Z",
+    "facts_changed_at": "2026-11-22T12:56:15.617Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 124,
+    "slug": "breakfast-with-santa-mcmenamins-old-st-francis-school",
+    "kind": "annual",
+    "data": {
+      "url": "https://www.mcmenamins.com/events/279269",
+      "ages": null,
+      "what": "Families sit down to a hot breakfast together while Santa makes the rounds, so little ones get a chat and a photo with him at the table.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "start": "09:00"
+        }
+      ],
+      "point": {
+        "lat": 44.0567,
+        "lng": -121.3148
+      },
+      "short": "Families sit down to a hot breakfast and kids chat with Santa",
+      "title": "Breakfast with Santa",
+      "venue": {
+        "lat": 44.0567,
+        "lng": -121.3148,
+        "name": "McMenamins Old St. Francis School",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "700 NW Bond St"
+      },
+      "annual": true,
+      "setting": "indoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://bendbuzz.com/events/breakfast-with-santa-2026-12-06",
+          "quote": "Breakfast with Santa | 2026-12-06T09:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/breakfast-with-santa-2026-12-06",
+          "quote": "Breakfast with Santa | 2026-12-06T09:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Breakfast with Santa | 2026-12-06T09:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:24.705Z",
+    "facts_changed_at": "2026-11-22T12:56:44.931Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 150,
+    "slug": "the-winter-lantern-tower-theatre",
+    "kind": "series",
+    "data": {
+      "url": "https://www.towertheatre.org/event/holiday-magic---the-winter-lantern---legend-of-caerwyn-12-5-26",
+      "ages": null,
+      "cost": {
+        "free": false,
+        "text": "$31 to $51, plus $8 preservation fee",
+        "prices": [
+          {
+            "label": "lowest seat",
+            "amount": 31
+          },
+          {
+            "label": "highest seat",
+            "amount": 51
+          },
+          {
+            "label": "preservation fee",
+            "amount": 8
+          }
+        ]
+      },
+      "what": "Families watch a community chorus stage a Celtic holiday legend, with carols, new songs, soloists and Irish dancers on the big stage.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-06",
+          "start": "15:00"
+        }
+      ],
+      "point": null,
+      "short": "Families watch a chorus stage a Celtic legend with Irish dancers",
+      "title": "The Winter Lantern: Legend of Caerwyn",
+      "venue": {
+        "name": "Tower Theatre",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "835 NW Wall St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://www.towertheatre.org/event/holiday-magic---the-winter-lantern---legend-of-caerwyn-12-5-26",
+          "quote": "Dec 5, 2026 @ 7:00 pm $31 - $51 (plus $8 Historic Preservation fee)"
+        },
+        "2026-12-06": {
+          "url": "https://www.towertheatre.org/event/the-winter-lantern-legend-of-caerwyn-12-6-26",
+          "quote": "Dec 6, 2026 @ 3:00 pm $31 - $51 (plus $8 Historic Preservation fee)"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.towertheatre.org/event/holiday-magic---the-winter-lantern---legend-of-caerwyn-12-5-26",
+          "quote": "Dec 5, 2026 @ 7:00 pm $31 - $51 (plus $8 Historic Preservation fee)"
+        },
+        {
+          "url": "https://www.towertheatre.org/event/the-winter-lantern-legend-of-caerwyn-12-6-26",
+          "quote": "Dec 6, 2026 @ 3:00 pm $31 - $51 (plus $8 Historic Preservation fee)"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.towertheatre.org/",
+        "name": "Tower Theatre"
+      },
+      "checkQuote": "Dec 5, 2026 @ 7:00 pm $31 - $51 (plus $8 Historic Preservation fee)"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:25.758Z",
+    "facts_changed_at": "2026-11-23T04:59:18.414Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 108,
+    "slug": "holiday-light-show-the-lodge-at-sunriver-resort-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=holiday-light-show-b0fb4369",
+      "ages": null,
+      "what": "Families bundle up in the lodge backyard to watch a light show set to holiday music, which runs three times every evening.",
+      "dates": [
+        {
+          "day": "2026-11-22",
+          "start": "17:30",
+          "end_day": "2027-01-02"
+        }
+      ],
+      "point": null,
+      "short": "Families watch a light show set to holiday music",
+      "title": "Holiday Light Show",
+      "venue": {
+        "name": "The Lodge at Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707",
+        "street": "17600 Center Dr"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-11-22": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "November 22, 2026 - January 2, 2027 | 5:30 pm, 6:30 pm, & 7:30 pm"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "November 22, 2026 - January 2, 2027 | 5:30 pm, 6:30 pm, & 7:30 pm"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "November 22, 2026 - January 2, 2027 | 5:30 pm, 6:30 pm, & 7:30 pm"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:15.499Z",
+    "facts_changed_at": "2026-11-21T20:06:42.377Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 109,
+    "slug": "gingerbread-junction-the-lodge-at-sunriver-resort",
+    "kind": "annual",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=gingerbread-junction-d149a7b9",
+      "ages": null,
+      "what": "Kids wander a room full of gingerbread houses built by local families and groups, then vote for their favorite creation.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end_day": "2027-01-05"
+        }
+      ],
+      "point": null,
+      "short": "Kids wander a room full of gingerbread houses built by local families",
+      "title": "Gingerbread Junction",
+      "venue": {
+        "name": "The Lodge at Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707",
+        "street": "17600 Center Dr"
+      },
+      "annual": true,
+      "setting": "indoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "On display in the Abbot Room at The Lodge from December 6 – January 5"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "On display in the Abbot Room at The Lodge from December 6 – January 5"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Gingerbread Junction | 2026-12-06"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "On display in the Abbot Room at The Lodge from December 6 – January 5"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:15.573Z",
+    "facts_changed_at": "2026-11-21T20:06:43.263Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 110,
+    "slug": "bend-christmas-parade-downtown-bend",
+    "kind": "annual",
+    "data": {
+      "url": "https://cascaderelays.com/events/bend-christmas-parade/",
+      "ages": null,
+      "what": "Floats, bands and holiday characters roll through downtown at midday while kids watch from the curb and wave to Santa at the end.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "start": "12:00"
+        }
+      ],
+      "point": null,
+      "short": "Floats, bands and holiday characters roll through downtown",
+      "title": "Bend Christmas Parade",
+      "venue": {
+        "name": "Downtown Bend",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "NW Wall St and NW Bond St"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://bendbuzz.com/events/bend-christmas-parade-2026-12-05",
+          "quote": "Bend Christmas Parade | 2026-12-05T12:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/bend-christmas-parade-2026-12-05",
+          "quote": "Bend Christmas Parade | 2026-12-05T12:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Bend Christmas Parade | 2026-12-05T12:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:22.365Z",
+    "facts_changed_at": "2026-11-21T20:08:06.011Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 4,
+    "slug": "crafternoon-central-library",
+    "kind": "series",
+    "data": {
+      "url": "https://www.deschuteslibrary.org/calendar/",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 0-3", "Ages 4-7"],
+        "range": [3, 5]
+      },
+      "what": "Little ones paint, color, glue and snip their way through a simple craft while working on shapes, colors and fine motor skills.",
+      "dates": [
+        {
+          "day": "2026-11-21",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-11-28",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-11-30",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-12-02",
+          "end": "12:40",
+          "start": "12:00"
+        },
+        {
+          "day": "2026-12-05",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-12-07",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-12-09",
+          "end": "12:40",
+          "start": "12:00"
+        },
+        {
+          "day": "2026-12-12",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-12-14",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2026-12-19",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-04",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-06",
+          "end": "12:40",
+          "start": "12:00"
+        },
+        {
+          "day": "2027-01-09",
+          "end": "14:00",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-11",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-13",
+          "end": "12:40",
+          "start": "12:00"
+        },
+        {
+          "day": "2027-01-16",
+          "end": "14:00",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-20",
+          "end": "12:40",
+          "start": "12:00"
+        },
+        {
+          "day": "2027-01-23",
+          "end": "14:00",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-25",
+          "end": "13:40",
+          "start": "13:00"
+        },
+        {
+          "day": "2027-01-27",
+          "end": "12:40",
+          "start": "12:00"
+        }
+      ],
+      "point": null,
+      "short": "Little ones paint, color, glue and snip through a simple craft",
+      "title": "Crafternoon",
+      "venue": {
+        "name": "Central Library",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "61956 SE Santorini St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-11-21": {
+          "url": "https://dpl.libnet.info/event/16861204",
+          "quote": "Saturday, November 21 1:00pm - 1:40pm"
+        },
+        "2026-11-28": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Nov 28 Children's Program Crafternoon 1:00 PM - 1:40 PM ● Central Library - Creative 1 (2nd Floor) Explore art and develop skills by making a simple craft."
+        },
+        "2026-11-30": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Nov 30 Children's Program Crafternoon 1:00 PM - 1:40 PM ● Central Library - Creative 1 (2nd Floor) Paint, draw, cut, glue...come try something new!"
+        },
+        "2026-12-02": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 2 Children's Program Crafternoon 12:00 PM - 12:40 PM ● Central Library - Creative 1 (2nd Floor) Explore art and develop skills by making a simple craft."
+        },
+        "2026-12-05": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 5 Children's Program Crafternoon 1:00 PM - 1:40 PM ● Central Library - Creative 1 (2nd Floor) Explore art and develop skills by making a simple craft."
+        },
+        "2026-12-07": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 7 Children's Program Crafternoon 1:00 PM - 1:40 PM ● Central Library - Creative 1 (2nd Floor) Paint, draw, cut, glue...come try something new!"
+        },
+        "2026-12-09": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 9 Children's Program Crafternoon 12:00 PM - 12:40 PM ● Central Library - Creative 1 (2nd Floor) Explore art and develop skills by making a simple craft."
+        },
+        "2026-12-12": {
+          "url": "https://dpl.libnet.info/event/16861207",
+          "quote": "Saturday, December 12 1:00pm - 1:40pm"
+        },
+        "2026-12-14": {
+          "url": "https://dpl.libnet.info/event/17354672",
+          "quote": "Monday, December 14 1:00pm - 1:40pm"
+        },
+        "2026-12-19": {
+          "url": "https://dpl.libnet.info/event/16861209",
+          "quote": "Saturday, December 19 1:00pm - 1:40pm"
+        },
+        "2027-01-04": {
+          "url": "https://dpl.libnet.info/event/16802277",
+          "quote": "2027-01-04 13:00:00 2027-01-04 13:40:00 America/Los_Angeles"
+        },
+        "2027-01-06": {
+          "url": "https://dpl.libnet.info/event/17804980",
+          "quote": "2027-01-06 12:00:00 2027-01-06 12:40:00 America/Los_Angeles"
+        },
+        "2027-01-09": {
+          "url": "https://dpl.libnet.info/event/17360471",
+          "quote": "2027-01-09 13:00:00 2027-01-09 14:00:00 America/Los_Angeles"
+        },
+        "2027-01-11": {
+          "url": "https://dpl.libnet.info/event/16802278",
+          "quote": "Monday, January 11 1:00pm - 1:40pm"
+        },
+        "2027-01-13": {
+          "url": "https://dpl.libnet.info/event/17804981",
+          "quote": "Wednesday, January 13 12:00pm - 12:40pm"
+        },
+        "2027-01-16": {
+          "url": "https://dpl.libnet.info/event/17360472",
+          "quote": "Saturday, January 16 1:00pm - 2:00pm"
+        },
+        "2027-01-20": {
+          "url": "https://dpl.libnet.info/event/17804982",
+          "quote": "Wednesday, January 20 12:00pm - 12:40pm"
+        },
+        "2027-01-23": {
+          "url": "https://dpl.libnet.info/event/17360473",
+          "quote": "Saturday, January 23 1:00pm - 2:00pm"
+        },
+        "2027-01-25": {
+          "url": "https://dpl.libnet.info/event/16802280",
+          "quote": "Monday, January 25 1:00pm - 1:40pm"
+        },
+        "2027-01-27": {
+          "url": "https://dpl.libnet.info/event/17804983",
+          "quote": "Wednesday, January 27 12:00pm - 12:40pm"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://dpl.libnet.info/event/17804983",
+          "quote": "Wednesday, January 27 12:00pm - 12:40pm"
+        },
+        {
+          "url": "https://dpl.libnet.info/event/17804983",
+          "quote": "Designed for ages 3-5, but all are welcome."
+        }
+      ],
+      "ages_text": "ages 3-5",
+      "organizer": {
+        "url": "https://www.deschuteslibrary.org/",
+        "name": "Deschutes Public Library"
+      },
+      "checkQuote": "Wednesday, January 27 12:00pm - 12:40pm",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:35.034Z",
+    "facts_changed_at": "2026-11-29T13:00:50.287Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 101,
+    "slug": "menorah-lighting-old-mill-district-center-plaza",
+    "kind": "annual",
+    "data": {
+      "url": "https://www.oldmilldistrict.com/event/menorah-lighting/",
+      "ages": null,
+      "what": "Families gather on the plaza to watch a giant menorah lit for Chanukah, with live music, snacks and a chance to learn about the Festival of Lights.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end": "18:00",
+          "start": "16:00"
+        }
+      ],
+      "point": null,
+      "short": "Families watch a giant menorah lit for Chanukah, with live music",
+      "title": "Menorah Lighting",
+      "venue": {
+        "name": "Old Mill District Center Plaza",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "520 SW Powerhouse Dr"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://www.oldmilldistrict.com/event/menorah-lighting/",
+          "quote": "Menorah Lighting | 2026-12-06T16:00:00-08:00 | 2026-12-06T18:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.oldmilldistrict.com/event/menorah-lighting/",
+          "quote": "Menorah Lighting | 2026-12-06T16:00:00-08:00 | 2026-12-06T18:00:00-08:00"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.oldmilldistrict.com/",
+        "name": "Old Mill District"
+      },
+      "checkQuote": "Menorah Lighting | 2026-12-06T16:00:00-08:00 | 2026-12-06T18:00:00-08:00"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:33.063Z",
+    "facts_changed_at": "2026-11-21T20:06:36.150Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 155,
+    "slug": "ugly-christmas-sweater-5k-the-barn-in-sisters",
+    "kind": "annual",
+    "data": {
+      "url": "https://runsignup.com/Race/OR/Sisters/UglyChristmasSweater5k2",
+      "ages": null,
+      "what": "Families run or walk a festive loop through Sisters in their silliest holiday sweaters, and little ones get a short dash of their own.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "start": "10:00"
+        }
+      ],
+      "point": null,
+      "short": "Families run or walk through Sisters in silliest holiday sweaters",
+      "title": "Ugly Christmas Sweater 5K",
+      "venue": {
+        "name": "The Barn in Sisters",
+        "town": "Sisters",
+        "postal": "97759",
+        "street": "171 E Main Ave"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://bendbuzz.com/events/ugly-christmas-sweater-5k-2026-12-05",
+          "quote": "Ugly Christmas Sweater 5K | 2026-12-05T10:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/ugly-christmas-sweater-5k-2026-12-05",
+          "quote": "Ugly Christmas Sweater 5K | 2026-12-05T10:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Ugly Christmas Sweater 5K | 2026-12-05T10:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:30.205Z",
+    "facts_changed_at": "2026-11-23T12:57:58.417Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 43,
+    "slug": "kids-entrepreneur-holiday-market-central-library-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.deschuteslibrary.org/calendar/",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [7, 17]
+      },
+      "what": "Young sellers run their own booths with handmade goods, and families stroll, shop and cheer them on.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end": "16:00",
+          "start": "13:00"
+        }
+      ],
+      "point": null,
+      "short": "Young sellers run their own booths with handmade goods",
+      "title": "Kids' Entrepreneur Holiday Market",
+      "venue": {
+        "name": "Central Library",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "61956 SE Santorini St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://dpl.libnet.info/event/17664840",
+          "quote": "Sunday, December 06 1:00pm - 4:00pm"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://dpl.libnet.info/event/17664840",
+          "quote": "Sunday, December 06 1:00pm - 4:00pm"
+        },
+        {
+          "url": "https://dpl.libnet.info/event/17664840",
+          "quote": "The Kids' Entrepreneur Market (KEM) gives young entrepreneurs ages 7-17 the opportunity to turn their ideas and creativity into real-world businesses."
+        }
+      ],
+      "ages_text": "ages 7-17",
+      "organizer": {
+        "url": "https://www.deschuteslibrary.org/",
+        "name": "Deschutes Public Library"
+      },
+      "checkQuote": "Sunday, December 06 1:00pm - 4:00pm",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:33.053Z",
+    "facts_changed_at": "2026-11-25T12:56:00.640Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 111,
+    "slug": "mistletoe-miler-bend-brewing-co",
+    "kind": "annual",
+    "data": {
+      "url": "https://cascaderelays.com/events/mistletoe-miler/",
+      "ages": null,
+      "what": "An untimed three-mile holiday fun run and walk downtown where families dress up in festive gear and stop at photo spots before the parade.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "start": "09:30"
+        }
+      ],
+      "point": null,
+      "short": "A three-mile holiday fun run and walk in festive gear",
+      "title": "Mistletoe Miler",
+      "venue": {
+        "name": "Bend Brewing Co.",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "1019 NW Brooks St"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://bendbuzz.com/events/mistletoe-miler-2026-12-05",
+          "quote": "Mistletoe Miler | 2026-12-05T09:30:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/mistletoe-miler-2026-12-05",
+          "quote": "Mistletoe Miler | 2026-12-05T09:30:00-08:00"
+        }
+      ],
+      "checkQuote": "Mistletoe Miler | 2026-12-05T09:30:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:22.970Z",
+    "facts_changed_at": "2026-11-21T20:08:06.902Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 118,
+    "slug": "planetarium-shows-at-sunriver-resort-sunriver-resort",
+    "kind": "series",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=planetarium-shows-at-sunriver-resort-00ebd445",
+      "ages": null,
+      "cost": {
+        "free": false,
+        "text": "$10 per person",
+        "prices": [
+          {
+            "label": "per person",
+            "amount": 10
+          }
+        ]
+      },
+      "what": "Kids crawl into an inflatable dome for a guided 25-minute tour of the planets and night sky led by an observatory interpreter.",
+      "dates": [
+        {
+          "day": "2026-11-27",
+          "start": "17:00"
+        },
+        {
+          "day": "2026-11-27",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-04",
+          "start": "17:00"
+        },
+        {
+          "day": "2026-12-04",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-11",
+          "start": "17:00"
+        },
+        {
+          "day": "2026-12-11",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-18",
+          "start": "17:00"
+        },
+        {
+          "day": "2026-12-18",
+          "start": "17:30"
+        },
+        {
+          "day": "2027-01-08",
+          "start": "17:00"
+        },
+        {
+          "day": "2027-01-08",
+          "start": "17:30"
+        },
+        {
+          "day": "2027-01-15",
+          "start": "17:00"
+        },
+        {
+          "day": "2027-01-15",
+          "start": "17:30"
+        }
+      ],
+      "point": null,
+      "short": "Kids crawl into an inflatable dome for a tour of the night sky",
+      "title": "Planetarium Shows at Sunriver Resort",
+      "venue": {
+        "name": "Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-11-27": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        "2026-12-04": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        "2026-12-11": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        "2026-12-18": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        "2027-01-08": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        "2027-01-15": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "There will be two shows every Friday evening at 5:00 pm and 5:30 pm."
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Sign up today to reserve your spot! $10/person"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "Planetarium Shows at Sunriver Resort | 2026-11-27, 2026-12-04, 2026-12-11, 2026-12-18, 2027-01-08, 2027-01-15, 2027-01-22, 2027-01-29, 2027-02-12, 2027-02-19, 2027-02-26, 2027-03-05, 2027-03-12, 2027-03-19, 2027-03-26, 2027-04-02, 2027-04-09, 2027-04-16, 2027-04-23, 2027-04-30, 2027-05-07, 2027-05-14"
+    },
+    "status": "scheduled",
+    "confirm": "unconfirmed",
+    "last_seen_at": "2026-11-26T11:20:37.660Z",
+    "facts_changed_at": "2026-11-28T11:20:24.819Z",
+    "state_changed_at": "2026-11-28T11:20:24.819Z"
+  },
+  {
+    "id": 166,
+    "slug": "ugly-sweater-skate-brasada-ranch-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.brasadaranch.com/holidays.htm",
+      "ages": null,
+      "what": "Families pull on their wildest holiday sweaters and skate the outdoor rink, hoping to win a prize for the ugliest one.",
+      "dates": [
+        {
+          "day": "2026-12-06",
+          "end": "21:00",
+          "start": "13:00"
+        }
+      ],
+      "point": null,
+      "short": "Families skate the outdoor rink in their wildest holiday sweaters",
+      "title": "Ugly Sweater Skate",
+      "venue": {
+        "name": "Brasada Ranch",
+        "town": "Powell Butte",
+        "postal": "97753",
+        "street": "16986 SW Brasada Ranch Rd"
+      },
+      "setting": "outdoor",
+      "targets": {
+        "2026-12-06": {
+          "url": "https://bendbuzz.com/events/ugly-sweater-skate-2026-12-06",
+          "quote": "Ugly Sweater Skate | 2026-12-06T13:00:00-08:00 | 2026-12-06T21:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/ugly-sweater-skate-2026-12-06",
+          "quote": "Ugly Sweater Skate | 2026-12-06T13:00:00-08:00 | 2026-12-06T21:00:00-08:00"
+        }
+      ],
+      "checkQuote": "Ugly Sweater Skate | 2026-12-06T13:00:00-08:00 | 2026-12-06T21:00:00-08:00",
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:33.478Z",
+    "facts_changed_at": "2026-11-27T12:55:16.630Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 123,
+    "slug": "letters-to-santa-old-mill-district",
+    "kind": "annual",
+    "data": {
+      "url": "https://www.oldmilldistrict.com/event/letters-to-santa/",
+      "ages": null,
+      "what": "Kids write out their holiday wish lists and drop them in one of three special mailboxes around the district so Santa can mail back a reply.",
+      "dates": [
+        {
+          "day": "2026-11-27",
+          "end_day": "2026-12-13"
+        }
+      ],
+      "point": {
+        "lat": 44.0457,
+        "lng": -121.3152
+      },
+      "short": "Kids drop their wish lists in special mailboxes for Santa",
+      "title": "Letters to Santa",
+      "venue": {
+        "lat": 44.0457,
+        "lng": -121.3152,
+        "name": "Old Mill District",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "520 SW Powerhouse Dr"
+      },
+      "annual": true,
+      "setting": "outdoor",
+      "targets": {
+        "2026-11-27": {
+          "url": "https://www.oldmilldistrict.com/event/letters-to-santa/",
+          "quote": "Nov. 27 – Dec. 13"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.oldmilldistrict.com/event/letters-to-santa/",
+          "quote": "Nov. 27 – Dec. 13"
+        },
+        {
+          "url": "https://www.oldmilldistrict.com/event/letters-to-santa/",
+          "quote": "Letters to Santa | 2026-11-27T00:00:00-08:00 | 2026-12-13T23:59:59-08:00"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.oldmilldistrict.com/",
+        "name": "Old Mill District"
+      },
+      "checkQuote": "Nov. 27 – Dec. 13"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:30.534Z",
+    "facts_changed_at": "2026-11-22T12:56:44.051Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 134,
+    "slug": "lego-hour-jefferson-county-library-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.jcld.org/2026-12-04-lego-hour",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [6, 13]
+      },
+      "what": "Kids build a miniature LEGO hockey rink, then test their goals and shots in a hands-on engineering challenge.",
+      "dates": [
+        {
+          "day": "2026-12-04",
+          "start": "15:30"
+        }
+      ],
+      "point": null,
+      "short": "Kids build a miniature LEGO hockey rink and test their shots",
+      "title": "LEGO Hour",
+      "venue": {
+        "name": "Jefferson County Library",
+        "town": "Madras",
+        "postal": "97741",
+        "street": "241 SE 7th St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-04": {
+          "url": "https://www.jcld.org/2026-12-04-lego-hour",
+          "quote": "Dec 4 2026 3:30 PM LEGO Hour"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.jcld.org/2026-12-04-lego-hour",
+          "quote": "Dec 4 2026 3:30 PM LEGO Hour"
+        },
+        {
+          "url": "https://www.jcld.org/2026-12-04-lego-hour",
+          "quote": "Audience: Ages 6-13"
+        }
+      ],
+      "ages_text": "Ages 6-13",
+      "organizer": {
+        "url": "https://www.jcld.org/",
+        "name": "Jefferson County Library District"
+      },
+      "checkQuote": "Dec 4 2026 3:30 PM LEGO Hour"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:27.342Z",
+    "facts_changed_at": "2026-11-23T03:50:54.429Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 125,
+    "slug": "ebenezer-scrooge-s-big-bend-christmas-show-cascades-theatrical-company-2026",
+    "kind": "series",
+    "data": {
+      "url": "https://cascadestheatrical.org/production/ebenezer-scrooges-big-bend-christmas-show/",
+      "ages": {
+        "kids": true,
+        "tags": ["All ages"],
+        "range": null
+      },
+      "what": "A silly, song-filled local spin on the Christmas Carol story where kids help make the sound effects and everyone joins a big carol at the end.",
+      "dates": [
+        {
+          "day": "2026-12-03",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-04",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-05",
+          "start": "14:00"
+        },
+        {
+          "day": "2026-12-05",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-06",
+          "start": "14:00"
+        },
+        {
+          "day": "2026-12-10",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-11",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-12",
+          "start": "14:00"
+        },
+        {
+          "day": "2026-12-12",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-13",
+          "start": "14:00"
+        },
+        {
+          "day": "2026-12-17",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-18",
+          "start": "19:30"
+        },
+        {
+          "day": "2026-12-19",
+          "start": "14:00"
+        },
+        {
+          "day": "2026-12-19",
+          "start": "19:30"
+        }
+      ],
+      "point": {
+        "lat": 44.059,
+        "lng": -121.3108
+      },
+      "short": "Kids help make the sound effects in a silly Christmas Carol story",
+      "title": "Ebenezer Scrooge’s Big Bend Christmas Show",
+      "venue": {
+        "lat": 44.059,
+        "lng": -121.3108,
+        "name": "Cascades Theatrical Company",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "148 NW Greenwood Ave"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-03": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-03",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-03T19:30:00-08:00"
+        },
+        "2026-12-04": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-04",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-04T19:30:00-08:00"
+        },
+        "2026-12-05": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-05-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-05T14:00:00-08:00"
+        },
+        "2026-12-06": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-06",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-06T14:00:00-08:00"
+        },
+        "2026-12-10": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-10",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-10T19:30:00-08:00"
+        },
+        "2026-12-11": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-11",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-11T19:30:00-08:00"
+        },
+        "2026-12-12": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-12-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-12T14:00:00-08:00"
+        },
+        "2026-12-13": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-13",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-13T14:00:00-08:00"
+        },
+        "2026-12-17": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-17",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-17T19:30:00-08:00"
+        },
+        "2026-12-18": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-18",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-18T19:30:00-08:00"
+        },
+        "2026-12-19": {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-19-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-19T14:00:00-08:00"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-04",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-04T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-05-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-05T14:00:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-05-1930",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-05T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-06",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-06T14:00:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-10",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-10T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-11",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-11T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-12-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-12T14:00:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-12-1930",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-12T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-13",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-13T14:00:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-17",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-17T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-18",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-18T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-19-1400",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-19T14:00:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-19-1930",
+          "quote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-19T19:30:00-08:00"
+        },
+        {
+          "url": "https://bendbuzz.com/events/ebenezer-scrooges-big-bend-christmas-show-2026-12-05-1400",
+          "quote": "About 90 minutes with no intermission, and good for all ages."
+        }
+      ],
+      "ages_text": "all ages",
+      "checkQuote": "Ebenezer Scrooge's Big Bend Christmas Show | 2026-12-04T19:30:00-08:00",
+      "statusByDay": {},
+      "verified_via": "listing"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:25.413Z",
+    "facts_changed_at": "2026-11-23T03:42:17.532Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 77,
+    "slug": "celebrate-walt-disney-teal-tea-art-lounge-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.bendteal.com/event-details/kids-disney",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [7, 18]
+      },
+      "cost": {
+        "free": false,
+        "text": "$20 to $40",
+        "prices": [
+          {
+            "label": "accessible ticket",
+            "amount": 20
+          },
+          {
+            "label": "pay-it-forward ticket",
+            "amount": 40
+          }
+        ]
+      },
+      "what": "Kids learn to draw cartoon characters in a classic animation style during a birthday-themed art class.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "end": "11:00",
+          "start": "10:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids learn to draw cartoon characters in a classic animation style",
+      "title": "Celebrate Walt Disney",
+      "venue": {
+        "name": "TEAL Tea + Art Lounge",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "1024 NW Bond St, Suite 101"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://www.bendteal.com/event-details/kids-disney",
+          "quote": "Dec 05, 2026, 10:00 AM - 11:00 AM"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney",
+          "quote": "Dec 05, 2026, 10:00 AM - 11:00 AM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney",
+          "quote": "Celebrate Walt Disney's Birthday in this colorful art class. Ages 7 thru teens"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney",
+          "quote": "From $20.00 to $40.00"
+        }
+      ],
+      "ages_text": "Ages 7 thru teens",
+      "organizer": {
+        "url": "https://www.bendteal.com/",
+        "name": "TEAL"
+      },
+      "checkQuote": "Dec 05, 2026, 10:00 AM - 11:00 AM",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:24.378Z",
+    "facts_changed_at": "2026-11-23T03:38:46.544Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 106,
+    "slug": "story-time-with-mrs-claus-the-lodge-at-sunriver-resort",
+    "kind": "series",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=story-time-with-mrs-claus-20920aba",
+      "ages": null,
+      "what": "Mrs. Claus reads classic holiday picture books to kids gathered by the big fireplace in the lodge living room, and families can snap photos.",
+      "dates": [
+        {
+          "day": "2026-12-04",
+          "start": "17:00"
+        },
+        {
+          "day": "2026-12-04",
+          "start": "18:00"
+        },
+        {
+          "day": "2026-12-13",
+          "start": "11:00"
+        },
+        {
+          "day": "2026-12-20",
+          "start": "11:00"
+        }
+      ],
+      "point": null,
+      "short": "Mrs. Claus reads holiday picture books by the big fireplace",
+      "title": "Story Time with Mrs. Claus",
+      "venue": {
+        "name": "The Lodge at Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707",
+        "street": "17600 Center Dr"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-04": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Story Time with Mrs. Claus | 2026-12-04, 2026-12-13, 2026-12-20"
+        },
+        "2026-12-13": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Story Time with Mrs. Claus | 2026-12-04, 2026-12-13, 2026-12-20"
+        },
+        "2026-12-20": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Story Time with Mrs. Claus | 2026-12-04, 2026-12-13, 2026-12-20"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Story Time with Mrs. Claus | 2026-12-04, 2026-12-13, 2026-12-20"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Friday, December 4, 2026, from 5 pm & 6 pm"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "Sunday, December 13 & 20, 2026, from 11 am"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "Story Time with Mrs. Claus | 2026-12-04, 2026-12-13, 2026-12-20"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:15.499Z",
+    "facts_changed_at": "2026-11-21T20:06:40.595Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 119,
+    "slug": "the-lodge-holiday-movie-night-the-lodge-at-sunriver-resort",
+    "kind": "series",
+    "data": {
+      "url": "https://www.sunriverresort.com/things-to-do?experienceId=the-lodge-holiday-movie-night-aabcfe68",
+      "ages": null,
+      "what": "Families settle into the lodge with snacks to watch a classic holiday movie together on the big screen, with matinee and evening showings.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-05",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-12",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-12",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-19",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-19",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-20",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-20",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-21",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-21",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-22",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-22",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-23",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-23",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-24",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-24",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-25",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-25",
+          "start": "19:00"
+        },
+        {
+          "day": "2026-12-26",
+          "start": "15:30"
+        },
+        {
+          "day": "2026-12-26",
+          "start": "19:00"
+        }
+      ],
+      "point": null,
+      "short": "Families watch a classic holiday movie together on the big screen",
+      "title": "The Lodge Holiday Movie Night",
+      "venue": {
+        "name": "The Lodge at Sunriver Resort",
+        "town": "Sunriver",
+        "postal": "97707",
+        "street": "17600 Center Dr"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-12": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-19": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-20": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-21": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-22": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-23": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-24": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-25": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        "2026-12-26": {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+        },
+        {
+          "url": "https://api.live.onaws.letsway.com/v1/catalogs/01a11cd6-0ade-73ca-9fb6-f740033680b5/items?limit=100",
+          "quote": "December 5, 12 & 19-26, 2026 at 3:30 pm & 7 pm"
+        }
+      ],
+      "organizer": {
+        "url": "https://www.sunriverresort.com/",
+        "name": "Sunriver Resort"
+      },
+      "checkQuote": "The Lodge Holiday Movie Night | 2026-12-05, 2026-12-12, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22, 2026-12-23, 2026-12-24, 2026-12-25, 2026-12-26"
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:15.790Z",
+    "facts_changed_at": "2026-11-21T20:13:22.064Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 76,
+    "slug": "disney-princess-tea-party-teal-tea-art-lounge-2026",
+    "kind": "one_off",
+    "data": {
+      "url": "https://www.bendteal.com/event-details/kids-disney-princess-tea-party",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 4-7", "Ages 8-12"],
+        "range": [5, 99]
+      },
+      "cost": {
+        "free": false,
+        "text": "$40 per person",
+        "prices": [
+          {
+            "label": "per person",
+            "amount": 40
+          }
+        ]
+      },
+      "what": "Kids dress up as their favorite princess for a fancy tea party with mini pastries, cupcakes and paper crowns.",
+      "dates": [
+        {
+          "day": "2026-12-05",
+          "end": "14:00",
+          "start": "13:00"
+        }
+      ],
+      "point": null,
+      "short": "Kids dress up as a favorite princess for a fancy tea party",
+      "title": "Disney Princess Tea Party",
+      "venue": {
+        "name": "TEAL Tea + Art Lounge",
+        "town": "Bend",
+        "postal": "97703",
+        "street": "1024 NW Bond St, Suite 101"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-12-05": {
+          "url": "https://www.bendteal.com/event-details/kids-disney-princess-tea-party",
+          "quote": "Dec 05, 2026, 1:00 PM - 2:00 PM"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney-princess-tea-party",
+          "quote": "Dec 05, 2026, 1:00 PM - 2:00 PM"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney-princess-tea-party",
+          "quote": "Celebrate Walt Disney's Birthday with this princess tea party. Ages 5 and up"
+        },
+        {
+          "url": "https://www.bendteal.com/event-details/kids-disney-princess-tea-party",
+          "quote": "$40.00 +$1.00 ticket service fee"
+        }
+      ],
+      "ages_text": "Ages 5 and up",
+      "organizer": {
+        "url": "https://www.bendteal.com/",
+        "name": "TEAL"
+      },
+      "checkQuote": "Dec 05, 2026, 1:00 PM - 2:00 PM",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:30.618Z",
+    "facts_changed_at": "2026-11-23T03:39:03.218Z",
+    "state_changed_at": null
+  },
+  {
+    "id": 3,
+    "slug": "family-story-time-central-library",
+    "kind": "series",
+    "data": {
+      "url": "https://www.deschuteslibrary.org/calendar/",
+      "ages": {
+        "kids": true,
+        "tags": ["Ages 0-3", "Ages 4-7"],
+        "range": [0, 5]
+      },
+      "what": "Little kids and their grown-ups share picture books, sing songs and do action rhymes together in a short, lively circle.",
+      "dates": [
+        {
+          "day": "2026-11-21",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2026-11-30",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-11-30",
+          "end": "17:55",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-02",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-03",
+          "end": "09:50",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-05",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2026-12-07",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-07",
+          "end": "17:55",
+          "start": "17:30"
+        },
+        {
+          "day": "2026-12-09",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-12",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2026-12-14",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-17",
+          "end": "09:50",
+          "start": "09:30"
+        },
+        {
+          "day": "2026-12-19",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2027-01-04",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-06",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-07",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-09",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2027-01-11",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-13",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-16",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2027-01-20",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-21",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-23",
+          "end": "10:55",
+          "start": "10:30"
+        },
+        {
+          "day": "2027-01-25",
+          "end": "10:00",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-27",
+          "end": "09:55",
+          "start": "09:30"
+        },
+        {
+          "day": "2027-01-28",
+          "end": "10:00",
+          "start": "09:30"
+        }
+      ],
+      "point": null,
+      "short": "Little kids and grown-ups share picture books, songs and rhymes",
+      "title": "Family Story Time",
+      "venue": {
+        "name": "Central Library",
+        "town": "Bend",
+        "postal": "97702",
+        "street": "61956 SE Santorini St"
+      },
+      "setting": "indoor",
+      "targets": {
+        "2026-11-21": {
+          "url": "https://dpl.libnet.info/event/16862852",
+          "quote": "Saturday, November 21 10:30am - 10:55am"
+        },
+        "2026-11-30": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Nov 30 Story Time Family Story Time 9:30 AM - 10:00 AM ● Central Library - Youth Programing (2nd Floor) Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-02": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 2 Story Time Family Story Time 9:30 AM - 9:55 AM ● Central Library - Youth Programing (2nd Floor) Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-03": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 3 Family Program Story Time Family Story Time 9:30 AM - 9:50 AM ● Central Library Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-05": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 5 Family Program Story Time Family Story Time 10:30 AM - 10:55 AM ● Central Library - Youth Programing (2nd Floor) Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-07": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 7 Story Time Family Story Time 9:30 AM - 10:00 AM ● Central Library - Youth Programing (2nd Floor) Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-09": {
+          "url": "https://www.deschuteslibrary.org/kids/programs",
+          "quote": "Dec 9 Story Time Family Story Time 9:30 AM - 9:55 AM ● Central Library - Youth Programing (2nd Floor) Interactive story time with books, songs and rhymes. 0-5 yrs."
+        },
+        "2026-12-12": {
+          "url": "https://dpl.libnet.info/event/16862854",
+          "quote": "Saturday, December 12 10:30am - 10:55am"
+        },
+        "2026-12-14": {
+          "url": "https://dpl.libnet.info/event/17354598",
+          "quote": "Monday, December 14 9:30am - 10:00am"
+        },
+        "2026-12-17": {
+          "url": "https://dpl.libnet.info/event/16786561",
+          "quote": "Thursday, December 17 9:30am - 9:50am"
+        },
+        "2026-12-19": {
+          "url": "https://dpl.libnet.info/event/16862855",
+          "quote": "Saturday, December 19 10:30am - 10:55am"
+        },
+        "2027-01-04": {
+          "url": "https://dpl.libnet.info/event/17365914",
+          "quote": "2027-01-04 09:30:00 2027-01-04 10:00:00 America/Los_Angeles"
+        },
+        "2027-01-06": {
+          "url": "https://dpl.libnet.info/event/17804906",
+          "quote": "2027-01-06 09:30:00 2027-01-06 09:55:00 America/Los_Angeles"
+        },
+        "2027-01-07": {
+          "url": "https://dpl.libnet.info/event/17940455",
+          "quote": "2027-01-07 09:30:00 2027-01-07 10:00:00 America/Los_Angeles"
+        },
+        "2027-01-09": {
+          "url": "https://dpl.libnet.info/event/17359923",
+          "quote": "2027-01-09 10:30:00 2027-01-09 10:55:00 America/Los_Angeles"
+        },
+        "2027-01-11": {
+          "url": "https://dpl.libnet.info/event/17365915",
+          "quote": "Monday, January 11 9:30am - 10:00am"
+        },
+        "2027-01-13": {
+          "url": "https://dpl.libnet.info/event/17804907",
+          "quote": "Wednesday, January 13 9:30am - 9:55am"
+        },
+        "2027-01-16": {
+          "url": "https://dpl.libnet.info/event/17359924",
+          "quote": "Saturday, January 16 10:30am - 10:55am"
+        },
+        "2027-01-20": {
+          "url": "https://dpl.libnet.info/event/17804908",
+          "quote": "Wednesday, January 20 9:30am - 9:55am"
+        },
+        "2027-01-21": {
+          "url": "https://dpl.libnet.info/event/17940456",
+          "quote": "Thursday, January 21 9:30am - 10:00am"
+        },
+        "2027-01-23": {
+          "url": "https://dpl.libnet.info/event/17359925",
+          "quote": "Saturday, January 23 10:30am - 10:55am"
+        },
+        "2027-01-25": {
+          "url": "https://dpl.libnet.info/event/17365916",
+          "quote": "Monday, January 25 9:30am - 10:00am"
+        },
+        "2027-01-27": {
+          "url": "https://dpl.libnet.info/event/17804909",
+          "quote": "Wednesday, January 27 9:30am - 9:55am"
+        },
+        "2027-01-28": {
+          "url": "https://dpl.libnet.info/event/17940457",
+          "quote": "Thursday, January 28 9:30am - 10:00am"
+        }
+      },
+      "evidence": [
+        {
+          "url": "https://dpl.libnet.info/event/17940457",
+          "quote": "Thursday, January 28 9:30am - 10:00am"
+        },
+        {
+          "url": "https://dpl.libnet.info/event/17940457",
+          "quote": "Interactive story time with books, songs and rhymes. 0-5 yrs."
+        }
+      ],
+      "ages_text": "0-5 yrs.",
+      "organizer": {
+        "url": "https://www.deschuteslibrary.org/",
+        "name": "Deschutes Public Library"
+      },
+      "checkQuote": "Thursday, January 28 9:30am - 10:00am",
+      "statusByDay": {}
+    },
+    "status": "scheduled",
+    "confirm": "ok",
+    "last_seen_at": "2026-12-02T11:20:42.593Z",
+    "facts_changed_at": "2026-11-30T13:01:22.940Z",
+    "state_changed_at": null
+  }
+]

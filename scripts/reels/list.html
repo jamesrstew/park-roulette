@@ -1,0 +1,735 @@
+<!doctype html>
+<!--
+  The list reel's overlay ("This weekend with kids", docs/reels.md "The
+  list reel"). The renderer (render-list.mts) opens it, calls
+  setup(view, icons), then draw(state) per distinct frame and screenshots
+  it with a transparent background: ffmpeg lays it over the B-roll. The
+  drafter calls measure() to fit names and pages with these same fonts.
+  1080 x 1920; all ink stays in x 96..904, y 262..1556. Gochi Hand for
+  titles and names, Shantell Sans for everything else and every numeral.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Shantell+Sans:wght@500;600;700;800&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      @font-face {
+        font-family: "Gochi";
+        src: url("../../public/fonts/GochiHand-Regular.ttf");
+      }
+      :root {
+        --ink: #2b2a33;
+        --paper: #fffaf0;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        background: transparent;
+        overflow: hidden;
+      }
+      body {
+        font-family: "Shantell Sans", sans-serif;
+        color: var(--ink);
+      }
+      #page {
+        position: absolute;
+        inset: 0;
+      }
+      .layer {
+        position: absolute;
+        inset: 0;
+      }
+      /* a numeral inside Gochi: Shantell Sans (Gochi's 1 reads as a 7) */
+      .nf {
+        font-family: "Shantell Sans";
+        font-weight: 700;
+        font-size: 0.8em;
+        position: relative;
+        top: 0.04em;
+      }
+      .wob {
+        filter: url(#wob);
+      }
+
+      /* ---- the ink scrims over full-bleed B-roll (hook and end) ---- */
+      /* pages and the end card: the B-roll a little darker (15% ink) */
+      .dim {
+        position: absolute;
+        inset: 0;
+        background: #2b2a3326;
+      }
+      .scrim-top,
+      .scrim-bottom {
+        position: absolute;
+        left: 0;
+        right: 0;
+      }
+      .scrim-top {
+        top: 0;
+        height: 300px;
+        background: linear-gradient(#2b2a334d, #2b2a3300);
+      }
+      .scrim-bottom {
+        bottom: 0;
+        height: 400px;
+        background: linear-gradient(#2b2a3300, #2b2a334d);
+      }
+
+      /* ---- paper: chips and cards ---- */
+      .paper {
+        background: var(--paper);
+        border: 5px solid var(--ink);
+        border-radius: 26px 12px 30px 14px;
+        box-shadow: 8px 10px 0 #2b2a3333;
+      }
+      .tape {
+        position: absolute;
+        width: 150px;
+        height: 44px;
+        background: #f7c933b3;
+      }
+
+      /* ---- the hook ---- */
+      .hook {
+        position: absolute;
+        left: 96px;
+        width: 808px;
+        top: 330px;
+        height: 1150px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 34px;
+      }
+      .count {
+        position: relative;
+        width: 440px;
+        height: 400px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .count .disc {
+        position: absolute;
+        inset: 30px 40px;
+        border-radius: 50% 46% 52% 48%;
+        background: #fffaf0f0;
+      }
+      .count .num {
+        position: relative;
+        font-weight: 800;
+        font-size: 280px;
+        line-height: 1;
+        letter-spacing: -12px;
+        margin-top: -20px;
+      }
+      .count svg {
+        position: absolute;
+        inset: 0;
+        overflow: visible;
+        opacity: 0.85;
+      }
+      .teaser {
+        margin-top: 14px;
+        font-family: "Shantell Sans";
+        font-weight: 600;
+        font-size: 42px;
+        line-height: 1.2;
+        white-space: normal;
+        color: #2b2a33d9;
+        max-width: 740px;
+        margin-left: auto;
+        margin-right: auto;
+      }
+      .hookline {
+        position: relative;
+        padding: 16px 24px 24px;
+        font-family: Gochi;
+        font-size: 84px;
+        line-height: 1.02;
+        text-align: center;
+        white-space: nowrap;
+        transform: rotate(-1deg);
+      }
+      .dates {
+        padding: 6px 34px 12px;
+        font-weight: 600;
+        font-size: 48px;
+        line-height: 1.2;
+        white-space: nowrap;
+        background: var(--paper);
+        border: 5px solid #e5432f;
+        border-radius: 999px;
+        transform: rotate(1.5deg);
+      }
+
+      /* ---- the header: a small tab over the panel, kept through the pages ---- */
+      .header {
+        position: absolute;
+        left: 104px;
+        top: 270px;
+        height: 72px;
+        padding: 0 26px 2px;
+        display: flex;
+        align-items: center;
+        font-family: Gochi;
+        font-size: 52px;
+        line-height: 1;
+        white-space: nowrap;
+        transform-origin: left center;
+        border-width: 4px;
+        box-shadow: 5px 6px 0 #2b2a3333;
+      }
+      .header .dot {
+        margin: 0 12px;
+      }
+
+      /* ---- the panel ---- */
+      /*
+       * From under the header to the bottom of the safe zone (y 352..1556),
+       * every page; draw() spreads a page's spare height into its spacing.
+       */
+      .panel {
+        position: absolute;
+        left: 96px;
+        top: 352px;
+        width: 808px;
+        height: 1204px;
+      }
+      .panel .fill {
+        position: absolute;
+        inset: 4px;
+        background: #fffaf0f5;
+        border-radius: 30px 16px 34px 18px;
+      }
+      /* the border alone wobbles (inset 4 px: the wobble stays in the zone) */
+      .panel .edge {
+        position: absolute;
+        inset: 4px;
+        border: 5px solid var(--ink);
+        border-radius: 30px 16px 34px 18px;
+      }
+      .content {
+        position: absolute;
+        left: 36px;
+        top: 36px;
+        width: 736px;
+      }
+      .content > .inner {
+        position: relative;
+      }
+      .day {
+        display: inline-block;
+        position: relative;
+        z-index: 0;
+        margin: 4px 0 22px 6px;
+        font-family: Gochi;
+        font-size: 84px;
+        line-height: 1.05;
+        white-space: nowrap;
+        transform-origin: left center;
+      }
+      .day::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: -14px;
+        right: -18px;
+        top: 46%;
+        bottom: 2px;
+        background: var(--hl);
+        border-radius: 30px 8px 26px 10px;
+        transform: rotate(-1.5deg);
+      }
+      .ev {
+        display: grid;
+        grid-template-columns: 72px 648px;
+        column-gap: 16px;
+        align-items: center;
+        margin-bottom: 28px;
+      }
+      .ev:last-of-type {
+        margin-bottom: 0;
+      }
+      .ev .ic svg {
+        width: 72px;
+        height: 72px;
+        display: block;
+      }
+      .ev .name {
+        font-family: Gochi;
+        font-size: 62px;
+        line-height: 1.1;
+        width: 648px;
+      }
+      .ev .meta {
+        font-weight: 600;
+        font-size: 42px;
+        line-height: 1.25;
+        color: #2b2a33d9;
+        white-space: pre;
+        width: fit-content;
+        max-width: none;
+      }
+      .wipe {
+        position: absolute;
+        top: -20px;
+        bottom: -20px;
+        width: 46px;
+        border-radius: 20px 8px 24px 10px;
+      }
+
+      /* ---- the end card ---- */
+      .endcard {
+        position: absolute;
+        left: 130px;
+        width: 740px;
+        top: 520px;
+        padding: 54px 50px 56px;
+        transform: rotate(-1.5deg);
+      }
+      .save,
+      .send {
+        font-family: Gochi;
+        font-size: 88px;
+        line-height: 1.02;
+        white-space: nowrap;
+      }
+      .send {
+        margin-top: 26px;
+        color: #2f78d4;
+      }
+      .follow {
+        margin-top: 22px;
+        font-weight: 600;
+        font-size: 44px;
+        line-height: 1.25;
+        white-space: nowrap;
+      }
+      .enddoodle {
+        position: absolute;
+        right: 36px;
+        top: 40px;
+        transform: rotate(12deg);
+      }
+      .enddoodle svg {
+        width: 150px;
+        height: 150px;
+      }
+
+      /* ---- the cover: solid paper, all in the middle 1080 x 1440 ---- */
+      .cover {
+        position: absolute;
+        inset: 0;
+        background: var(--paper);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 10px;
+      }
+      .cover .kick {
+        font-family: Gochi;
+        font-size: 120px;
+        line-height: 1;
+        transform: rotate(-2deg);
+      }
+      .cover .big {
+        position: relative;
+        z-index: 0;
+        font-family: Gochi;
+        font-size: 220px;
+        line-height: 1.05;
+        white-space: nowrap;
+        transform: rotate(-3deg);
+      }
+      /* this week's crayon, scribbled under the dates */
+      .cover .big::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: -24px;
+        right: -30px;
+        top: 50%;
+        bottom: 16%;
+        background: var(--wc);
+        opacity: 0.55;
+        border-radius: 60px 14px 50px 18px;
+        transform: rotate(1.5deg);
+      }
+      .cover .big .nf {
+        font-weight: 800;
+      }
+      .cover .things {
+        margin-top: 10px;
+        padding: 8px 46px 16px;
+        font-weight: 800;
+        font-size: 80px;
+        line-height: 1.15;
+        background: #fff;
+        border: 9px solid var(--wc);
+        border-radius: 999px;
+        transform: rotate(-1.5deg);
+        white-space: nowrap;
+      }
+      /* a scribbled crayon frame inside the grid's 3:4 crop */
+      .cover .frame {
+        position: absolute;
+        left: 70px;
+        right: 70px;
+        top: 300px;
+        bottom: 300px;
+        border: 12px solid var(--wc);
+        border-radius: 60px 24px 70px 30px;
+        opacity: 0.85;
+      }
+      .cover .frame.two {
+        left: 86px;
+        right: 58px;
+        top: 316px;
+        bottom: 288px;
+        border-width: 5px;
+        border-radius: 30px 70px 24px 60px;
+        opacity: 0.6;
+      }
+      .cover .doodle svg {
+        width: 300px;
+        height: 300px;
+      }
+
+      /* the measuring room (never drawn) */
+      #measure {
+        position: absolute;
+        left: 0;
+        top: 0;
+        visibility: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <filter id="wob">
+          <feTurbulence
+            id="turb"
+            type="fractalNoise"
+            baseFrequency="0.028"
+            numOctaves="2"
+            seed="1"
+            result="w"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="w"
+            scale="5"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+    </svg>
+    <div id="page"></div>
+    <div id="measure"></div>
+    <script>
+      let V = null;
+      /** A page's height at its tightest spacing (what the drafter packed). */
+      let NATURAL = null;
+      /** The panel: from under the header to the safe zone's bottom. */
+      const PANEL_TOP = 352;
+      const PANEL_H = 1556 - PANEL_TOP;
+      let ICONS = {};
+
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      // Gochi Hand for names and titles, but never its numerals.
+      const nums = (html) =>
+        html.replace(/&#?\w+;|\d+(?:[–-]\d+)?/g, (m) =>
+          m.startsWith("&") ? m : `<span class="nf">${m}</span>`,
+        );
+      const named = (s) => nums(esc(s));
+      const br = (s) => esc(s).split("\n").join("<br/>");
+      const icon = (name) => ICONS[name] || "";
+      const clamp = (x) => Math.max(0, Math.min(1, x));
+      const ease = (k) => 1 - Math.pow(1 - k, 3);
+      const jit = (n) => {
+        const x = Math.sin(n * 12.9898) * 43758.5453;
+        return x - Math.floor(x) - 0.5;
+      };
+
+      const scrims = () =>
+        `<div class="scrim-top"></div><div class="scrim-bottom"></div>`;
+
+      // The teaser breaks after its first name, never inside one.
+      // A two-name teaser breaks after its first name (never inside a
+      // name), and fits only when each half is one line; a one-name
+      // teaser wraps where it must. Two lines at most.
+      const fillTeaser = (el, s) => {
+        el.innerHTML = named(s).replace(", ", ",<br/>");
+      };
+      const teaserOk = (el) =>
+        el.scrollWidth <= 740 && el.offsetHeight <= 2 * 42 * 1.2 + 2;
+
+      // The hook: complete on its first frame (it has to stop the scroll),
+      // all but the yellow crayon highlighter behind the count, which
+      // swipes on from 0.3 s over 0.3 s.
+      function hook(t) {
+        const swipe = "M58 252 C 160 226, 272 258, 382 226";
+        const len = 300;
+        const k = ease(clamp((t - 0.3) / 0.3));
+        const marker =
+          k > 0
+            ? `<svg viewBox="0 0 440 400"><g fill="none" stroke="#f7c933" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - k)).toFixed(0)}"><path d="${swipe}" stroke-width="128"/><path d="${swipe}" stroke-width="22" transform="translate(0 -62)" opacity="0.7"/><path d="${swipe}" stroke-width="18" transform="translate(6 60)" opacity="0.6"/></g></svg>`
+            : "";
+        return `${scrims()}<div class="hook">
+          <div class="count"><div class="disc"></div>${marker}<div class="num">${esc(V.count)}</div></div>
+          <div class="hookline paper"><div class="tape" style="left:18px;top:-24px;transform:rotate(-10deg)"></div>${br(V.hook)}${V.teaser ? `<div class="teaser"></div>` : ""}</div>
+          <div class="dates">${esc(V.dates)}</div>
+        </div>`;
+      }
+
+      function header(k) {
+        const s = 1 + 0.06 * (1 - ease(k));
+        return `<div class="header paper" style="transform:scale(${s.toFixed(3)}) rotate(-0.6deg)"><span>${named(V.title)}<span class="dot">·</span>${named(V.dates)}</span></div>`;
+      }
+
+      function panel(alpha) {
+        return `<div class="panel" style="opacity:${alpha.toFixed(3)}"><div class="fill"></div><div class="edge wob"></div>
+          <div class="tape" style="left:10px;top:-8px;transform:rotate(-12deg)"></div>
+          <div class="tape" style="right:16px;bottom:24px;transform:rotate(-12deg)"></div>`;
+      }
+
+      function events(items, t) {
+        return items
+          .map((it, j) => {
+            const k =
+              t === null ? 1 : ease(clamp((t - 0.12 - 0.09 * j) / 0.22));
+            const style =
+              k >= 1
+                ? ""
+                : `opacity:${k.toFixed(3)};transform:translateY(${(16 * (1 - k)).toFixed(1)}px)`;
+            return `<div class="ev" style="${style}"><div class="ic" style="transform:rotate(${(jit(j + 3) * 10).toFixed(1)}deg)">${icon(it.icon)}</div><div class="txt"><div class="name">${named(it.name)}</div><div class="meta">${esc(it.meta)}</div></div></div>`;
+          })
+          .join("");
+      }
+
+      function dayEl(p, k) {
+        // The stamp: 1.08 to 1, the tilt settling to 4 degrees, 180 ms.
+        const s = 1 + 0.08 * (1 - ease(k));
+        const r = -4 - 3 * (1 - ease(k));
+        return `<div class="day" style="--hl:${p.color}8c;transform:scale(${s.toFixed(3)}) rotate(${r.toFixed(2)}deg)">${named(p.chip)}</div>`;
+      }
+
+      // A page: the header and panel stay; the day chip stamps, the events
+      // fade up 16 px over 220 ms, 90 ms apart; it leaves with a crayon wipe.
+      function page(P) {
+        const p = V.pages[P.page - 1];
+        const first = P.page === 1;
+        const t = P.t;
+        const enter = first ? clamp(t / 0.2) : 1;
+        const items = p.items;
+        const x = P.wipe * 780;
+        const clip =
+          P.wipe > 0 ? `clip-path:inset(-40px -40px -40px ${x - 30}px);` : "";
+        const band =
+          P.wipe > 0 && P.wipe < 1
+            ? `<div class="wipe wob" style="left:${(x - 40).toFixed(0)}px;background:${p.color}"></div>`
+            : "";
+        return `<div class="dim"></div>${header(enter)}${panel(enter)}
+          <div class="content"><div class="inner" style="${clip}">${dayEl(p, clamp(t / 0.18))}${events(items, t)}</div>${band}</div></div>`;
+      }
+
+      // The end card: save, send, follow, one doodle, and a crayon arrow
+      // toward Instagram's save (it stops at x 904, clear of the buttons).
+      function end(P) {
+        const k = ease(clamp(P.t / 0.18));
+        const s = 1 + 0.04 * (1 - k);
+        const len = 760;
+        const draw = clamp((P.t - 0.2) / 0.4);
+        const arrow = `<svg class="layer" viewBox="0 0 1080 1920" style="overflow:visible"><g fill="none" stroke="#e5432f" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" class="wob">
+            <path d="M650 1250 C 700 1350, 820 1360, 860 1460 C 872 1490, 876 1510, 878 1530" stroke-dasharray="${len}" stroke-dashoffset="${(len * (1 - draw)).toFixed(0)}"/>
+            ${draw >= 1 ? '<path d="M838 1494 L 880 1538 L 896 1478"/>' : ""}
+          </g></svg>`;
+        return `<div class="dim"></div>${scrims()}<div class="endcard paper" style="transform:scale(${s.toFixed(3)}) rotate(-1.5deg)">
+            <div class="tape" style="left:300px;top:-24px;transform:rotate(3deg)"></div>
+            <div class="enddoodle">${icon(V.endIcon)}</div>
+            <div class="save">${br(V.end)}</div>
+            <div class="send">${br(V.send)}</div>
+            <div class="follow">${br(V.follow)}</div>
+          </div>${arrow}`;
+      }
+
+      function cover() {
+        return `<div class="cover" style="--wc:${V.cover.color}">
+          <div class="frame wob"></div><div class="frame two wob"></div>
+          <div class="kick">${named(V.title)}</div>
+          <div class="big">${named(V.dates)}</div>
+          <div class="things">${esc(V.count)} kid things</div>
+          <div class="doodle">${icon(V.cover.icon)}</div>
+        </div>`;
+      }
+
+      /** What doesn't fit on this frame: a page's height, a name or a line. */
+      function problems() {
+        const out = [];
+        const content = document.querySelector("#page .content");
+        if (content) {
+          const box = content.getBoundingClientRect();
+          // Measured before the spare height is spread out.
+          const bottom = NATURAL ?? 0;
+          if (bottom > PANEL_H - 72)
+            out.push(`a page is ${bottom} px tall; ${PANEL_H - 72} px fit`);
+          for (const el of content.querySelectorAll(".name"))
+            if (el.offsetHeight > 62 * 1.1 * 2 + 2 || el.scrollWidth > 648)
+              out.push(`"${el.textContent}" is more than two lines`);
+          for (const el of content.querySelectorAll(".meta"))
+            if (el.scrollWidth > 648)
+              out.push(`"${el.textContent}" is wider than its line`);
+          void box;
+        }
+        for (const el of document.querySelectorAll(
+          "#page .hookline, #page .save, #page .send, #page .follow, #page .header, #page .teaser",
+        )) {
+          const r = el.getBoundingClientRect();
+          if (r.left < 96 || r.right > 904)
+            out.push(
+              `"${el.textContent.trim().slice(0, 40)}" is wider than the safe zone`,
+            );
+        }
+        return out;
+      }
+
+      window.setup = async (view, icons) => {
+        V = view;
+        ICONS = icons;
+        await Promise.all([
+          document.fonts.load('600 42px "Shantell Sans"'),
+          document.fonts.load('700 48px "Shantell Sans"'),
+          document.fonts.load('800 280px "Shantell Sans"'),
+          document.fonts.load("62px Gochi"),
+        ]);
+        await document.fonts.ready;
+        const ok =
+          document.fonts.check('600 42px "Shantell Sans"') &&
+          document.fonts.check('800 92px "Shantell Sans"') &&
+          document.fonts.check("62px Gochi");
+        if (!ok)
+          throw new Error(
+            "Fonts didn't load (Shantell Sans needs the network)",
+          );
+      };
+
+      /**
+       * The drafter's measurements, in these fonts: how many lines each
+       * name wraps to, which metas fit their line, which teasers fit two
+       * lines, and the heights an event and the day chip take.
+       */
+      window.measure = async ({ names, metas, teasers }) => {
+        await window.setup({ title: "", dates: "", pages: [], count: 0 }, {});
+        const room = document.getElementById("measure");
+        room.innerHTML = `<div class="content" style="position:relative">
+          <div class="day">Saturday Dec 6</div>
+          <div class="ev"><div class="ic"><svg></svg></div><div class="txt"><div class="name">x</div><div class="meta">x</div></div></div>
+          <div class="teaser">x</div></div>`;
+        const day = room.querySelector(".day");
+        const ev = room.querySelector(".ev");
+        const name = room.querySelector(".name");
+        const meta = room.querySelector(".meta");
+        const teaser = room.querySelector(".teaser");
+        const lineH = 62 * 1.1;
+        const nameLines = {};
+        for (const n of names) {
+          name.innerHTML = named(n);
+          nameLines[n] =
+            name.scrollWidth > 648 ? 99 : Math.round(name.offsetHeight / lineH);
+        }
+        const metaFits = {};
+        for (const m of metas) {
+          meta.textContent = m;
+          metaFits[m] = meta.scrollWidth <= 648;
+        }
+        const teaserFits = {};
+        for (const x of teasers) {
+          fillTeaser(teaser, x);
+          teaserFits[x] = teaserOk(teaser);
+        }
+        const heights = {};
+        for (const nl of [1, 2])
+          for (const ml of [1, 2]) {
+            name.innerHTML = Array(nl).fill("Aa").join("<br/>");
+            meta.textContent = Array(ml).fill("Aa").join("\n");
+            heights[`${nl}x${ml}`] = ev.offsetHeight;
+          }
+        // The chip's line, margins and all: where the first event starts.
+        void day;
+        const chip = ev.offsetTop;
+        return {
+          nameLines,
+          metaFits,
+          teaserFits,
+          heights,
+          chip,
+          gap: 28,
+        };
+      };
+
+      window.draw = async (P) => {
+        document.getElementById("turb").setAttribute("seed", String(P.seed));
+        let html = "";
+        // The end card hard-cuts back to the hook: the replay loops.
+        if (P.screen === "lhook") html = hook(P.t);
+        else if (P.screen === "lpage") html = page(P);
+        else if (P.screen === "lcover") html = cover();
+        else html = end(P);
+        document.getElementById("page").innerHTML = html;
+        const teaserEl = document.querySelector("#page .teaser");
+        if (teaserEl) fillTeaser(teaserEl, V.teaser);
+        // The panel spans the safe zone under the header (y 352..1556).
+        // A page's spare height goes into its spacing: more room after the
+        // day chip and between events (up to 120 px more each), the rest
+        // split above and below, so a short page is evenly spaced too.
+        const inner = document.querySelector("#page .inner");
+        NATURAL = null;
+        if (inner) {
+          NATURAL = inner.offsetHeight;
+          const room = PANEL_H - 72;
+          const evs = [...inner.querySelectorAll(".ev")];
+          const gaps = evs.length;
+          const spare = Math.max(0, room - NATURAL);
+          const per = Math.min(120, spare / (gaps + 1));
+          const day = inner.querySelector(".day");
+          day.style.marginBottom = `${(22 + per).toFixed(1)}px`;
+          evs.forEach((el, i) => {
+            if (i < evs.length - 1)
+              el.style.marginBottom = `${(28 + per).toFixed(1)}px`;
+          });
+          inner.style.paddingTop = `${((spare - per * gaps) / 2).toFixed(1)}px`;
+        }
+        await document.fonts.ready;
+        await new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        );
+        return problems();
+      };
+    </script>
+  </body>
+</html>

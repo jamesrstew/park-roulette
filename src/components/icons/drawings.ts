@@ -1003,6 +1003,17 @@ export const DRAWINGS = {
     solid("green", rect(13.6, 8.2, 1.6, 0.8, 0.3)),
     solid("purple", rect(11, 10.6, 1.6, 0.8, 0.3)),
   ],
+  // Toy blocks, two stacked and one on top with brick studs (LEGO, block
+  // and build events).
+  blocks: [
+    ...shape("red", rect(2.4, 13, 9, 8.4, 0.8), { w: 2 }),
+    ...shape("blue", rect(12.6, 13, 9, 8.4, 0.8), { w: 2 }),
+    ...shape("yellow", rect(6.8, 5.2, 10.4, 7.8, 0.8), { w: 2 }),
+    ...shape("yellow", rect(8.4, 2.6, 2.8, 2.6, 0.5), { w: 1.6 }),
+    ...shape("yellow", rect(12.8, 2.6, 2.8, 2.6, 0.5), { w: 1.6 }),
+    line(rect(4.6, 15.2, 4.6, 4, 0.4), { w: 1 }),
+    line(rect(14.8, 15.2, 4.6, 4, 0.4), { w: 1 }),
+  ],
   arrow_left: [
     ink("M20.6 12 L4 12"),
     ink("M10.6 5.4 L3.8 12 L10.6 18.6", { w: 2.4 }),

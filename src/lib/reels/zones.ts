@@ -48,3 +48,40 @@ export function inkInZones(img: Raw): { zone: Zone; x: number; y: number }[] {
   }
   return out;
 }
+
+type Rect = readonly [number, number, number, number];
+
+/**
+ * A list reel's overlay (a transparent PNG over B-roll): the first pixel
+ * outside the safe rect that's more than half opaque, or null (every 2nd
+ * pixel each way). The B-roll isn't ink, and neither are the hook's 30%
+ * ink scrims.
+ */
+export function opaqueOutside(
+  { data, width, channels }: Raw,
+  height: number,
+  [x0, y0, x1, y1]: Rect,
+  min = 128,
+): { x: number; y: number } | null {
+  if (channels < 4) return { x: 0, y: 0 };
+  for (let y = 0; y < height; y += 2)
+    for (let x = 0; x < width; x += 2) {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
+      if (data[(y * width + x) * channels + 3] > min) return { x, y };
+    }
+  return null;
+}
+
+/** An opaque image's first ink (not paper) outside a rect, or null. */
+export function inkOutside(
+  img: Raw,
+  height: number,
+  [x0, y0, x1, y1]: Rect,
+): { x: number; y: number } | null {
+  for (let y = 0; y < height; y += 2)
+    for (let x = 0; x < img.width; x += 2) {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
+      if (isInk(img, x, y)) return { x, y };
+    }
+  return null;
+}

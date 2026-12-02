@@ -10,6 +10,7 @@ import {
 } from "@/lib/events/model";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
+import { LIST, LIST_MEANING, listDates } from "./list-format";
 import { LIMITS, LINKY, type ReelSpec, weekendLabel } from "./spec";
 
 export { nameFromTitle, weekendLabel } from "./spec";
@@ -258,37 +259,36 @@ export function eventIcons(title: string, what: string): string[] {
   return [...out, "calendar"];
 }
 
-type Cand = PlanEvent & {
+export type RankedEvent = PlanEvent & {
   kind: EventRow["kind"];
   /** Its first weekend day and start, for ordering. */
   firstAt: string;
   days: string[];
 };
+type Cand = RankedEvent;
 
 const isBend = (town: string) => town.trim().toLowerCase() === "bend";
 
 /**
- * This weekend's picks, in the order they happen (Friday first). The
- * pool is the newsletter's (planEvents, from today), with a date this
- * weekend. Bend comes first, then one-offs and annual events before a
- * weekly regular, then one with a real place (not just its town), then a
- * printed start time, then the soonest. No two at
- * one venue and no two of one program (a title stem), and at most two on
- * one day while other days have something.
+ * The weekend's events, best first, as the weekend and list reels rank
+ * them. The pool is the newsletter's (planEvents, from today), with a
+ * date this weekend. Bend comes first, then one-offs and annual events
+ * before a weekly regular, then one with a real place (not just its
+ * town), then a printed start time, then the soonest. An event whose
+ * name, time, place or listed title looks like a link, an address or a
+ * handle can't go in a reel (render and publish refuse it, and nobody
+ * may retype it): it's left out, and `left` says why.
  */
-export function weekendPicks(
+export function rankedWeekend(
   rows: readonly EventRow[],
   o: {
     now: Date;
     weekend: { from: string; to: string };
-    count: number;
-    /** Park names on our map by slug (where an event's venue is a park). */
     parkNames?: ReadonlyMap<string, string>;
   },
-): { picks: WeekendEvent[]; pool: number; left: string[] } {
+): { order: RankedEvent[]; pool: number; left: string[] } {
   const today = pacific(o.now).date;
   const kinds = new Map(rows.map((r) => [r.slug, r.kind]));
-  const stored = new Map(rows.map((r) => [r.slug, r.data]));
   const from = today > o.weekend.from ? today : o.weekend.from;
   const w = { from, to: o.weekend.to };
   const pool: Cand[] = planEvents(rows, today, w, o.now)
@@ -321,9 +321,6 @@ export function weekendPicks(
       a.slug.localeCompare(b.slug),
   );
 
-  // An event whose name, time, place or listed title looks like a link,
-  // an address or a handle can't go in a reel (render and publish refuse
-  // it, and nobody may retype it): the next one goes instead.
   const byslug = new Map(rows.map((r) => [r.slug, r]));
   const left: string[] = [];
   const linky = (e: Cand) => {
@@ -334,7 +331,74 @@ export function weekendPicks(
     if (bad) left.push(`${e.slug}: "${bad}" looks like a link or an address`);
     return !!bad;
   };
-  const usable = new Set(order.filter((e) => !linky(e)));
+  return {
+    order: order.filter((e) => !linky(e)),
+    pool: pool.length,
+    left,
+  };
+}
+
+/**
+ * The weekend's events that may go on a list reel, best first:
+ * rankedWeekend's (the newsletter's pool: listed, kids', confirmed, not
+ * verified only on a listing, scheduled this weekend, nothing link-like),
+ * less events whose youngest printed age is 13 or more and titles in
+ * LIST_MEANING. `left` says why each one that's out is out. The drafter
+ * picks from these, and publish checks every item is still one.
+ */
+export function listEligible(
+  rows: readonly EventRow[],
+  o: {
+    now: Date;
+    weekend: { from: string; to: string };
+    parkNames?: ReadonlyMap<string, string>;
+  },
+): { order: RankedEvent[]; pool: number; left: string[] } {
+  const { order, pool, left } = rankedWeekend(rows, o);
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  return {
+    order: order.filter((e) => {
+      const row = bySlug.get(e.slug)!;
+      if ((row.data.ages?.range?.[0] ?? 0) >= LIST.teenAge) {
+        left.push(`${e.slug}: for ages ${row.data.ages_text ?? "13 and up"}`);
+        return false;
+      }
+      if (LIST_MEANING.test(row.data.title)) {
+        left.push(
+          `${e.slug}: "${row.data.title}" (canceled, full or not for little kids)`,
+        );
+        return false;
+      }
+      return true;
+    }),
+    pool,
+    left,
+  };
+}
+
+/**
+ * This weekend's picks, in the order they happen (Friday first), from
+ * rankedWeekend's order. No two at one venue and no two of one program
+ * (a title stem), and at most two on one day while other days have
+ * something.
+ */
+export function weekendPicks(
+  rows: readonly EventRow[],
+  o: {
+    now: Date;
+    weekend: { from: string; to: string };
+    count: number;
+    /** Park names on our map by slug (where an event's venue is a park). */
+    parkNames?: ReadonlyMap<string, string>;
+  },
+): { picks: WeekendEvent[]; pool: number; left: string[] } {
+  const today = pacific(o.now).date;
+  const stored = new Map(rows.map((r) => [r.slug, r.data]));
+  const from = today > o.weekend.from ? today : o.weekend.from;
+  const w = { from, to: o.weekend.to };
+  const byslug = new Map(rows.map((r) => [r.slug, r]));
+  const { order, pool, left } = rankedWeekend(rows, o);
+  const usable = new Set(order);
 
   const chosen: Cand[] = [];
   const venues = new Set<string>();
@@ -392,7 +456,7 @@ export function weekendPicks(
       town: e.town,
     };
   });
-  return { picks, pool: pool.length, left };
+  return { picks, pool, left };
 }
 
 /**
@@ -418,6 +482,23 @@ export function eventChips(
   };
 }
 
+/**
+ * The weekend days (inside the weekend) a stored event is scheduled on:
+ * a list item's raw `days`, over the whole weekend like eventChips.
+ */
+export function scheduledDays(
+  row: EventRow,
+  weekend: { from: string; to: string },
+): string[] {
+  return [
+    ...new Set(
+      row.data.dates
+        .filter((d) => statusOn(row.data, d.day, row.status) === "scheduled")
+        .flatMap((d) => daysIn(d, weekend)),
+    ),
+  ].sort();
+}
+
 /** The weekend a weekend reel's week is for (its Friday to Sunday). */
 export const weekendOfWeek = (week: string) => ({
   from: addDays(week, 4),
@@ -435,6 +516,7 @@ export function weekendDataProblems(
   rows: readonly EventRow[],
   o: { now: Date; parkNames?: ReadonlyMap<string, string> },
 ): string[] {
+  if (spec.kind === "list") return listDataProblems(spec, rows, o);
   if (spec.kind !== "weekend") return [];
   if (!spec.week) return ["a weekend reel needs its week"];
   const wk = weekendOfWeek(spec.week);
@@ -459,6 +541,84 @@ export function weekendDataProblems(
     for (const k of ["when", "where", "asListed"] as const)
       if (it[k] !== want[k])
         out.push(`${at}: ${k} is "${it[k] ?? ""}"; the data says "${want[k]}"`);
+  }
+  return out;
+}
+
+/**
+ * A list reel against the stored events: every item's raw values (its
+ * when, where, title, town, venue and weekend days) must be exactly what the
+ * data makes today, and the event still confirmed and scheduled that
+ * weekend. A changed time, a moved place or a canceled date is a
+ * problem. The shortened text on screen is made from these values, so
+ * it can't be wrong while they're right (renderProblems checks that).
+ */
+function listDataProblems(
+  spec: Pick<ReelSpec, "week" | "sub" | "items">,
+  rows: readonly EventRow[],
+  o: { now: Date; parkNames?: ReadonlyMap<string, string> },
+): string[] {
+  if (!spec.week) return ["a list reel needs its week"];
+  const wk = weekendOfWeek(spec.week);
+  const out: string[] = [];
+  // It goes up Thursday night (a retry Friday is fine); by Saturday the
+  // weekend has started, and after Sunday it's over.
+  const today = pacific(o.now).date;
+  if (today > wk.to) out.push(`the weekend is over (${wk.from} to ${wk.to})`);
+  else if (today >= addDays(wk.from, 1))
+    out.push(
+      `the weekend has started (${wk.from} to ${wk.to}): a list goes up by Friday`,
+    );
+  if (spec.sub !== listDates(wk))
+    out.push(`sub must be "${listDates(wk)}" (the weekend's dates)`);
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  // Each event must still be one the list may carry (kids', confirmed,
+  // listed, not 13 and up, not canceled in its title...), not only
+  // unchanged.
+  const ok = listEligible(rows, { ...o, weekend: wk });
+  const eligible = new Set(ok.order.map((e) => e.slug));
+  const why = new Map(
+    ok.left.map((l) => [
+      l.slice(0, l.indexOf(":")),
+      l.slice(l.indexOf(":") + 2),
+    ]),
+  );
+  for (const it of spec.items) {
+    const at = `#${it.n} ${it.name}`;
+    const row = it.slug ? bySlug.get(it.slug) : undefined;
+    if (!row) {
+      out.push(`${at}: no stored event "${it.slug ?? ""}"`);
+      continue;
+    }
+    const want = {
+      ...eventChips(row, wk, o.parkNames),
+      town: row.data.venue.town,
+      venue: row.data.venue.name,
+      eventKind: row.kind,
+      days: scheduledDays(row, wk).join(","),
+    };
+    if (!want.when || row.confirm !== "ok")
+      out.push(
+        `${at}: no longer on this weekend (canceled, moved or unconfirmed)`,
+      );
+    else if (!eligible.has(row.slug))
+      out.push(
+        `${at}: can't be on the list anymore (${why.get(row.slug) ?? "not kids', not listed, or verified only on a listing"})`,
+      );
+    const have = { ...it, days: (it.days ?? []).join(",") };
+    for (const k of [
+      "when",
+      "where",
+      "asListed",
+      "town",
+      "venue",
+      "eventKind",
+      "days",
+    ] as const)
+      if (have[k] !== want[k])
+        out.push(
+          `${at}: ${k} is "${have[k] ?? ""}"; the data says "${want[k]}"`,
+        );
   }
   return out;
 }

@@ -63,7 +63,19 @@ if (sinceFile) {
       sub: s.sub,
       week: s.week,
       items: s.items
-        .map((i) => [i.n, i.slug, i.kind, i.when, i.where, i.asListed])
+        .map((i) => [
+          i.n,
+          i.slug,
+          i.kind,
+          i.when,
+          i.where,
+          i.asListed,
+          i.town,
+          i.venue,
+          i.eventKind,
+          i.days,
+          i.rank,
+        ])
         .sort((a, b) => Number(a[0]) - Number(b[0])),
     });
   if (facts(before.spec) !== facts(spec))

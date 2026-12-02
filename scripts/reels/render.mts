@@ -106,6 +106,11 @@ async function main() {
   const problems = renderProblems(spec, isIconName);
   if (problems.length)
     fail(`the spec isn't ready to render:\n  ${problems.join("\n  ")}`);
+  // A list reel is an overlay over B-roll: its own renderer.
+  if (spec.kind === "list") {
+    const { renderList } = await import("./render-list");
+    return renderList(spec, out);
+  }
   // A doodle drawn more than twice reads as a pattern, not a picture.
   const counts = new Map<string, number>();
   for (const i of spec.items)
