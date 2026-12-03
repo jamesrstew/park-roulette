@@ -748,6 +748,8 @@ export const newsIgSuggestions = pgTable(
     /** The last time code couldn't use it, and why (for the plan's report). */
     note: text("note"),
     usedIssueDate: date("used_issue_date"),
+    /** The daily run's last try at its account and media id (oldest first). */
+    resolveTriedAt: timestamp("resolve_tried_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -784,6 +786,8 @@ export const newsIgDmDeferred = pgTable("news_ig_dm_deferred", {
   lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
   tries: integer("tries").notNull().default(1),
   lastError: text("last_error"),
+  /** When James was told about it (once per message, never again). */
+  alertedAt: timestamp("alerted_at", { withTimezone: true }),
 });
 
 /** The daily DM sync's last clean run (one row): the plan checks it ran. */

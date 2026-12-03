@@ -575,10 +575,16 @@ export type DmRead = {
  * epoch), and the call returns by then with what it has; a lookup still
  * in flight is still handed to `onShare` when it lands.
  *
+ * Each sender's thread is asked for directly (conversations?user_id=),
+ * so a busy inbox never pushes it out of a "first 50" list. Meta gives
+ * a message's details only for the most recent ~20 in a thread; older
+ * ones answer "object gone" (100/33), which the caller handles.
+ *
  * One message's trouble never sinks the rest: any error on a message
- * puts it in `failed` (with Meta's words), never in `shares`, so it's
- * never marked read by mistake. Only the inbox itself failing (the
- * conversation list or a thread) throws.
+ * (Meta's, or `onShare` failing to store it) puts it in `failed` with
+ * the reason, never in `shares`, so it's never marked read by mistake.
+ * A thread not reached by the deadline counts as one `pending`. Only
+ * listing a thread failing throws.
  */
 export async function suggestionShares(
   page: string,
@@ -592,45 +598,50 @@ export async function suggestionShares(
   },
 ): Promise<DmRead> {
   const late = () => o.deadline != null && Date.now() > o.deadline;
-  const convs = await call<{
-    data?: {
-      id: string;
-      participants?: { data?: { id?: string; username?: string }[] };
-    }[];
-  }>(
-    "GET",
-    `${page}/conversations`,
-    { platform: "instagram", fields: "id,participants", limit: 50 },
-    o,
-  );
   type Todo = Omit<DmShare, "links">;
   const todo: Todo[] = [];
-  for (const c of convs.data ?? []) {
-    if (late()) break;
-    if (!(c.participants?.data ?? []).some((p) => senders.has(p.id ?? "")))
+  let threadsLeft = 0;
+  for (const senderIdWanted of senders.keys()) {
+    if (late()) {
+      threadsLeft++;
       continue;
-    const r = await call<{
-      messages?: {
-        data?: {
-          id: string;
-          created_time?: string;
-          from?: { id?: string; username?: string };
-        }[];
-      };
-    }>("GET", c.id, { fields: "messages.limit(50){id,created_time,from}" }, o);
-    for (const m of r.messages?.data ?? []) {
-      const senderId = m.from?.id ?? "";
-      const sender = senders.get(senderId);
-      const at = Date.parse(m.created_time ?? "");
-      if (!sender || seen.has(m.id)) continue;
-      if (!Number.isFinite(at) || at < since.getTime()) continue;
-      todo.push({
-        messageId: m.id,
-        senderId,
-        sender,
-        sentAt: new Date(at).toISOString(),
-      });
     }
+    const r = await call<{
+      data?: {
+        id: string;
+        messages?: {
+          data?: {
+            id: string;
+            created_time?: string;
+            from?: { id?: string; username?: string };
+          }[];
+        };
+      }[];
+    }>(
+      "GET",
+      `${page}/conversations`,
+      {
+        platform: "instagram",
+        user_id: senderIdWanted,
+        fields: "id,messages.limit(50){id,created_time,from}",
+      },
+      o,
+    );
+    for (const c of r.data ?? [])
+      for (const m of c.messages?.data ?? []) {
+        // Only the allow-listed person's own messages, by id.
+        const senderId = m.from?.id ?? "";
+        const sender = senders.get(senderId);
+        const at = Date.parse(m.created_time ?? "");
+        if (!sender || seen.has(m.id)) continue;
+        if (!Number.isFinite(at) || at < since.getTime()) continue;
+        todo.push({
+          messageId: m.id,
+          senderId,
+          sender,
+          sentAt: new Date(at).toISOString(),
+        });
+      }
   }
 
   const out: DmRead = { shares: [], failed: [], pending: 0 };
@@ -652,7 +663,15 @@ export async function suggestionShares(
       return;
     }
     const s = { ...t, links };
-    if (o.onShare) await o.onShare(s);
+    try {
+      if (o.onShare) await o.onShare(s);
+    } catch (e) {
+      out.failed.push({
+        messageId: t.messageId,
+        why: `couldn't store it: ${(e as Error)?.message ?? e}`.slice(0, 200),
+      });
+      return;
+    }
     out.shares.push(s);
   };
   let next = 0;
@@ -668,7 +687,7 @@ export async function suggestionShares(
   const snapshot = (): DmRead => ({
     shares: [...out.shares],
     failed: [...out.failed],
-    pending: todo.length - out.shares.length - out.failed.length,
+    pending: threadsLeft + todo.length - out.shares.length - out.failed.length,
   });
   if (o.deadline == null) {
     await workers;

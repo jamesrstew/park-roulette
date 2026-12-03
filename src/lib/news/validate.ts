@@ -15,6 +15,7 @@ import {
   type SentIssue,
 } from "./cooldowns";
 import { WINTER_SUBJECT_WORDS } from "./tiers";
+import { SUBJECT_PREFIX_RE } from "./template";
 import {
   type Issue,
   type IssueEvidence,
@@ -466,7 +467,7 @@ function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
 const CLAUSE_BREAK = /[,;:\u2013\u2014]|\b(?:and|but|so)\b/i;
 /** A weather word that makes "the low 40s" a temperature. */
 const RANGE_WEATHER_WORDS =
-  /\b(highs?|lows?|temps?|temperatures?|forecast|degrees|should be)\b/i;
+  /\b(highs?|lows?|temps?|temperatures?|forecast|degrees|should be|friday|saturday|sunday|weekend)\b/i;
 
 /** Longest sentence in the writer's prose (James: 8 to 15 words, 20 at most). */
 export const SENTENCE_WORDS_MAX = 20;
@@ -1227,6 +1228,13 @@ export async function validateIssue(
         `Too close to the ${h.issueDate} subject ("${h.body.subject}").`,
       );
   }
+  // Code adds "This weekend: " (shownSubject); the writer writes the rest.
+  if (SUBJECT_PREFIX_RE.test(issue.subject))
+    flag(
+      "subject",
+      "subject",
+      `Leave out "This weekend:". Code adds it, so write only the rest ("The tree lights up Saturday at 6").`,
+    );
 
   // The Wheel Pick: code spun it; the writer only writes about it.
   const wp = issue.wheel_pick.park;

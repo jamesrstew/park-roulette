@@ -186,14 +186,16 @@ export function igMaxAgeDays(
 const ALERT_EVERY_MINUTES = 23 * 60;
 
 /**
- * The emails for the DM reading. "listing" (the inbox list failed) and
- * "unreadable" (messages unreadable for 3 days) share one key, so James
- * gets at most one a day about the inbox; "permissions" (every message
- * a run tried errored) and "stale" (the daily read didn't run before a
- * plan) have their own. Each names the message ids and Meta's words.
+ * The emails for the DM reading, each naming the message ids and Meta's
+ * words. Inbox-wide ones ("listing", "permissions", "stale") repeat at
+ * most every 23 hours; per-message ones ("unreadable", "lost",
+ * "unlisted") are sent once per message (the caller records it), so
+ * their key only guards against a burst. Copy never promises a recovery
+ * that won't come.
  */
 export function dmAlert(
-  kind: "listing" | "unreadable" | "permissions" | "stale",
+  kind:
+    "listing" | "unreadable" | "lost" | "unlisted" | "permissions" | "stale",
   misses: readonly { messageId: string; why: string }[],
 ): Alert {
   const list = misses
@@ -201,31 +203,48 @@ export function dmAlert(
     .map((m) => `- ${m.messageId}: ${m.why || "no reason given"}`)
     .join("\n");
   const more = misses.length > 10 ? `\n(and ${misses.length - 10} more)` : "";
+  const n = misses.length;
   const copy = {
     listing: {
       key: "news:suggestions:dm",
       subject: "Couldn't read your Instagram DMs",
-      head: "The daily read of your DMs to @park_roulette couldn't list the inbox, so no new suggestions came in today.",
+      head: "The daily read of your DMs to @park_roulette couldn't list your thread, so no new suggestions came in today. It tries again tomorrow.",
+      every: ALERT_EVERY_MINUTES,
     },
     unreadable: {
-      key: "news:suggestions:dm",
-      subject: "Some of your DM'd posts have been unreadable for 3 days",
-      head: `Meta has refused or failed to show ${misses.length} of your DMs to @park_roulette for 3 days or more. They're tried again every day.`,
+      key: "news:suggestions:dm-unreadable",
+      subject: "Some of your DM'd posts can't be read",
+      head: `Meta wouldn't show ${n} of your DMs to @park_roulette for 3 days in a row. They're tried daily for up to a week, then dropped, and you'll get one more email if that happens.`,
+      every: 60,
+    },
+    lost: {
+      key: "news:suggestions:dm-lost",
+      subject: "Some of your DM'd posts couldn't be read",
+      head: `${n} of your DMs to @park_roulette couldn't be read after a week, so they won't reach the newsletter. Meta only shows the most recent messages in a thread. Please re-send any you still want in the Parents' corner.`,
+      every: 60,
+    },
+    unlisted: {
+      key: "news:suggestions:dm-unlisted",
+      subject: "Some of your DM'd posts were never read",
+      head: `Meta stopped listing ${n} of your DMs to @park_roulette before they could be read, so they won't reach the newsletter. Please re-send any you still want in the Parents' corner.`,
+      every: 60,
     },
     permissions: {
       key: "news:suggestions:dm-permissions",
       subject: "Meta refused every DM it was asked for",
-      head: `Every DM the daily read tried (${misses.length}) came back with an error. Check the Instagram app's permissions for the Page.`,
+      head: `Every DM the daily read tried (${n}) came back with an error. Check the Instagram app's permissions for the Page.`,
+      every: ALERT_EVERY_MINUTES,
     },
     stale: {
       key: "news:suggestions:dm-stale",
       subject: "Instagram DM check didn't run before this issue",
       head: "The daily read of your DMs hasn't run in over a day, so posts you shared lately may be missing from this issue's plan. Check the /api/cron/suggestions cron in Vercel.",
+      every: ALERT_EVERY_MINUTES,
     },
   }[kind];
   return {
     key: copy.key,
-    everyMinutes: ALERT_EVERY_MINUTES,
+    everyMinutes: copy.every,
     subject: copy.subject,
     text: `${copy.head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion.`,
   };

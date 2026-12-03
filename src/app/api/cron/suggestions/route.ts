@@ -10,9 +10,11 @@ import { bearerOk } from "@/lib/news/tokens";
  * time, and each new suggestion's account and media id are found; the
  * plan reads only what's stored. A message Meta won't give us is never
  * marked read: it's tried again tomorrow. Read only on Instagram. James
- * hears (at most every 23 hours, with the message ids and Meta's words)
- * when listing the inbox fails, when a message has been unreadable for
- * 3 days, or when every message a run tried errored.
+ * hears, with the message ids and Meta's words: once per message when
+ * it's unreadable on its third run, given up after a week, or no longer
+ * listed before it was read; and at most daily when listing a thread
+ * fails or every message a run tried errored. 500 only when listing
+ * failed; some unreadable messages are a 200 (they have their emails).
  */
 export const maxDuration = 300;
 

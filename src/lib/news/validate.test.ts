@@ -594,6 +594,16 @@ describe("validateIssue", () => {
     expect(rules(big.errors)).toContain("(issue):length");
   });
 
+  it('subject: the writer never writes "This weekend:" (code adds it)', async () => {
+    const r = await validateIssue(
+      { ...good(), subject: "This weekend: Juniper Park before the rain" },
+      ctx(),
+    );
+    expect(rules(r.errors)).toContain("subject:subject");
+    expect(
+      r.errors.some((e) => /Leave out "This weekend:"/.test(e.message ?? "")),
+    ).toBe(true);
+  });
   it("subject: no emoji, no all-caps, no repeats, and it names the body", async () => {
     const emoji = await validateIssue(
       { ...good(), subject: "Juniper Park before the rain \u{1F327}" },
@@ -1546,6 +1556,13 @@ describe("weather and season v1: the Indoor pick and its rules", () => {
     ).toEqual([]);
     expect(
       weatherNumberProblems("The lodge was built in the low 70s.", plan),
+    ).toEqual([]);
+    // A day or the weekend makes it weather too.
+    expect(
+      weatherNumberProblems("Saturday will be in the low 70s.", plan),
+    ).toHaveLength(1);
+    expect(
+      weatherNumberProblems("Saturday will be in the low 40s.", plan),
     ).toEqual([]);
     expect(
       weatherNumberProblems(

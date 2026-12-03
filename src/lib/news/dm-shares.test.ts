@@ -24,25 +24,26 @@ function slowGraph(
   let inFlight = 0;
   let most = 0;
   const fetchImpl = (async (input: RequestInfo | URL) => {
-    const path = new URL(String(input)).pathname.replace(/^\/v\d+\.\d+\//, "");
+    const u = new URL(String(input));
+    const path = u.pathname.replace(/^\/v\d+\.\d+\//, "");
+    // Each sender's thread, asked for by their id.
     if (path === "page1/conversations")
       return Response.json({
-        data: [
-          {
-            id: "c-james",
-            participants: { data: [{ id: JAMES, username: "jamesrstewart" }] },
-          },
-        ],
-      });
-    if (path === "c-james")
-      return Response.json({
-        messages: {
-          data: Array.from({ length: n }, (_, i) => ({
-            id: `m${i}`,
-            created_time: "2026-11-23T21:19:17+0000",
-            from: { id: JAMES, username: "jamesrstewart" },
-          })),
-        },
+        data:
+          u.searchParams.get("user_id") === JAMES
+            ? [
+                {
+                  id: "c-james",
+                  messages: {
+                    data: Array.from({ length: n }, (_, i) => ({
+                      id: `m${i}`,
+                      created_time: "2026-11-23T21:19:17+0000",
+                      from: { id: JAMES, username: "jamesrstewart" },
+                    })),
+                  },
+                },
+              ]
+            : [],
       });
     inFlight++;
     most = Math.max(most, inFlight);
@@ -160,22 +161,85 @@ describe("telling James when suggestions don't make it", () => {
 });
 
 describe("DM trouble emails name the messages", () => {
-  it("shares one key for inbox trouble, with each message id and Meta's words", () => {
+  it("names each message id and Meta's words, and never promises a recovery", () => {
     const misses = [{ messageId: "m9", why: "[code 190] Meta said 400" }];
-    const listing = dmAlert("listing", misses);
-    const unreadable = dmAlert("unreadable", misses);
-    const permissions = dmAlert("permissions", misses);
-    const stale = dmAlert("stale", misses);
-    expect(listing.key).toBe("news:suggestions:dm");
-    expect(unreadable.key).toBe("news:suggestions:dm");
-    expect(permissions.key).toBe("news:suggestions:dm-permissions");
+    const all = (
+      [
+        "listing",
+        "unreadable",
+        "lost",
+        "unlisted",
+        "permissions",
+        "stale",
+      ] as const
+    ).map((k) => dmAlert(k, misses));
+    expect(new Set(all.map((a) => a.key)).size).toBe(6);
+    for (const a of all)
+      expect(a.text).toContain("m9: [code 190] Meta said 400");
+    const [listing, unreadable, lost, unlisted, permissions, stale] = all;
+    // Inbox-wide: at most every 23 hours. Per message: once (the caller
+    // records it), so the window only guards against a burst.
+    for (const a of [listing, permissions, stale])
+      expect(a.everyMinutes).toBe(23 * 60);
+    for (const a of [unreadable, lost, unlisted])
+      expect(a.everyMinutes).toBe(60);
+    expect(lost.text).toMatch(/won't reach the newsletter/);
+    expect(lost.text).toMatch(/re-send/);
+    expect(unlisted.text).toMatch(/re-send/);
+    expect(permissions.text).toMatch(/permissions/);
     expect(stale.subject).toBe(
       "Instagram DM check didn't run before this issue",
     );
-    expect(permissions.text).toMatch(/permissions/);
-    for (const a of [listing, unreadable, permissions, stale]) {
-      expect(a.text).toContain("m9: [code 190] Meta said 400");
-      expect(a.everyMinutes).toBe(23 * 60);
-    }
+  });
+});
+
+describe("one thread per sender", () => {
+  it("asks for each allow-listed sender's thread by id, never the first 50 conversations", async () => {
+    const asked: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const u = new URL(String(input));
+      asked.push(`${u.pathname} ${u.searchParams.get("user_id") ?? ""}`);
+      return Response.json({ data: [] });
+    }) as typeof fetch;
+    const two = new Map([
+      [JAMES, "jamesrstewart"],
+      ["2222222222", "another.parent"],
+    ]);
+    const out = await suggestionShares("page1", two, since, new Set(), {
+      ...base,
+      fetchImpl,
+    });
+    expect(asked.map((a) => a.split(" ")[1]).sort()).toEqual(
+      ["2222222222", JAMES].sort(),
+    );
+    expect(out).toEqual({ shares: [], failed: [], pending: 0 });
+  });
+
+  it("counts a thread not reached by the deadline as pending", async () => {
+    const two = new Map([
+      [JAMES, "jamesrstewart"],
+      ["2222222222", "another.parent"],
+    ]);
+    const out = await suggestionShares("page1", two, since, new Set(), {
+      ...base,
+      fetchImpl: (async () => Response.json({ data: [] })) as typeof fetch,
+      deadline: Date.now() - 1,
+    });
+    expect(out.pending).toBe(2);
+  });
+
+  it("a message that can't be stored is a failure, not a lost read", async () => {
+    const g = slowGraph(2, 1);
+    const out = await suggestionShares("page1", senders, since, new Set(), {
+      ...base,
+      fetchImpl: g.fetchImpl,
+      onShare: async (s) => {
+        if (s.messageId === "m1") throw new Error("database down");
+      },
+    });
+    expect(out.shares.map((s) => s.messageId)).toEqual(["m0"]);
+    expect(out.failed).toEqual([
+      { messageId: "m1", why: "couldn't store it: database down" },
+    ]);
   });
 });

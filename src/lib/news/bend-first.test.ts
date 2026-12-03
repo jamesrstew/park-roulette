@@ -195,12 +195,11 @@ describe("skate parks first, in our real data", () => {
   const real = parksJson as unknown as (PickPark & { slug: string })[];
   const get = (slug: string) => real.find((p) => p.slug === slug)!;
   it("needs a real play signal, not the word playground in a one-liner", () => {
-    // Big Sky: "...next to the playground", but no play feature or trait.
     expect(
-      skateLed(
-        get("big-sky-park-and-luke-damon-sports-complex-bend"),
-        PROFILES.get("big-sky-park-and-luke-damon-sports-complex-bend"),
-      ),
+      skateLed({ features: ["picnic"] }, {
+        one_liner: "A pump track next to the playground",
+        traits: [{ text: "A pump track", kind: "other" }],
+      } as never),
     ).toBe(true);
     expect(
       skateLed(
@@ -219,6 +218,8 @@ describe("skate parks first, in our real data", () => {
   });
   it("keeps parks with a skate spot and a playground", () => {
     for (const slug of [
+      // Big Sky: its playground trait (Bend Park & Rec), not just words.
+      "big-sky-park-and-luke-damon-sports-complex-bend",
       "ponderosa-park-bend",
       "rockridge-park-bend",
       "stone-creek-park-bend",

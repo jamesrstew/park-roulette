@@ -1,5 +1,5 @@
 {
-  "id": "e0e486bc-a415-458e-a4f6-b4c279ade1a1",
+  "id": "4bcba8f9-a22c-4842-9742-defdc2bdec60",
   "prevId": "72978944-cbd0-472e-a0ed-8f76d8e6aed6",
   "version": "7",
   "dialect": "postgresql",
@@ -1500,6 +1500,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "alerted_at": {
+          "name": "alerted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -1643,6 +1649,12 @@
         "used_issue_date": {
           "name": "used_issue_date",
           "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolve_tried_at": {
+          "name": "resolve_tried_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

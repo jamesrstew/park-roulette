@@ -21,6 +21,27 @@ import { longDate, shortDay } from "./time";
 export const NEWS_NAME = "Bend Playground Passport";
 
 /**
+ * Every subject starts "This weekend: " (James, December 2026). Code adds
+ * it in one place (shownSubject); the writer writes only the rest.
+ */
+export const SUBJECT_PREFIX = "This weekend: ";
+/** Issues before this date went out without the prefix (and stay so). */
+export const SUBJECT_PREFIX_FROM = "2026-12-10";
+/** "This weekend:", "This weekend -", "this weekend," at the start. */
+export const SUBJECT_PREFIX_RE = /^\s*this weekend\s*[:,\u2013\u2014-]?\s*/i;
+
+/**
+ * The subject as readers see it, everywhere (email, web, archive, RSS):
+ * "This weekend: " plus the writer's words, from SUBJECT_PREFIX_FROM on.
+ * A prefix the writer added anyway is dropped first, so it never doubles.
+ */
+export function shownSubject(issueDate: string, subject: string): string {
+  if (issueDate < SUBJECT_PREFIX_FROM) return subject;
+  const rest = subject.replace(SUBJECT_PREFIX_RE, "");
+  return `${SUBJECT_PREFIX}${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+}
+
+/**
  * The quiet Weekend Pick line in the issue footer and the welcome email
  * (James, November 2026). /texts records the yes's source as email_footer.
  */
@@ -426,7 +447,7 @@ function view(issue: Issue, o: RenderOptions) {
   return {
     date: issue.issue_date,
     dateLine: `${longDate(issue.issue_date).replace(/, \d{4}$/, "")} · Issue ${o.number}`,
-    subject: issue.subject,
+    subject: shownSubject(issue.issue_date, issue.subject),
     preview: issue.preview,
     hello: issue.hello.text,
     weather: issue.weekend_ahead?.days

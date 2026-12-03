@@ -22,6 +22,7 @@ import {
   renderHtml,
   renderText,
   SPONSOR_BLOCK,
+  shownSubject,
   visitLength,
   renderWelcome,
   weatherImageUrl,
@@ -220,6 +221,55 @@ describe("the Wheel Pick", () => {
   it("narrows to shade on a hot week", () => {
     expect(wheelPick(parks, [], "2027-07-01", ["hot"], hints)?.park.slug).toBe(
       "b-park-bend",
+    );
+  });
+});
+
+describe('every subject starts "This weekend: " (James, December 2026)', () => {
+  it("adds the prefix in one place, never twice, and leaves older issues alone", () => {
+    expect(shownSubject("2026-12-10", "The tree lights up Saturday at 6")).toBe(
+      "This weekend: The tree lights up Saturday at 6",
+    );
+    expect(shownSubject("2026-12-10", "This weekend: tree lighting")).toBe(
+      "This weekend: Tree lighting",
+    );
+    expect(shownSubject("2026-12-10", "this weekend - tree lighting")).toBe(
+      "This weekend: Tree lighting",
+    );
+    expect(shownSubject("2026-12-03", "Pool Friday, Sisters Saturday")).toBe(
+      "Pool Friday, Sisters Saturday",
+    );
+    // Within what an inbox shows: 45 of the writer's, about 60 in all.
+    expect(
+      shownSubject("2026-12-10", "x".repeat(45)).length,
+    ).toBeLessThanOrEqual(60);
+  });
+  it("is the email's subject and title, and the archive's", () => {
+    const i = {
+      issue_date: "2026-12-10",
+      subject: "The tree lights up Saturday at 6",
+      preview: "Plus Rockridge Park's log forest.",
+      hello: { text: "Hi there." },
+      wheel_pick: {
+        park: "juniper-park-bend",
+        why_now: "Now.",
+        who_for: "All.",
+        bring: "Gloves.",
+      },
+      passport: { challenge_id: "challenge-snow-stamp", text: "Stamp it." },
+      signoff: { text: "Hit reply." },
+    } as Issue;
+    const html = renderHtml(i, {
+      catalog: { venues: [], challenges: [] } as unknown as Catalog,
+      site: "https://parkroulette.quest",
+      number: 4,
+      park: () => ({ name: "Juniper Park", city: "Bend" }),
+      links: "direct",
+      unsubscribeUrl: null,
+      postalAddress: null,
+    });
+    expect(html).toContain(
+      "<title>This weekend: The tree lights up Saturday at 6</title>",
     );
   });
 });
