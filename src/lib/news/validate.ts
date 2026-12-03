@@ -15,7 +15,7 @@ import {
   type SentIssue,
 } from "./cooldowns";
 import { WINTER_SUBJECT_WORDS } from "./tiers";
-import { SUBJECT_PREFIX_RE } from "./template";
+import { SUBJECT_PREFIX_FROM, SUBJECT_PREFIX_RE } from "./template";
 import {
   type Issue,
   type IssueEvidence,
@@ -467,7 +467,9 @@ function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
 const CLAUSE_BREAK = /[,;:\u2013\u2014]|\b(?:and|but|so)\b/i;
 /** A weather word that makes "the low 40s" a temperature. */
 const RANGE_WEATHER_WORDS =
-  /\b(highs?|lows?|temps?|temperatures?|forecast|degrees|should be|friday|saturday|sunday|weekend)\b/i;
+  /\b(highs?|lows?|temps?|temperatures?|forecast|degrees|should be)\b/i;
+/** From SUBJECT_PREFIX_FROM on, a day or "weekend" makes it weather too. */
+const RANGE_DAY_WORDS = /\b(friday|saturday|sunday|weekend)\b/i;
 
 /** Longest sentence in the writer's prose (James: 8 to 15 words, 20 at most). */
 export const SENTENCE_WORDS_MAX = 20;
@@ -1051,7 +1053,11 @@ export function weatherNumberProblems(
       // "the low 70s" isn't a weather word).
       const after =
         sentence.slice(at + m[0].length).split(CLAUSE_BREAK)[0] ?? "";
-      if (!RANGE_WEATHER_WORDS.test(`${before} ${after}`)) continue;
+      const clause = `${before} ${after}`;
+      const dayWords =
+        (plan?.issue_date ?? "") >= SUBJECT_PREFIX_FROM &&
+        RANGE_DAY_WORDS.test(clause);
+      if (!RANGE_WEATHER_WORDS.test(clause) && !dayWords) continue;
       const base = Number(m[2]) * 10;
       const band = (m[1] ?? "").toLowerCase();
       const [lo, hi] =
@@ -1229,7 +1235,10 @@ export async function validateIssue(
       );
   }
   // Code adds "This weekend: " (shownSubject); the writer writes the rest.
-  if (SUBJECT_PREFIX_RE.test(issue.subject))
+  if (
+    issue.issue_date >= SUBJECT_PREFIX_FROM &&
+    SUBJECT_PREFIX_RE.test(issue.subject)
+  )
     flag(
       "subject",
       "subject",

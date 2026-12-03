@@ -221,7 +221,10 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
   const alerts = async (key: string) => {
     // alertLater sends after the call returns (outside a request: now).
     await new Promise((res) => setTimeout(res, 50));
-    return q(`select key from alert_log where key = '${key}'`);
+    // A per-message email's key ends in ":<message id>".
+    return q(
+      `select key from alert_log where key = '${key}' or key like '${key}:%'`,
+    );
   };
 
   it("turns James's shared posts into candidates that passed every check", async () => {
@@ -522,14 +525,46 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     expect(await alerts("news:suggestions:dm-unlisted")).toHaveLength(1);
   });
 
-  it("a row Meta stopped listing that James already heard about goes quietly", async () => {
+  it("a row Meta stopped listing that James already heard about gets the lost email, then goes", async () => {
     await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error, alerted_at)
       values ('m-old', '${ago(10).toISOString()}', '${ago(5).toISOString()}', 5, 'Meta said 500', '${ago(7).toISOString()}')`);
     await sync();
     expect(await q(`select message_id from news_ig_dm_deferred`)).toEqual([]);
+    expect(await alerts("news:suggestions:dm-lost")).toEqual([
+      { key: "news:suggestions:dm-lost:m-old" },
+    ]);
+  });
+
+  it("keeps a given-up message for next run when its email didn't go out", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error, alerted_at)
+      values ('m1', '${ago(7).toISOString()}', '${ago(1).toISOString()}', 6, 'Meta said 400', '${ago(4).toISOString()}')`);
+    // Its email was just sent (say, by another run): this one is held back.
+    await q(
+      `insert into alert_log (key, sent_at, suppressed) values ('news:suggestions:dm-lost:m1', now(), 0)`,
+    );
+    messageErr = { m1: { status: 400, code: 100, subcode: 33 } };
+    const r = await sync();
+    expect(r.lost).toBe(0);
     expect(
-      await q(`select key from alert_log where key like 'news:suggestions:%'`),
-    ).toEqual([]);
+      await q(
+        `select message_id from news_ig_dm_deferred where message_id = 'm1'`,
+      ),
+    ).toEqual([{ message_id: "m1" }]);
+    expect(
+      (await q(`select message_id from news_ig_dm_seen`)).map(
+        (x) => x.message_id,
+      ),
+    ).not.toContain("m1");
+  });
+
+  it("old messages Meta calls gone don't count toward the permissions email", async () => {
+    messageErr = {
+      m1: { status: 400, code: 100, subcode: 33 },
+      m2: { status: 400, code: 100, subcode: 33 },
+      m4: { status: 400, code: 100, subcode: 33 },
+    };
+    await sync();
+    expect(await alerts("news:suggestions:dm-permissions")).toHaveLength(0);
   });
 
   it("a row not tried this run isn't in the unreadable email", async () => {

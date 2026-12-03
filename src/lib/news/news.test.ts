@@ -23,6 +23,7 @@ import {
   renderText,
   SPONSOR_BLOCK,
   shownSubject,
+  SUBJECT_PREFIX_RE,
   visitLength,
   renderWelcome,
   weatherImageUrl,
@@ -236,6 +237,12 @@ describe('every subject starts "This weekend: " (James, December 2026)', () => {
     expect(shownSubject("2026-12-10", "this weekend - tree lighting")).toBe(
       "This weekend: Tree lighting",
     );
+    // "This weekend's ..." is the writer's own words, not the prefix.
+    expect(
+      shownSubject("2026-12-10", "This weekend's best sledding hill"),
+    ).toBe("This weekend: This weekend's best sledding hill");
+    expect(SUBJECT_PREFIX_RE.test("This weekend\u2019s best hill")).toBe(false);
+    expect(SUBJECT_PREFIX_RE.test("This weekend: the tree")).toBe(true);
     expect(shownSubject("2026-12-03", "Pool Friday, Sisters Saturday")).toBe(
       "Pool Friday, Sisters Saturday",
     );

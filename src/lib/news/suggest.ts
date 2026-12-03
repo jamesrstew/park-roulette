@@ -242,8 +242,12 @@ export function dmAlert(
       every: ALERT_EVERY_MINUTES,
     },
   }[kind];
+  // A per-message email has its own key, so one never holds back another.
+  const perMessage =
+    (kind === "unreadable" || kind === "lost" || kind === "unlisted") &&
+    misses.length === 1;
   return {
-    key: copy.key,
+    key: perMessage ? `${copy.key}:${misses[0].messageId}` : copy.key,
     everyMinutes: copy.every,
     subject: copy.subject,
     text: `${copy.head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion.`,

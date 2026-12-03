@@ -208,19 +208,6 @@
     "place_id": "ChIJ99Ey6pLFuFQRO1k6Md1rIu4",
     "traits": [
       {
-        "text": "A playground beside three covered picnic shelters",
-        "keys": ["picnic shelters", "covered picnic"],
-        "kind": "signature_structure",
-        "source": "official",
-        "evidence": [
-          {
-            "url": "https://www.bendparksandrec.org/park/big-sky-park/",
-            "quote": "The park has three covered picnic shelters, a playground, an aggregate perimeter trail"
-          }
-        ],
-        "verified_on": "2026-12-03"
-      },
-      {
         "text": "Big Sky Bike Park: pump track, skills course and BMX track",
         "keys": ["bike park", "pump track", "bmx", "skills course"],
         "kind": "nearby",
@@ -247,7 +234,7 @@
         "verified_on": "2026-11-21"
       }
     ],
-    "one_liner": "A playground by covered picnic shelters, with a pump track, BMX track and perimeter trail",
+    "one_liner": "A pump track, bike skills course and BMX track next to the playground and a perimeter trail",
     "glance": "A flat gravel perimeter trail around the whole park, plus a dog park and sports fields.",
     "glance_source": "both",
     "glance_on": "2026-11-21",

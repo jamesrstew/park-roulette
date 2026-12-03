@@ -595,14 +595,18 @@ describe("validateIssue", () => {
   });
 
   it('subject: the writer never writes "This weekend:" (code adds it)', async () => {
+    const subject = "This weekend: Juniper Park before the rain";
+    const leaveOut = (r: Awaited<ReturnType<typeof validateIssue>>) =>
+      r.errors.some((e) => /Leave out "This weekend:"/.test(e.message ?? ""));
     const r = await validateIssue(
-      { ...good(), subject: "This weekend: Juniper Park before the rain" },
+      { ...good(), issue_date: "2026-12-10", subject },
       ctx(),
     );
-    expect(rules(r.errors)).toContain("subject:subject");
-    expect(
-      r.errors.some((e) => /Leave out "This weekend:"/.test(e.message ?? "")),
-    ).toBe(true);
+    expect(leaveOut(r)).toBe(true);
+    // Before the prefix started (Dec 10), a subject could say it.
+    expect(leaveOut(await validateIssue({ ...good(), subject }, ctx()))).toBe(
+      false,
+    );
   });
   it("subject: no emoji, no all-caps, no repeats, and it names the body", async () => {
     const emoji = await validateIssue(
@@ -1558,11 +1562,16 @@ describe("weather and season v1: the Indoor pick and its rules", () => {
       weatherNumberProblems("The lodge was built in the low 70s.", plan),
     ).toEqual([]);
     // A day or the weekend makes it weather too.
+    // From Dec 10 on (with the new voice), a day name counts.
+    const dec10 = { ...plan, issue_date: "2026-12-10" };
     expect(
-      weatherNumberProblems("Saturday will be in the low 70s.", plan),
+      weatherNumberProblems("Saturday will be in the low 70s.", dec10),
     ).toHaveLength(1);
     expect(
-      weatherNumberProblems("Saturday will be in the low 40s.", plan),
+      weatherNumberProblems("Saturday will be in the low 40s.", dec10),
+    ).toEqual([]);
+    expect(
+      weatherNumberProblems("Saturday will be in the low 70s.", plan),
     ).toEqual([]);
     expect(
       weatherNumberProblems(

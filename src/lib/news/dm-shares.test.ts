@@ -174,6 +174,11 @@ describe("DM trouble emails name the messages", () => {
       ] as const
     ).map((k) => dmAlert(k, misses));
     expect(new Set(all.map((a) => a.key)).size).toBe(6);
+    // One message: its own key, so one email never holds back another's.
+    expect(all[1].key).toBe("news:suggestions:dm-unreadable:m9");
+    expect(dmAlert("lost", [...misses, { messageId: "m8", why: "" }]).key).toBe(
+      "news:suggestions:dm-lost",
+    );
     for (const a of all)
       expect(a.text).toContain("m9: [code 190] Meta said 400");
     const [listing, unreadable, lost, unlisted, permissions, stale] = all;
@@ -212,7 +217,48 @@ describe("one thread per sender", () => {
     expect(asked.map((a) => a.split(" ")[1]).sort()).toEqual(
       ["2222222222", JAMES].sort(),
     );
-    expect(out).toEqual({ shares: [], failed: [], pending: 0 });
+    expect(out).toEqual({
+      shares: [],
+      failed: [],
+      pending: 0,
+      threadErrors: [],
+    });
+  });
+
+  it("a thread that can't be listed is reported, and the others are still read", async () => {
+    const g = slowGraph(1, 1);
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = new URL(String(input));
+      if (u.searchParams.get("user_id") === "2222222222")
+        return Response.json(
+          { error: { code: 10, message: "no permission" } },
+          { status: 400 },
+        );
+      return g.fetchImpl(input, init);
+    }) as typeof fetch;
+    const two = new Map([
+      ["2222222222", "another.parent"],
+      [JAMES, "jamesrstewart"],
+    ]);
+    const out = await suggestionShares("page1", two, since, new Set(), {
+      ...base,
+      fetchImpl,
+    });
+    expect(out.threadErrors.map((t) => t.messageId)).toEqual([
+      "thread:2222222222",
+    ]);
+    expect(out.shares.map((s) => s.messageId)).toEqual(["m0"]);
+  });
+
+  it("marks Meta's 'object gone' failures as gone", async () => {
+    const g = slowGraph(1, 1, {
+      failing: { m0: { status: 400, code: 100, subcode: 33 } },
+    });
+    const out = await suggestionShares("page1", senders, since, new Set(), {
+      ...base,
+      fetchImpl: g.fetchImpl,
+    });
+    expect(out.failed[0]).toMatchObject({ messageId: "m0", gone: true });
   });
 
   it("counts a thread not reached by the deadline as pending", async () => {

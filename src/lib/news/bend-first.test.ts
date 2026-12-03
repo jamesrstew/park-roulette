@@ -218,7 +218,7 @@ describe("skate parks first, in our real data", () => {
   });
   it("keeps parks with a skate spot and a playground", () => {
     for (const slug of [
-      // Big Sky: its playground trait (Bend Park & Rec), not just words.
+      // Big Sky: a playground Bend Park & Rec confirms (PLAYGROUND_CONFIRMED).
       "big-sky-park-and-luke-damon-sports-complex-bend",
       "ponderosa-park-bend",
       "rockridge-park-bend",

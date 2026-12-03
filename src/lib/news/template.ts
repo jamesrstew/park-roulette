@@ -28,7 +28,8 @@ export const SUBJECT_PREFIX = "This weekend: ";
 /** Issues before this date went out without the prefix (and stay so). */
 export const SUBJECT_PREFIX_FROM = "2026-12-10";
 /** "This weekend:", "This weekend -", "this weekend," at the start. */
-export const SUBJECT_PREFIX_RE = /^\s*this weekend\s*[:,\u2013\u2014-]?\s*/i;
+export const SUBJECT_PREFIX_RE =
+  /^\s*this weekend\b(?!['\u2019])\s*[:,\u2013\u2014-]?\s*/i;
 
 /**
  * The subject as readers see it, everywhere (email, web, archive, RSS):

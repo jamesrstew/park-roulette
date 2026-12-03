@@ -663,7 +663,7 @@ async function closeStaleSends(today: string) {
     const c = await counts(s.id);
     await finish(
       s,
-      s.subject,
+      shownSubject(s.issueDate, s.subject),
       c,
       `It never finished sending, so it was closed so it can't go out late. ${c.sent} got it; ${c.failed} never did.`,
     );

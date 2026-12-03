@@ -275,6 +275,18 @@ const PLAY_FEATURES = new Set([
   "toddler_area",
   "sandbox",
 ]);
+/**
+ * Parks with a playground an official page confirms, though their
+ * features and traits don't show it (so skateLed would misread them).
+ * A list here, not a trait, so park posts and reels read the same as
+ * before. Big Sky: "The park has three covered picnic shelters, a
+ * playground, an aggregate perimeter trail"
+ * (https://www.bendparksandrec.org/park/big-sky-park/, December 2026).
+ */
+export const PLAYGROUND_CONFIRMED: ReadonlySet<string> = new Set([
+  "big-sky-park-and-luke-damon-sports-complex-bend",
+]);
+
 /** Trait kinds that are a playground of some kind. */
 const PLAY_TRAITS = new Set([
   "signature_structure",
@@ -293,13 +305,15 @@ const SKATE = /\b(skate|pump track|bmx)/i;
  * playground" in a one-liner) don't count. Most readers aren't
  * skateboarders (James), so it's never the Wheel Pick. A park with both
  * (Ponderosa, Rockridge, Stone Creek) stays in, and the writer leads with
- * the playground.
+ * the playground. PLAYGROUND_CONFIRMED lists parks whose playground an
+ * official page confirms but whose data doesn't show it yet.
  */
 export function skateLed(
-  park: Pick<PickPark, "features">,
+  park: Pick<PickPark, "features"> & { slug?: string },
   profile: Pick<ParkProfile, "traits" | "one_liner"> | undefined,
 ): boolean {
-  if (!profile) return false;
+  if (!profile || (park.slug && PLAYGROUND_CONFIRMED.has(park.slug)))
+    return false;
   const words = [
     profile.one_liner ?? "",
     ...profile.traits.map((t) => t.text),

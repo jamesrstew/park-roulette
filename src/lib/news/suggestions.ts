@@ -12,7 +12,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { alertLater } from "@/lib/alerts";
+import { alertLater, sendAlert } from "@/lib/alerts";
 import {
   newsIgDmDeferred,
   newsIgDmSeen,
@@ -259,6 +259,13 @@ export async function syncSuggestionDms(o: {
     alertLater(dmAlert("listing", [{ messageId: "inbox", why }]));
     return { status: "api_error", ...none };
   }
+  // A thread that couldn't be listed: James hears; the others still count.
+  if (r.threadErrors.length) {
+    console.warn("[news] suggestion DM threads failed", r.threadErrors);
+    alertLater(dmAlert("listing", r.threadErrors));
+  }
+  const listed = r.threadErrors.length < SUGGESTION_SENDERS.size;
+  if (!listed) return { status: "api_error", ...none, pending: r.pending };
   // The inbox was listed: the plan checks this ran.
   await db
     .insert(newsIgDmSync)
@@ -270,42 +277,39 @@ export async function syncSuggestionDms(o: {
     (m) => m.tries >= DM_GIVE_UP_TRIES || m.firstAt.getTime() <= giveUpBy,
   );
   const lostIds = new Set(lost.map((m) => m.messageId));
-  // Given up: one last email, then it's seen and its row goes.
-  if (lost.length) {
-    alertLater(dmAlert("lost", lost));
-    for (const m of lost) {
-      await db
-        .insert(newsIgDmSeen)
-        .values({ messageId: m.messageId })
-        .onConflictDoNothing();
-      await db
-        .delete(newsIgDmDeferred)
-        .where(eq(newsIgDmDeferred.messageId, m.messageId));
+  // Given up: one last email (its own), and only once it's sent is the
+  // message seen and its row gone; otherwise the next run tries again.
+  let lostSent = 0;
+  for (const m of lost)
+    if ((await sendAlert(dmAlert("lost", [m]))) === "sent") {
+      await giveUp(m.messageId);
+      lostSent++;
     }
-  }
-  // Unreadable on its third run: one email, never again for that id.
+  // Unreadable on its third run: one email (its own), recorded once sent.
   const stuck = r.failed.filter(
     (m) =>
       !lostIds.has(m.messageId) &&
       !m.alertedAt &&
       m.tries >= DM_UNREADABLE_ALERT_TRIES,
   );
-  if (stuck.length) {
-    alertLater(dmAlert("unreadable", stuck));
-    await db
-      .update(newsIgDmDeferred)
-      .set({ alertedAt: o.now })
-      .where(
-        inArray(
-          newsIgDmDeferred.messageId,
-          stuck.map((m) => m.messageId),
-        ),
-      );
-  }
-  // Every message tried errored (2 or more, not counting ones James
-  // already heard about): likely a permission.
+  const toldNow = new Set<string>();
+  for (const m of stuck)
+    if ((await sendAlert(dmAlert("unreadable", [m]))) === "sent") {
+      toldNow.add(m.messageId);
+      await db
+        .update(newsIgDmDeferred)
+        .set({ alertedAt: o.now })
+        .where(eq(newsIgDmDeferred.messageId, m.messageId));
+    }
+  // Every message tried errored (2 or more): likely a permission. Not
+  // counting messages James heard about (before or in this run), lost
+  // ones, or "object gone" (old messages Meta no longer details).
   const fresh = r.failed.filter(
-    (m) => !m.alertedAt && !lostIds.has(m.messageId),
+    (m) =>
+      !m.alertedAt &&
+      !toldNow.has(m.messageId) &&
+      !lostIds.has(m.messageId) &&
+      !m.gone,
   );
   const tried = r.shares.length + fresh.length;
   if (tried >= 2 && r.shares.length === 0)
@@ -315,8 +319,8 @@ export async function syncSuggestionDms(o: {
     status: r.pending ? "timeout" : "ok",
     read: r.shares.length,
     unparsed: r.unparsed,
-    failed: r.failed.length - lost.length,
-    lost: lost.length,
+    failed: r.failed.length - lostSent,
+    lost: lostSent,
     pending: r.pending,
     resolved,
   };
@@ -377,6 +381,14 @@ async function resolveNew(
     if (found) resolved++;
   }
   return resolved;
+}
+
+/** A message given up on: seen (never asked about again), its row gone. */
+async function giveUp(messageId: string) {
+  await db.insert(newsIgDmSeen).values({ messageId }).onConflictDoNothing();
+  await db
+    .delete(newsIgDmDeferred)
+    .where(eq(newsIgDmDeferred.messageId, messageId));
 }
 
 /** When the daily run last read the inbox, or null if it never has. */
@@ -568,6 +580,7 @@ async function syncDms(
   failed: LoggedMiss[];
   pending: number;
   unparsed: number;
+  threadErrors: DmMiss[];
 }> {
   const since = new Date(now.getTime() - SUGGESTION_MAX_AGE_DAYS * DAY);
   // Ids seen since the window opened (older messages are skipped by date).
@@ -638,9 +651,8 @@ async function syncDms(
       alertedAt: row?.alertedAt ?? null,
     });
   }
-  // Rows Meta stopped listing: one email for any James never heard
-  // about (they were never read), then they go.
-  const unlistedBy = new Date(now.getTime() - DM_LOG_PRUNE_DAYS * DAY);
+  // Rows Meta stopped listing, never read: one email each ("unlisted"
+  // if James never heard, else "lost"), and the row goes once it's sent.
   const unlisted = await db
     .select({
       messageId: newsIgDmDeferred.messageId,
@@ -648,19 +660,22 @@ async function syncDms(
       alertedAt: newsIgDmDeferred.alertedAt,
     })
     .from(newsIgDmDeferred)
-    .where(lt(newsIgDmDeferred.lastAt, unlistedBy));
-  const untold = unlisted.filter((u) => !u.alertedAt);
-  if (untold.length)
-    alertLater(
-      dmAlert(
-        "unlisted",
-        untold.map((u) => ({ messageId: u.messageId, why: u.why ?? "" })),
+    .where(
+      lt(
+        newsIgDmDeferred.lastAt,
+        new Date(now.getTime() - DM_LOG_PRUNE_DAYS * DAY),
       ),
     );
-  if (unlisted.length)
-    await db
-      .delete(newsIgDmDeferred)
-      .where(lt(newsIgDmDeferred.lastAt, unlistedBy));
+  for (const u of unlisted) {
+    const m = { messageId: u.messageId, why: u.why ?? "" };
+    const sent = await sendAlert(
+      dmAlert(u.alertedAt ? "lost" : "unlisted", [m]),
+    );
+    if (sent === "sent")
+      await db
+        .delete(newsIgDmDeferred)
+        .where(eq(newsIgDmDeferred.messageId, u.messageId));
+  }
   return { ...r, failed, unparsed };
 }
 

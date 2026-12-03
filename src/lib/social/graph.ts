@@ -543,7 +543,16 @@ export type DmShare = {
 export const SHARE_LOOKUPS_AT_ONCE = 5;
 
 /** A message whose shares couldn't be read this time, and why. */
-export type DmMiss = { messageId: string; why: string };
+export type DmMiss = {
+  messageId: string;
+  why: string;
+  /**
+   * Meta's "object gone" (100/33): what it answers for a message older
+   * than the ~20 it details in a thread. Expected, so never read as a
+   * permission problem.
+   */
+  gone?: boolean;
+};
 
 /** What one read of the inbox got (see suggestionShares). */
 export type DmRead = {
@@ -556,6 +565,8 @@ export type DmRead = {
   failed: DmMiss[];
   /** Not read by the deadline (never started, or still in flight). */
   pending: number;
+  /** Senders whose thread couldn't be listed (`thread:<id>`), and why. */
+  threadErrors: DmMiss[];
 };
 
 /**
@@ -583,8 +594,9 @@ export type DmRead = {
  * One message's trouble never sinks the rest: any error on a message
  * (Meta's, or `onShare` failing to store it) puts it in `failed` with
  * the reason, never in `shares`, so it's never marked read by mistake.
- * A thread not reached by the deadline counts as one `pending`. Only
- * listing a thread failing throws.
+ * A thread not reached by the deadline counts as one `pending`. A thread
+ * that can't be listed goes in `threadErrors`, and the other senders'
+ * threads are still read.
  */
 export async function suggestionShares(
   page: string,
@@ -601,32 +613,43 @@ export async function suggestionShares(
   type Todo = Omit<DmShare, "links">;
   const todo: Todo[] = [];
   let threadsLeft = 0;
+  const threadErrors: DmMiss[] = [];
+  type Thread = {
+    data?: {
+      id: string;
+      messages?: {
+        data?: {
+          id: string;
+          created_time?: string;
+          from?: { id?: string; username?: string };
+        }[];
+      };
+    }[];
+  };
   for (const senderIdWanted of senders.keys()) {
     if (late()) {
       threadsLeft++;
       continue;
     }
-    const r = await call<{
-      data?: {
-        id: string;
-        messages?: {
-          data?: {
-            id: string;
-            created_time?: string;
-            from?: { id?: string; username?: string };
-          }[];
-        };
-      }[];
-    }>(
-      "GET",
-      `${page}/conversations`,
-      {
-        platform: "instagram",
-        user_id: senderIdWanted,
-        fields: "id,messages.limit(50){id,created_time,from}",
-      },
-      o,
-    );
+    let r: Thread;
+    try {
+      r = await call<Thread>(
+        "GET",
+        `${page}/conversations`,
+        {
+          platform: "instagram",
+          user_id: senderIdWanted,
+          fields: "id,messages.limit(50){id,created_time,from}",
+        },
+        o,
+      );
+    } catch (e) {
+      threadErrors.push({
+        messageId: `thread:${senderIdWanted}`,
+        why: graphWhy(e),
+      });
+      continue;
+    }
     for (const c of r.data ?? [])
       for (const m of c.messages?.data ?? []) {
         // Only the allow-listed person's own messages, by id.
@@ -644,7 +667,12 @@ export async function suggestionShares(
       }
   }
 
-  const out: DmRead = { shares: [], failed: [], pending: 0 };
+  const out: DmRead = {
+    shares: [],
+    failed: [],
+    pending: 0,
+    threadErrors,
+  };
   const one = async (t: Todo) => {
     let links: string[];
     try {
@@ -659,7 +687,13 @@ export async function suggestionShares(
         .map((x) => x.link)
         .filter((l): l is string => !!l);
     } catch (e) {
-      out.failed.push({ messageId: t.messageId, why: graphWhy(e) });
+      out.failed.push({
+        messageId: t.messageId,
+        why: graphWhy(e),
+        ...(e instanceof GraphError && e.code === 100 && e.subcode === 33
+          ? { gone: true }
+          : {}),
+      });
       return;
     }
     const s = { ...t, links };
@@ -688,6 +722,7 @@ export async function suggestionShares(
     shares: [...out.shares],
     failed: [...out.failed],
     pending: threadsLeft + todo.length - out.shares.length - out.failed.length,
+    threadErrors: [...threadErrors],
   });
   if (o.deadline == null) {
     await workers;
