@@ -179,8 +179,8 @@ export async function SiteFooter() {
         </Link>
       </p>
       <p className="border-t border-dashed border-ink/25 pt-3 text-sm leading-snug text-ink-soft">
-        Park Roulette is a free game for Central Oregon families. No ads, and we
-        never sell your info. Made in Oregon by True Craft Ventures LLC. ©{" "}
+        Park Roulette is a free game for Central Oregon families. We never sell
+        your info. Made in Oregon by True Craft Ventures LLC. ©{" "}
         {new Date().getFullYear()}
       </p>
     </footer>

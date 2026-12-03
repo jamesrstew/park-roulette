@@ -49,6 +49,7 @@ import {
   renderHtml,
   renderText,
   weatherImageUrl,
+  shownSubject,
 } from "./template";
 import { addDays, pacific, pacificInstant, sendGate } from "./time";
 import {
@@ -329,7 +330,7 @@ function render(
       imageKey: dryRun ? draftImageKey(body.issue_date) : undefined,
     };
     return {
-      subject: dryRun ? `[Dry run] ${body.subject}` : body.subject,
+      subject: `${dryRun ? "[Dry run] " : ""}${shownSubject(body.issue_date, body.subject)}`,
       html: renderHtml(body, o),
       text: renderText(body, o),
       images,
@@ -568,7 +569,7 @@ async function resume(issue: Row, owner: string): Promise<SenderResult> {
     });
     return { action: "partial", why: tally, counts: c };
   }
-  return finish(issue, body.subject, c, details);
+  return finish(issue, shownSubject(body.issue_date, body.subject), c, details);
 }
 
 /**
@@ -662,7 +663,7 @@ async function closeStaleSends(today: string) {
     const c = await counts(s.id);
     await finish(
       s,
-      s.subject,
+      shownSubject(s.issueDate, s.subject),
       c,
       `It never finished sending, so it was closed so it can't go out late. ${c.sent} got it; ${c.failed} never did.`,
     );

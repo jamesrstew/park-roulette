@@ -94,26 +94,3 @@ export function opensWithGreeting(hello: string, suggested?: string): boolean {
     h,
   );
 }
-
-/**
- * The opener's shape after the greeting: the first four words of the
- * first sentence that isn't a hello, with weekdays as "DAY"
- * ("DAY is your park"). Two issues in a row with the same shape read
- * like a template (fresh-eyes review, November 2026).
- */
-export function openerShape(hello: string): string {
-  const sentences = hello
-    .replace(/’/g, "'")
-    .split(/(?<=[.!?])\s+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const body = sentences.find((t) => !opensWithGreeting(t)) ?? "";
-  return body
-    .toLowerCase()
-    .replace(/\b(mon|tues|wednes|thurs|fri|satur|sun)day('s)?\b/g, "DAY")
-    .replace(/[^a-zDAY' ]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 4)
-    .join(" ");
-}

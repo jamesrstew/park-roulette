@@ -228,83 +228,48 @@ describe("reading James's shared posts from the DMs", () => {
         "Bearer tok",
       );
       const path = u.pathname.replace(/^\/v\d+\.\d+\//, "");
+      if (
+        path === "page1/conversations" &&
+        u.searchParams.get("user_id") !== "1441606531378643"
+      )
+        return Response.json({ data: [] });
       if (path === "page1/conversations")
         return Response.json({
           data: [
             {
               id: "c-james",
-              participants: {
+              messages: {
                 data: [
-                  { id: "1", username: "park_roulette" },
-                  { id: "1441606531378643", username: "jamesrstewart" },
-                ],
-              },
-            },
-            {
-              // A renamed account took James's old username: different id.
-              id: "c-imposter",
-              participants: {
-                data: [
-                  { id: "1", username: "park_roulette" },
-                  { id: "999999999", username: "jamesrstewart" },
-                ],
-              },
-            },
-            {
-              id: "c-other",
-              participants: {
-                data: [
-                  { id: "1", username: "park_roulette" },
-                  { id: "3", username: "stranger" },
+                  {
+                    id: "m1",
+                    created_time: "2026-11-23T21:19:17+0000",
+                    from: { id: "1441606531378643", username: "jamesrstewart" },
+                  },
+                  {
+                    // The right username with the wrong id never counts.
+                    id: "m5",
+                    created_time: "2026-11-23T21:20:00+0000",
+                    from: { id: "999999999", username: "jamesrstewart" },
+                  },
+                  {
+                    id: "m2",
+                    created_time: "2026-11-23T14:21:41+0000",
+                    from: { id: "1", username: "park_roulette" },
+                  },
+                  {
+                    id: "m3",
+                    created_time: "2026-08-01T00:00:00+0000",
+                    from: { id: "1441606531378643", username: "jamesrstewart" },
+                  },
+                  {
+                    id: "m4",
+                    created_time: "2026-11-24T00:00:00+0000",
+                    from: { id: "1441606531378643", username: "jamesrstewart" },
+                  },
                 ],
               },
             },
           ],
-        });
-      if (path === "c-imposter")
-        return Response.json({
-          messages: {
-            data: [
-              {
-                id: "m9",
-                created_time: "2026-11-23T21:19:17+0000",
-                from: { id: "999999999", username: "jamesrstewart" },
-              },
-            ],
-          },
-        });
-      if (path === "c-james")
-        return Response.json({
-          messages: {
-            data: [
-              {
-                id: "m1",
-                created_time: "2026-11-23T21:19:17+0000",
-                from: { id: "1441606531378643", username: "jamesrstewart" },
-              },
-              {
-                // The right username with the wrong id never counts.
-                id: "m5",
-                created_time: "2026-11-23T21:20:00+0000",
-                from: { id: "999999999", username: "jamesrstewart" },
-              },
-              {
-                id: "m2",
-                created_time: "2026-11-23T14:21:41+0000",
-                from: { id: "1", username: "park_roulette" },
-              },
-              {
-                id: "m3",
-                created_time: "2026-08-01T00:00:00+0000",
-                from: { id: "1441606531378643", username: "jamesrstewart" },
-              },
-              {
-                id: "m4",
-                created_time: "2026-11-24T00:00:00+0000",
-                from: { id: "1441606531378643", username: "jamesrstewart" },
-              },
-            ],
-          },
         });
       if (path === "m1")
         return Response.json({
@@ -324,7 +289,7 @@ describe("reading James's shared posts from the DMs", () => {
       new Set(["m4"]),
       { token: "tok", igUserId: "1789", fetchImpl: graphFetch(calls) },
     );
-    expect(out).toEqual([
+    expect(out.shares).toEqual([
       {
         messageId: "m1",
         senderId: "1441606531378643",
@@ -333,10 +298,14 @@ describe("reading James's shared posts from the DMs", () => {
         links: ["https://www.instagram.com/reel/DaUF_fJyd3H/"],
       },
     ]);
-    // Our own reply, the old message and the seen one are never fetched,
-    // and the stranger's conversation is never opened.
-    expect(calls.some((c) => c.includes("c-other"))).toBe(false);
-    expect(calls.some((c) => c.includes("c-imposter"))).toBe(false);
+    // Only James's own thread is asked for (by his id), and our own
+    // reply, the imposter's, the old message and the seen one are never
+    // fetched.
+    expect(
+      calls
+        .filter((c) => c.includes("conversations"))
+        .map((c) => new URLSearchParams(c.split("?")[1]).get("user_id")),
+    ).toEqual(["1441606531378643"]);
     expect(calls.some((c) => /\/m[2345]\?/.test(c))).toBe(false);
     // Read only: every call is a GET.
   });

@@ -10,6 +10,10 @@
       "schedule": "*/15 14-19 * * 4"
     },
     {
+      "path": "/api/cron/suggestions",
+      "schedule": "5 11 * * *"
+    },
+    {
       "path": "/api/cron/events-check",
       "schedule": "20 11 * * *"
     },

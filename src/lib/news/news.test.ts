@@ -18,8 +18,12 @@ import { signSvix, verifySvix } from "./svix";
 import {
   featuredHeading,
   hasWeatherCard,
+  renderArchiveCard,
   renderHtml,
   renderText,
+  SPONSOR_BLOCK,
+  shownSubject,
+  SUBJECT_PREFIX_RE,
   visitLength,
   renderWelcome,
   weatherImageUrl,
@@ -196,7 +200,9 @@ describe("the Wheel Pick", () => {
     { slug: "a-park-bend", no_pick: false, snow_ok: false, closed: true },
   ];
   it("is the same spin for the same date", () => {
+    // Bend first: Redmond's d-park waits while any Bend park is free.
     const a = wheelPick(parks, [], "2026-12-03", [], hints);
+    expect(a?.park.city).toBe("Bend");
     const b = wheelPick(parks, [], "2026-12-03", [], hints);
     expect(a?.park.slug).toBe(b?.park.slug);
     expect(a?.park.slug).not.toBe("c-park-bend");
@@ -216,6 +222,61 @@ describe("the Wheel Pick", () => {
   it("narrows to shade on a hot week", () => {
     expect(wheelPick(parks, [], "2027-07-01", ["hot"], hints)?.park.slug).toBe(
       "b-park-bend",
+    );
+  });
+});
+
+describe('every subject starts "This weekend: " (James, December 2026)', () => {
+  it("adds the prefix in one place, never twice, and leaves older issues alone", () => {
+    expect(shownSubject("2026-12-10", "The tree lights up Saturday at 6")).toBe(
+      "This weekend: The tree lights up Saturday at 6",
+    );
+    expect(shownSubject("2026-12-10", "This weekend: tree lighting")).toBe(
+      "This weekend: Tree lighting",
+    );
+    expect(shownSubject("2026-12-10", "this weekend - tree lighting")).toBe(
+      "This weekend: Tree lighting",
+    );
+    // "This weekend's ..." is the writer's own words, not the prefix.
+    expect(
+      shownSubject("2026-12-10", "This weekend's best sledding hill"),
+    ).toBe("This weekend: This weekend's best sledding hill");
+    expect(SUBJECT_PREFIX_RE.test("This weekend\u2019s best hill")).toBe(false);
+    expect(SUBJECT_PREFIX_RE.test("This weekend: the tree")).toBe(true);
+    expect(shownSubject("2026-12-03", "Pool Friday, Sisters Saturday")).toBe(
+      "Pool Friday, Sisters Saturday",
+    );
+    // Within what an inbox shows: 45 of the writer's, about 60 in all.
+    expect(
+      shownSubject("2026-12-10", "x".repeat(45)).length,
+    ).toBeLessThanOrEqual(60);
+  });
+  it("is the email's subject and title, and the archive's", () => {
+    const i = {
+      issue_date: "2026-12-10",
+      subject: "The tree lights up Saturday at 6",
+      preview: "Plus Rockridge Park's log forest.",
+      hello: { text: "Hi there." },
+      wheel_pick: {
+        park: "juniper-park-bend",
+        why_now: "Now.",
+        who_for: "All.",
+        bring: "Gloves.",
+      },
+      passport: { challenge_id: "challenge-snow-stamp", text: "Stamp it." },
+      signoff: { text: "Hit reply." },
+    } as Issue;
+    const html = renderHtml(i, {
+      catalog: { venues: [], challenges: [] } as unknown as Catalog,
+      site: "https://parkroulette.quest",
+      number: 4,
+      park: () => ({ name: "Juniper Park", city: "Bend" }),
+      links: "direct",
+      unsubscribeUrl: null,
+      postalAddress: null,
+    });
+    expect(html).toContain(
+      "<title>This weekend: The tree lights up Saturday at 6</title>",
     );
   });
 });
@@ -1007,6 +1068,48 @@ describe("the template", () => {
     expect(weatherImageUrl(opts.site, thin)).toBeNull();
     expect(renderHtml(thin, opts)).not.toContain("weather.png");
     expect(hasWeatherCard(days)).toBe(true);
+  });
+  it("asks for sponsors in a quiet P.S. after the signature, outside the card", () => {
+    const html = renderHtml(issue, opts);
+    const at = html.indexOf(SPONSOR_BLOCK.label);
+    expect(at).toBeGreaterThan(html.indexOf("See you at the park,"));
+    expect(at).toBeLessThan(html.indexOf("You're getting"));
+    // Outside the card: the card's own table closes before it.
+    expect(renderArchiveCard(issue, opts)).not.toContain(SPONSOR_BLOCK.label);
+    // The email asks for a reply (Reply-To is James's inbox).
+    expect(html).toContain(
+      "Want your shop or class in front of Bend parents? Hit reply to get in touch.",
+    );
+    expect(html).not.toContain("mailto:");
+    expect(html).not.toMatch(/featured?\b[^<]*Hit reply/i);
+    // Quiet, and dark mode follows the .txt classes.
+    expect(html).toMatch(/class="txt-soft"[^>]*>Sponsor the Passport</);
+    expect(html).not.toMatch(/dashed[^>]*>\s*<div[^>]*>Sponsor/);
+    // Plain text: after the signature.
+    const text = renderText(issue, opts);
+    expect(text.indexOf("SPONSOR THE PASSPORT")).toBeGreaterThan(
+      text.indexOf("See you at the park,"),
+    );
+    expect(SPONSOR_BLOCK.webEmail).toBe("hello@parkroulette.quest");
+    // The footer no longer promises "no ads" (a sponsor slot is coming).
+    expect(html).toContain("Park Roulette is free and never sells your data.");
+    expect(html + text).not.toMatch(/no ads/i);
+    expect(JSON.stringify(SPONSOR_BLOCK)).not.toMatch(/feature|\u2014/i);
+  });
+  it("keeps the logo and James's photo square (never squeezed)", () => {
+    for (const html of [
+      renderHtml(issue, opts),
+      renderArchiveCard(issue, opts),
+    ]) {
+      const imgs = [
+        ...html.matchAll(/<img [^>]*(icon\/512|brand\/james\.png)[^>]*>/g),
+      ];
+      expect(imgs).toHaveLength(2);
+      for (const [img] of imgs)
+        expect(img).toMatch(
+          /width:56px; height:56px; min-width:56px; max-width:none; flex-shrink:0;/,
+        );
+    }
   });
   it("has a plain-text twin with the forecast, unsubscribe link and address", () => {
     const text = renderText(issue, opts);

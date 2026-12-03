@@ -8,6 +8,8 @@ import {
 } from "./igapi";
 import type { Issue } from "./issue";
 import type { Plan } from "./plan-types";
+import type { Alert } from "@/lib/alerts";
+import type { SuggestionStatus } from "./suggestions";
 import { igImageUrl } from "@/components/news/InstagramCard";
 import { blockedLink, MENTIONS } from "./validate";
 
@@ -178,4 +180,93 @@ export function igMaxAgeDays(
     !suggestionExpired(new Date(c.suggested_at), now)
     ? SUGGESTION_MAX_AGE_DAYS
     : IG_MAX_AGE_DAYS;
+}
+
+/** Daily alerts, a little under a day apart so the next day's run isn't held back. */
+const ALERT_EVERY_MINUTES = 23 * 60;
+
+/**
+ * The emails for the DM reading, each naming the message ids and Meta's
+ * words. Inbox-wide ones ("listing", "permissions", "stale") repeat at
+ * most every 23 hours. "unreadable", "lost" and "unlisted" go at most
+ * once per run each, listing every message, and each message is in one
+ * at most once (the caller records it). Copy never promises a recovery
+ * that won't come.
+ */
+export function dmAlert(
+  kind:
+    "listing" | "unreadable" | "lost" | "unlisted" | "permissions" | "stale",
+  misses: readonly { messageId: string; why: string }[],
+): Alert {
+  // Every message, so James can tell which ones to re-send.
+  const list = misses
+    .map((m) => `- ${m.messageId}: ${m.why || "no reason given"}`)
+    .join("\n");
+  const n = misses.length;
+  const copy = {
+    listing: {
+      key: "news:suggestions:dm",
+      subject: "Couldn't read your Instagram DMs",
+      head: "The daily read of your DMs to @park_roulette couldn't list your thread, so no new suggestions came in today. It tries again tomorrow.",
+      every: ALERT_EVERY_MINUTES,
+    },
+    unreadable: {
+      key: "news:suggestions:dm-unreadable",
+      subject: "Some of your DM'd posts can't be read",
+      head: `Meta wouldn't show ${n} of your DMs to @park_roulette for 3 days in a row. They're tried daily for up to a week, then dropped, and you'll get one more email if that happens.`,
+      every: 60,
+    },
+    lost: {
+      key: "news:suggestions:dm-lost",
+      subject: "Some of your DM'd posts couldn't be read",
+      head: `${n} of your DMs to @park_roulette couldn't be read after a week, so they won't reach the newsletter. Meta only shows the most recent messages in a thread. Please re-send any you still want in the Parents' corner.`,
+      every: 60,
+    },
+    unlisted: {
+      key: "news:suggestions:dm-unlisted",
+      subject: "Some of your DM'd posts were never read",
+      head: `Meta stopped listing ${n} of your DMs to @park_roulette before they could be read, so they won't reach the newsletter. Please re-send any you still want in the Parents' corner.`,
+      every: 60,
+    },
+    permissions: {
+      key: "news:suggestions:dm-permissions",
+      subject: "Meta refused every DM it was asked for",
+      head: `Every DM the daily read tried (${n}) came back with an error. Check the Instagram app's permissions for the Page.`,
+      every: ALERT_EVERY_MINUTES,
+    },
+    stale: {
+      key: "news:suggestions:dm-stale",
+      subject: "Instagram DM check didn't run before this issue",
+      head: "The daily read of your DMs hasn't run in over a day, so posts you shared lately may be missing from this issue's plan. Check the /api/cron/suggestions cron in Vercel.",
+      every: ALERT_EVERY_MINUTES,
+    },
+  }[kind];
+  return {
+    key: copy.key,
+    everyMinutes: copy.every,
+    subject: copy.subject,
+    text: `${copy.head}\n\n${list}\n\nCheck the Vercel logs for [news] suggestion.`,
+  };
+}
+
+/**
+ * The email for a plan whose check of the stored suggestions timed out
+ * or failed (null when it ran fine or has no Meta keys).
+ */
+export function suggestionTrouble(
+  status: SuggestionStatus,
+  where: "plan",
+): Alert | null {
+  if (status !== "timeout" && status !== "api_error") return null;
+  const what =
+    status === "timeout"
+      ? "ran out of time"
+      : "failed (Meta refused or didn't answer)";
+  return {
+    key: `news:suggestions:${where}`,
+    everyMinutes: ALERT_EVERY_MINUTES,
+    subject:
+      "Your DM'd Instagram posts may be missing from the newsletter plan",
+    text: `The Thursday plan's check of your DM'd posts ${what}, so some may be missing from this issue. They stay stored, and the next plan checks them again. Check the Vercel logs for [news] suggestion.`,
+  };
 }

@@ -539,6 +539,36 @@ export type DmShare = {
   links: string[];
 };
 
+/** How many per-message share lookups run at once (each takes 2 to 13 s). */
+export const SHARE_LOOKUPS_AT_ONCE = 5;
+
+/** A message whose shares couldn't be read this time, and why. */
+export type DmMiss = {
+  messageId: string;
+  why: string;
+  /**
+   * Meta's "object gone" (100/33): what it answers for a message older
+   * than the ~20 it details in a thread. Expected, so never read as a
+   * permission problem.
+   */
+  gone?: boolean;
+};
+
+/** What one read of the inbox got (see suggestionShares). */
+export type DmRead = {
+  /** Read (links or none): handed to `onShare`, then never read again. */
+  shares: DmShare[];
+  /**
+   * Meta wouldn't give us these (any error: a rate limit, a timeout, a
+   * refusal, "object gone"). Never marked read: tried again next time.
+   */
+  failed: DmMiss[];
+  /** Not read by the deadline (never started, or still in flight). */
+  pending: number;
+  /** Senders whose thread couldn't be listed (`thread:<id>`), and why. */
+  threadErrors: DmMiss[];
+};
+
 /**
  * Messages allow-listed people sent us by DM, with any posts they shared
  * (Parents' corner suggestions, lib/news/suggestions.ts). Read only. A
@@ -546,34 +576,47 @@ export type DmShare = {
  * page-scoped id is fixed for an account; a username can change hands),
  * so nobody else in a thread, and no renamed account, ever counts.
  * Messages already handled (`seen`) and those before `since` aren't
- * fetched again, and nothing starts after `deadline` (ms since epoch).
- * Meta's message node returns a share's link only (no author or caption).
+ * fetched again. Meta's message node returns a share's link only (no
+ * author or caption).
+ *
+ * Meta is slow here (2 to 13 seconds a message), so the per-message
+ * lookups run SHARE_LOOKUPS_AT_ONCE at a time, and each one is handed to
+ * `onShare` as soon as it's read (the caller stores it), so a run cut
+ * short keeps what it read. Nothing starts after `deadline` (ms since
+ * epoch), and the call returns by then with what it has; a lookup still
+ * in flight is still handed to `onShare` when it lands.
+ *
+ * Each sender's thread is asked for directly (conversations?user_id=),
+ * so a busy inbox never pushes it out of a "first 50" list. Meta gives
+ * a message's details only for the most recent ~20 in a thread; older
+ * ones answer "object gone" (100/33), which the caller handles.
+ *
+ * One message's trouble never sinks the rest: any error on a message
+ * (Meta's, or `onShare` failing to store it) puts it in `failed` with
+ * the reason, never in `shares`, so it's never marked read by mistake.
+ * A thread not reached by the deadline counts as one `pending`. A thread
+ * that can't be listed goes in `threadErrors`, and the other senders'
+ * threads are still read.
  */
 export async function suggestionShares(
   page: string,
   senders: ReadonlyMap<string, string>,
   since: Date,
   seen: ReadonlySet<string>,
-  o: GraphOpts & { deadline?: number },
-): Promise<DmShare[]> {
+  o: GraphOpts & {
+    deadline?: number;
+    onShare?: (s: DmShare) => Promise<void>;
+    concurrency?: number;
+  },
+): Promise<DmRead> {
   const late = () => o.deadline != null && Date.now() > o.deadline;
-  const convs = await call<{
+  type Todo = Omit<DmShare, "links">;
+  const todo: Todo[] = [];
+  let threadsLeft = 0;
+  const threadErrors: DmMiss[] = [];
+  type Thread = {
     data?: {
       id: string;
-      participants?: { data?: { id?: string; username?: string }[] };
-    }[];
-  }>(
-    "GET",
-    `${page}/conversations`,
-    { platform: "instagram", fields: "id,participants", limit: 50 },
-    o,
-  );
-  const out: DmShare[] = [];
-  for (const c of convs.data ?? []) {
-    if (late()) break;
-    if (!(c.participants?.data ?? []).some((p) => senders.has(p.id ?? "")))
-      continue;
-    const r = await call<{
       messages?: {
         data?: {
           id: string;
@@ -581,33 +624,123 @@ export async function suggestionShares(
           from?: { id?: string; username?: string };
         }[];
       };
-    }>("GET", c.id, { fields: "messages.limit(50){id,created_time,from}" }, o);
-    for (const m of r.messages?.data ?? []) {
-      if (late()) break;
-      const senderId = m.from?.id ?? "";
-      const sender = senders.get(senderId);
-      const at = Date.parse(m.created_time ?? "");
-      if (!sender || seen.has(m.id)) continue;
-      if (!Number.isFinite(at) || at < since.getTime()) continue;
+    }[];
+  };
+  for (const senderIdWanted of senders.keys()) {
+    if (late()) {
+      threadsLeft++;
+      continue;
+    }
+    let r: Thread;
+    try {
+      r = await call<Thread>(
+        "GET",
+        `${page}/conversations`,
+        {
+          platform: "instagram",
+          user_id: senderIdWanted,
+          fields: "id,messages.limit(50){id,created_time,from}",
+        },
+        o,
+      );
+    } catch (e) {
+      threadErrors.push({
+        messageId: `thread:${senderIdWanted}`,
+        why: graphWhy(e),
+      });
+      continue;
+    }
+    for (const c of r.data ?? [])
+      for (const m of c.messages?.data ?? []) {
+        // Only the allow-listed person's own messages, by id.
+        const senderId = m.from?.id ?? "";
+        const sender = senders.get(senderId);
+        const at = Date.parse(m.created_time ?? "");
+        if (!sender || seen.has(m.id)) continue;
+        if (!Number.isFinite(at) || at < since.getTime()) continue;
+        todo.push({
+          messageId: m.id,
+          senderId,
+          sender,
+          sentAt: new Date(at).toISOString(),
+        });
+      }
+  }
+
+  const out: DmRead = {
+    shares: [],
+    failed: [],
+    pending: 0,
+    threadErrors,
+  };
+  const one = async (t: Todo) => {
+    let links: string[];
+    try {
       // Asking for shares alone: Meta refuses bigger field sets here.
       const d = await call<{ shares?: { data?: { link?: string }[] } }>(
         "GET",
-        m.id,
+        t.messageId,
         { fields: "shares" },
         o,
       );
-      out.push({
-        messageId: m.id,
-        senderId,
-        sender,
-        sentAt: new Date(at).toISOString(),
-        links: (d.shares?.data ?? [])
-          .map((x) => x.link)
-          .filter((l): l is string => !!l),
+      links = (d.shares?.data ?? [])
+        .map((x) => x.link)
+        .filter((l): l is string => !!l);
+    } catch (e) {
+      out.failed.push({
+        messageId: t.messageId,
+        why: graphWhy(e),
+        ...(e instanceof GraphError && e.code === 100 && e.subcode === 33
+          ? { gone: true }
+          : {}),
       });
+      return;
     }
+    const s = { ...t, links };
+    try {
+      if (o.onShare) await o.onShare(s);
+    } catch (e) {
+      out.failed.push({
+        messageId: t.messageId,
+        why: `couldn't store it: ${(e as Error)?.message ?? e}`.slice(0, 200),
+      });
+      return;
+    }
+    out.shares.push(s);
+  };
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length && !late()) await one(todo[next++]);
+  };
+  const workers = Promise.all(
+    Array.from(
+      { length: Math.min(o.concurrency ?? SHARE_LOOKUPS_AT_ONCE, todo.length) },
+      worker,
+    ),
+  );
+  const snapshot = (): DmRead => ({
+    shares: [...out.shares],
+    failed: [...out.failed],
+    pending: threadsLeft + todo.length - out.shares.length - out.failed.length,
+    threadErrors: [...threadErrors],
+  });
+  if (o.deadline == null) {
+    await workers;
+    return snapshot();
   }
-  return out;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      workers,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, o.deadline! - Date.now()));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  // A copy: lookups still landing after the deadline can't change it.
+  return snapshot();
 }
 
 /** A reply inside the 24-hour window that a person's own message opened. */

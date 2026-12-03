@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openerShape, opensWithGreeting, weekHello } from "./hello";
+import { opensWithGreeting, weekHello } from "./hello";
 import { badWeatherFirst, forecastNumbers } from "./validate";
 import { homeAddress, pickButton, postalOnly } from "./template";
 
@@ -87,22 +87,6 @@ describe("postalOnly", () => {
       "3400 NE John Olsen Avenue",
     );
     expect(postalOnly(null)).toBeNull();
-  });
-});
-
-describe("openerShape", () => {
-  it("skips the hello and folds weekdays, so the same template shows", () => {
-    expect(
-      openerShape(
-        "Happy December! Saturday is your park day: the forecast says 41.",
-      ),
-    ).toBe("DAY is your park");
-    expect(
-      openerShape("Good morning. Sunday is your park day, sunny and 43."),
-    ).toBe("DAY is your park");
-    expect(
-      openerShape("Hi, friends. Happy Thursday. Sisters has a new playground."),
-    ).toBe("sisters has a new");
   });
 });
 

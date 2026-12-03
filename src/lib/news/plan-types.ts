@@ -197,10 +197,12 @@ export type Plan = {
    */
   /**
    * Kids' events on /events with a scheduled date from the issue date
-   * through 14 days out (lib/events/plan-events.ts), soonest first. The
+   * through 14 days out (lib/events/plan-events.ts), Bend first, then the
+   * towns next door, then the far ones (lib/news/rings.ts), soonest first
+   * within each; `area` says which (older stored plans have none). The
    * writer picks outings from these and names one in weekend[].event.
    */
-  events?: PlanEvent[];
+  events?: (PlanEvent & { area?: "bend" | "nearby" | "farther" })[];
   parents_corner?: {
     candidates: Candidate[];
     /** Instagram candidates (Parents' corner v5); empty when Meta access fails. */

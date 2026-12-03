@@ -6,13 +6,25 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   or,
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { newsIgDmSeen, newsIgSuggestions, xAuthorStats } from "@/db/schema";
-import { suggestionShares } from "@/lib/social/graph";
+import { alertLater, sendAlert } from "@/lib/alerts";
+import {
+  newsIgDmDeferred,
+  newsIgDmSeen,
+  newsIgDmSync,
+  newsIgSuggestions,
+  xAuthorStats,
+} from "@/db/schema";
+import {
+  type DmShare,
+  type DmMiss,
+  suggestionShares,
+} from "@/lib/social/graph";
 import type { SentIssue } from "./cooldowns";
 import {
   type IgCandidate,
@@ -28,27 +40,76 @@ import {
   SUGGESTIONS_PER_PLAN,
   suggestionExpired,
   suggestionIneligible,
+  dmAlert,
+  suggestionTrouble,
 } from "./suggest";
 import { blockedAccounts, takenDown } from "./takedowns";
 import { UA } from "./ua";
 
 /**
  * Parents' corner suggestions, the server half (the rules are in
- * suggest.ts). Each plan, after the regular Instagram discovery: mark
- * suggestions a sent issue used, expire old ones, read new DMs from
- * allow-listed senders (by pinned id), then look up each open suggestion
- * and keep those that pass every check. Meta's message API gives a
- * share's link only, so the account comes from the post page's public
- * og:url, then Business Discovery reads the post itself (the same call
- * found posts use). Nothing here sends or changes anything on Instagram.
+ * suggest.ts). Nothing here sends or changes anything on Instagram.
  *
- * Bounded: the whole pass has a deadline (SUGGESTIONS_DEADLINE_MS) and
- * returns what it has by then; at most SUGGESTIONS_PER_PLAN lookups; a
- * suggestion that fails twice (lookup or check) is retired.
+ * Two parts, never mixed:
+ *
+ * 1. The daily /api/cron/suggestions run (syncSuggestionDms) is the only
+ *    reader of the inbox. Meta reads a DM's shares one message at a time,
+ *    2 to 13 seconds each, so it has minutes for it: each message is
+ *    stored the moment it's read (a run cut short keeps its progress) and
+ *    marked seen only once its shares were read (links or none). A
+ *    message Meta won't give us (any error) isn't marked seen: it's
+ *    logged in news_ig_dm_deferred and tried again each day, for up to
+ *    a week (then given up: one email, then marked seen) or until Meta
+ *    stops listing it (one email if James never heard). Then it finds each new suggestion's
+ *    account (its post page's og:url) and media id (Business Discovery,
+ *    two pages).
+ *
+ * 2. Each plan (suggestedCandidates) reads only what's stored: it marks
+ *    suggestions a sent issue used, expires old ones, and re-checks each
+ *    open one (one Business Discovery scan, matched by the stored media
+ *    id or the shortcode, for today's numbers and the page's median;
+ *    Meta has no direct read of another account's post by id), keeping
+ *    those that pass every check. Bounded by SUGGESTIONS_DEADLINE_MS and
+ *    SUGGESTIONS_PER_PLAN; a suggestion that fails twice is retired.
+ *
+ * James hears, each email naming the message ids and Meta's words:
+ *   - once per message: on its third unreadable run; when it's given up
+ *     after a week (Meta details only the ~20 most recent messages in a
+ *     thread, so older ones never come back: "please re-send"); or when
+ *     Meta stops listing it before it was ever read;
+ *   - at most every 23 hours: when listing a thread fails, when every
+ *     message a run tried (2 or more, not counting ones he already heard
+ *     about) errored (permissions?), when the plan times out or Meta
+ *     fails it, and when a plan runs with the inbox unread for 26 hours.
  */
 
 /** The longest the plan waits for suggestions (partial results after). */
 export const SUGGESTIONS_DEADLINE_MS = 15_000;
+/** The daily inbox sync's budget (its cron allows 300 seconds). */
+export const DM_SYNC_DEADLINE_MS = 240_000;
+/** A message unreadable this many daily runs emails James (once). */
+export const DM_UNREADABLE_ALERT_TRIES = 3;
+/**
+ * After this many runs (or days) unreadable, a message is given up:
+ * one last email names it, and it's marked seen. Meta details only the
+ * ~20 most recent messages in a thread; older ones answer "object gone"
+ * for good, so waiting longer recovers nothing.
+ */
+export const DM_GIVE_UP_TRIES = 7;
+export const DM_GIVE_UP_DAYS = 7;
+/** A log row untouched this long goes (its message isn't listed any more). */
+export const DM_LOG_PRUNE_DAYS = 3;
+/** A message that errored, with its log row. */
+type LoggedMiss = DmMiss & {
+  tries: number;
+  firstAt: Date;
+  /** Set when James was already told about it (before this run). */
+  alertedAt: Date | null;
+};
+/** A plan whose inbox read is older than this emails James. */
+export const DM_SYNC_STALE_MS = 26 * 3_600_000;
+/** New suggestions the daily sync looks up (account, media id) per run. */
+const RESOLVE_PER_SYNC = 20;
 /** A suggestion that fails this many plans is retired. */
 export const SUGGESTION_MAX_FAILURES = 2;
 /** The post page fetch: at most this many bytes read. */
@@ -75,7 +136,10 @@ export type SuggestionResult = {
   candidates: IgCandidate[];
   report: SuggestionReport[];
   status: SuggestionStatus;
-  /** Shared links in allow-listed DMs that weren't an Instagram post. */
+  /**
+   * Shared links in allow-listed DMs that weren't an Instagram post. Only
+   * the daily read sees them (it logs the count), so a plan reports 0.
+   */
   unparsed: number;
 };
 
@@ -130,16 +194,255 @@ export async function suggestedCandidates(o: {
   );
   const r = await Promise.race([work, timeUp]);
   clearTimeout(timer);
-  if (r === "late") {
-    // A copy: work still running can't change what the plan stores.
-    return {
-      ...out,
-      status: "timeout",
-      candidates: [...out.candidates],
-      report: [...out.report],
-    };
+  // A copy: work still running can't change what the plan stores.
+  const result: SuggestionResult =
+    r === "late"
+      ? {
+          ...out,
+          status: "timeout",
+          candidates: [...out.candidates],
+          report: [...out.report],
+        }
+      : out;
+  const alert = suggestionTrouble(result.status, "plan");
+  if (alert) alertLater(alert);
+  return result;
+}
+
+/** What one daily sync did (the cron logs it). */
+export type DmSyncResult = {
+  /** ok; timeout (the deadline left some unread); api_error (listing failed). */
+  status: SuggestionStatus;
+  /** Messages read and stored this run. */
+  read: number;
+  unparsed: number;
+  /** Messages Meta wouldn't give us (or we couldn't store): tried again tomorrow. */
+  failed: number;
+  /** Messages given up on this run (unreadable for a week): James was told. */
+  lost: number;
+  /** Not reached by the deadline (messages, or whole threads): next run. */
+  pending: number;
+  /** New suggestions whose account and media id were found. */
+  resolved: number;
+};
+
+/**
+ * The daily inbox read (/api/cron/suggestions), the only one: new DMs
+ * from allow-listed senders into news_ig_suggestions, stored one message
+ * at a time, then each new suggestion's account and media id. James
+ * hears once per message: on its third unreadable run, when it's given
+ * up (a week), or when Meta stops listing it before it was ever read.
+ */
+export async function syncSuggestionDms(o: {
+  now: Date;
+  fetchImpl?: typeof fetch;
+  deadlineMs?: number;
+}): Promise<DmSyncResult> {
+  const none = {
+    read: 0,
+    unparsed: 0,
+    failed: 0,
+    lost: 0,
+    pending: 0,
+    resolved: 0,
+  };
+  const meta = opts();
+  if (!meta) return { status: "no_token", ...none };
+  const deadline = Date.now() + (o.deadlineMs ?? DM_SYNC_DEADLINE_MS);
+  const graph = { ...meta, fetchImpl: o.fetchImpl };
+  let r: Awaited<ReturnType<typeof syncDms>>;
+  try {
+    r = await syncDms(o.now, graph, deadline);
+  } catch (e) {
+    const why = (e as Error)?.message ?? "unknown error";
+    console.warn("[news] suggestion DMs failed", why);
+    alertLater(dmAlert("listing", [{ messageId: "inbox", why }]));
+    return { status: "api_error", ...none };
   }
-  return out;
+  // A thread that couldn't be listed: James hears; the others still count.
+  if (r.threadErrors.length) {
+    console.warn("[news] suggestion DM threads failed", r.threadErrors);
+    alertLater(dmAlert("listing", r.threadErrors));
+  }
+  const listed = r.threadErrors.length < SUGGESTION_SENDERS.size;
+  if (!listed) return { status: "api_error", ...none, pending: r.pending };
+  // The inbox was listed: the plan checks this ran.
+  await db
+    .insert(newsIgDmSync)
+    .values({ id: 1, okAt: o.now })
+    .onConflictDoUpdate({ target: newsIgDmSync.id, set: { okAt: o.now } });
+
+  const giveUpBy = o.now.getTime() - DM_GIVE_UP_DAYS * DAY;
+  const lost = r.failed.filter(
+    (m) => m.tries >= DM_GIVE_UP_TRIES || m.firstAt.getTime() <= giveUpBy,
+  );
+  const lostIds = new Set(lost.map((m) => m.messageId));
+  // One email per kind per run, listing every message, sent before the
+  // deadline; only once it's sent are its messages marked (told, given
+  // up); otherwise they wait for the next run.
+  const send = async (
+    kind: "lost" | "unlisted" | "unreadable",
+    misses: readonly DmMiss[],
+  ) =>
+    misses.length > 0 &&
+    Date.now() <= deadline &&
+    (await sendAlert(dmAlert(kind, misses))) === "sent";
+  // Given up: the last email, then seen, and the row goes.
+  const lostSent = (await send("lost", lost)) ? lost.length : 0;
+  if (lostSent) for (const m of lost) await giveUp(m.messageId);
+  // Unreadable on its third run (not "object gone": those only ever get
+  // the lost email): one email, recorded on every listed row.
+  const stuck = r.failed.filter(
+    (m) =>
+      !lostIds.has(m.messageId) &&
+      !m.alertedAt &&
+      !m.gone &&
+      m.tries >= DM_UNREADABLE_ALERT_TRIES,
+  );
+  const toldNow = new Set<string>();
+  if (await send("unreadable", stuck)) {
+    for (const m of stuck) toldNow.add(m.messageId);
+    await db
+      .update(newsIgDmDeferred)
+      .set({ alertedAt: o.now })
+      .where(
+        inArray(
+          newsIgDmDeferred.messageId,
+          stuck.map((m) => m.messageId),
+        ),
+      );
+  }
+  // Rows Meta stopped listing, never read: only after a run where every
+  // thread was listed and read in time (a failing thread, token or deadline must never look like
+  // "no longer listed"). One "unlisted" email for those James never
+  // heard about, one "lost" for the rest; rows go once their email is.
+  if (!r.threadErrors.length && !r.pending) {
+    const unlisted = await db
+      .select({
+        messageId: newsIgDmDeferred.messageId,
+        why: newsIgDmDeferred.lastError,
+        alertedAt: newsIgDmDeferred.alertedAt,
+      })
+      .from(newsIgDmDeferred)
+      .where(
+        lt(
+          newsIgDmDeferred.lastAt,
+          new Date(o.now.getTime() - DM_LOG_PRUNE_DAYS * DAY),
+        ),
+      );
+    const asMiss = (u: (typeof unlisted)[number]) => ({
+      messageId: u.messageId,
+      why: u.why ?? "",
+    });
+    for (const [kind, rows] of [
+      ["unlisted", unlisted.filter((u) => !u.alertedAt)],
+      ["lost", unlisted.filter((u) => u.alertedAt)],
+    ] as const)
+      if (await send(kind, rows.map(asMiss)))
+        await db.delete(newsIgDmDeferred).where(
+          inArray(
+            newsIgDmDeferred.messageId,
+            rows.map((u) => u.messageId),
+          ),
+        );
+  }
+  // Every message tried errored (2 or more): likely a permission. Not
+  // counting messages James heard about (before or in this run), lost
+  // ones, or "object gone" (old messages Meta no longer details).
+  const fresh = r.failed.filter(
+    (m) =>
+      !m.alertedAt &&
+      !toldNow.has(m.messageId) &&
+      !lostIds.has(m.messageId) &&
+      !m.gone,
+  );
+  const tried = r.shares.length + fresh.length;
+  if (tried >= 2 && r.shares.length === 0)
+    alertLater(dmAlert("permissions", fresh));
+  const resolved = await resolveNew(o.now, graph, deadline);
+  return {
+    status: r.pending ? "timeout" : "ok",
+    read: r.shares.length,
+    unparsed: r.unparsed,
+    failed: r.failed.length - lostSent,
+    lost: lostSent,
+    pending: r.pending,
+    resolved,
+  };
+}
+
+/**
+ * Open suggestions with no account yet: find the account (the post
+ * page) and the media id (Business Discovery), and store them. Only
+ * successes are stored; a miss is the plan's to strike, under its rules.
+ */
+async function resolveNew(
+  now: Date,
+  g: NonNullable<ReturnType<typeof opts>> & { fetchImpl?: typeof fetch },
+  deadline: number,
+): Promise<number> {
+  const rows = await db
+    .select()
+    .from(newsIgSuggestions)
+    .where(
+      and(
+        eq(newsIgSuggestions.status, "open"),
+        isNull(newsIgSuggestions.mediaId),
+        // A plan already struck it: that's the plan's to retry, so these
+        // never crowd out new ones.
+        eq(newsIgSuggestions.failures, 0),
+        isNull(newsIgSuggestions.note),
+      ),
+    )
+    // Never tried first, then the longest ago, so a few that keep
+    // missing can't crowd out the rest.
+    .orderBy(
+      sql`${newsIgSuggestions.resolveTriedAt} asc nulls first`,
+      desc(newsIgSuggestions.sentAt),
+    )
+    .limit(RESOLVE_PER_SYNC);
+  const since = new Date(now.getTime() - SUGGESTION_MAX_AGE_DAYS * DAY);
+  let resolved = 0;
+  for (const r of rows) {
+    if (Date.now() > deadline) break;
+    await db
+      .update(newsIgSuggestions)
+      .set({ resolveTriedAt: now })
+      .where(eq(newsIgSuggestions.id, r.id));
+    const account =
+      r.account ?? (await accountFor(r.permalink, r.shortcode, g.fetchImpl));
+    if (!account) continue;
+    // Two pages: a share is usually recent, and the plan scans further.
+    const found = await igFindByShortcode(account, r.shortcode, {
+      ...g,
+      since,
+      deadline,
+      maxPages: 2,
+    }).catch(() => null);
+    await db
+      .update(newsIgSuggestions)
+      .set({ account, ...(found ? { mediaId: found.media.id } : {}) })
+      .where(eq(newsIgSuggestions.id, r.id));
+    if (found) resolved++;
+  }
+  return resolved;
+}
+
+/** A message given up on: seen (never asked about again), its row gone. */
+async function giveUp(messageId: string) {
+  await db.insert(newsIgDmSeen).values({ messageId }).onConflictDoNothing();
+  await db
+    .delete(newsIgDmDeferred)
+    .where(eq(newsIgDmDeferred.messageId, messageId));
+}
+
+/** When the daily run last read the inbox, or null if it never has. */
+async function lastSync(): Promise<Date | null> {
+  const [row] = await db
+    .select({ okAt: newsIgDmSync.okAt })
+    .from(newsIgDmSync)
+    .where(eq(newsIgDmSync.id, 1));
+  return row?.okAt ?? null;
 }
 
 async function collect(
@@ -166,12 +469,19 @@ async function collect(
     return;
   }
   const graph = { ...meta, fetchImpl: o.fetchImpl };
-  try {
-    out.unparsed = await syncDms(o.now, graph, deadline);
-  } catch (e) {
-    console.warn("[news] suggestion DMs failed", (e as Error)?.message);
-    out.status = "api_error";
-  }
+  // The plan never reads the inbox (the daily run does). If that run
+  // hasn't read it lately, James hears, and the plan goes on with what's
+  // stored.
+  const synced = await lastSync();
+  if (!synced || o.now.getTime() - synced.getTime() > DM_SYNC_STALE_MS)
+    alertLater(
+      dmAlert("stale", [
+        {
+          messageId: "inbox",
+          why: synced ? `last read ${synced.toISOString()}` : "never read",
+        },
+      ]),
+    );
 
   const rows = await db
     .select()
@@ -222,6 +532,7 @@ async function collect(
         ...graph,
         since,
         deadline,
+        mediaId: r.mediaId,
       });
     } catch (e) {
       // Meta refused or failed (a rate limit): not this post's fault, so
@@ -295,30 +606,35 @@ async function universeExcluded(): Promise<Set<string>> {
 
 /**
  * New DMs from allow-listed senders: one row per shared post link, and
- * every handled message id recorded (shares or not) so none is read
- * twice. Returns how many shared links weren't an Instagram post.
+ * every read message id recorded (shares or not, text-only messages
+ * included) so none is read twice. Each message is stored the moment
+ * it's read, its rows before its seen id, so a run cut short keeps its
+ * progress and never marks a message seen without its rows. A message
+ * that errored is never marked seen here: it's logged in
+ * news_ig_dm_deferred (first and last try, tries, Meta's last words,
+ * whether James was told) and tried again next run. Rows Meta stopped
+ * listing are pruned by syncSuggestionDms (only after a clean listing).
  */
 async function syncDms(
   now: Date,
   g: NonNullable<ReturnType<typeof opts>> & { fetchImpl?: typeof fetch },
   deadline: number,
-): Promise<number> {
+): Promise<{
+  shares: DmShare[];
+  failed: LoggedMiss[];
+  pending: number;
+  unparsed: number;
+  threadErrors: DmMiss[];
+}> {
   const since = new Date(now.getTime() - SUGGESTION_MAX_AGE_DAYS * DAY);
   // Ids seen since the window opened (older messages are skipped by date).
   const known = await db
     .select({ id: newsIgDmSeen.messageId })
     .from(newsIgDmSeen)
     .where(gte(newsIgDmSeen.seenAt, new Date(since.getTime() - DAY)));
-  const shares = await suggestionShares(
-    g.page,
-    SUGGESTION_SENDERS,
-    since,
-    new Set(known.map((k) => k.id)),
-    { ...g, deadline },
-  );
   let unparsed = 0;
-  const rows = shares.flatMap((s) =>
-    s.links.flatMap((link) => {
+  const store = async (s: DmShare) => {
+    const rows = s.links.flatMap((link) => {
       const shortcode = igShortcode(link);
       if (!shortcode) {
         unparsed++;
@@ -334,16 +650,52 @@ async function syncDms(
           sentAt: new Date(s.sentAt),
         },
       ];
-    }),
-  );
-  if (rows.length)
-    await db.insert(newsIgSuggestions).values(rows).onConflictDoNothing();
-  if (shares.length)
+    });
+    if (rows.length)
+      await db.insert(newsIgSuggestions).values(rows).onConflictDoNothing();
     await db
       .insert(newsIgDmSeen)
-      .values(shares.map((s) => ({ messageId: s.messageId })))
+      .values({ messageId: s.messageId })
       .onConflictDoNothing();
-  return unparsed;
+    await db
+      .delete(newsIgDmDeferred)
+      .where(eq(newsIgDmDeferred.messageId, s.messageId));
+  };
+  const r = await suggestionShares(
+    g.page,
+    SUGGESTION_SENDERS,
+    since,
+    new Set(known.map((k) => k.id)),
+    { ...g, deadline, onShare: store },
+  );
+  const failed: LoggedMiss[] = [];
+  for (const m of r.failed) {
+    console.warn("[news] suggestion DM unreadable", m.messageId, m.why);
+    const lastError = m.why.slice(0, 200);
+    const [row] = await db
+      .insert(newsIgDmDeferred)
+      .values({ messageId: m.messageId, lastError, firstAt: now, lastAt: now })
+      .onConflictDoUpdate({
+        target: newsIgDmDeferred.messageId,
+        set: {
+          lastError,
+          lastAt: now,
+          tries: sql`${newsIgDmDeferred.tries} + 1`,
+        },
+      })
+      .returning({
+        tries: newsIgDmDeferred.tries,
+        firstAt: newsIgDmDeferred.firstAt,
+        alertedAt: newsIgDmDeferred.alertedAt,
+      });
+    failed.push({
+      ...m,
+      tries: row?.tries ?? 1,
+      firstAt: row?.firstAt ?? now,
+      alertedAt: row?.alertedAt ?? null,
+    });
+  }
+  return { ...r, failed, unparsed };
 }
 
 /** A sent issue's Instagram post was a suggestion: it's used, for good. */

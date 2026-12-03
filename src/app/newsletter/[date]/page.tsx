@@ -25,6 +25,8 @@ import {
   hasWeatherCard,
   NEWS_NAME,
   type RenderOptions,
+  shownSubject,
+  SPONSOR_BLOCK,
   weatherImageSize,
   weatherImageUrl,
 } from "@/lib/news/template";
@@ -71,6 +73,7 @@ export async function generateMetadata({
   const sent = isIsoDate(date) ? await sentIssue(date) : null;
   if (!sent) return { title: "Lost issue", robots: { index: false } };
   const { issue } = sent;
+  const subject = shownSubject(issue.issue_date, issue.subject);
   const url = `${SITE_URL}/newsletter/${date}`;
   const pick = (await loadParks()).find(
     (p) => p.slug === issue.wheel_pick.park,
@@ -94,7 +97,7 @@ export async function generateMetadata({
   return {
     metadataBase: new URL(SITE_URL),
     title: {
-      absolute: `${issue.subject}, ${weekendRange(date)} | ${NEWS_NAME}`,
+      absolute: `${subject}, ${weekendRange(date)} | ${NEWS_NAME}`,
     },
     description: issue.preview,
     alternates: { canonical: `/newsletter/${date}` },
@@ -102,13 +105,13 @@ export async function generateMetadata({
       type: "article",
       url,
       siteName: "Park Roulette",
-      title: issue.subject,
+      title: subject,
       description: issue.preview,
       images: [image],
     },
     twitter: {
       card: "summary_large_image",
-      title: issue.subject,
+      title: subject,
       description: issue.preview,
       images: [image],
     },
@@ -235,7 +238,8 @@ async function ThePlan({
           {name}
         </Link>
       </h2>
-      <div className="flex flex-wrap gap-2">
+      {/* Room under the buttons' wax shadow before the photo (James). */}
+      <div className="mb-3 flex flex-wrap gap-3">
         {park ? (
           <a
             href={directionsUrl({ lat: park.lat, lng: park.lng, name })}
@@ -306,6 +310,7 @@ async function Issue({ params, searchParams }: Props) {
   const sent = isIsoDate(date) ? await sentIssue(date) : null;
   if (!sent) notFound();
   const { issue } = sent;
+  const subject = shownSubject(issue.issue_date, issue.subject);
   const all = await loadParks();
   const parks = new Map(
     all.map((p) => [p.slug, { name: p.name, city: p.city }]),
@@ -371,7 +376,7 @@ async function Issue({ params, searchParams }: Props) {
       <p className="text-sm leading-snug text-ink-soft">{KICKER}</p>
       <div className="flex flex-col gap-1">
         <h1 className="font-hand text-4xl leading-tight text-balance">
-          {issue.subject}
+          {subject}
         </h1>
         <p className="font-hand text-2xl text-ink-soft">
           For {weekendRange(date)}
@@ -408,6 +413,30 @@ async function Issue({ params, searchParams }: Props) {
         options={options}
         className="overflow-hidden rounded-xl border-[3px] border-ink bg-[#fffaf0] [&_ul]:list-disc"
       />
+      {/* The sponsor P.S., after the signature, quiet (as in the email). */}
+      <section
+        aria-labelledby="sponsor-h"
+        className="flex flex-col gap-1 border-t border-ink/25 pt-4 font-body"
+      >
+        <h2
+          id="sponsor-h"
+          className="text-xs font-bold tracking-wider text-ink-soft uppercase"
+        >
+          {SPONSOR_BLOCK.label}
+        </h2>
+        <p className="text-[15px] leading-snug">
+          {SPONSOR_BLOCK.body} {SPONSOR_BLOCK.webAsk.before}{" "}
+          {/* A 44px tap box (padding), pulled back by negative margins so
+              the line spacing stays even. */}
+          <a
+            href={`mailto:${SPONSOR_BLOCK.webEmail}?subject=${encodeURIComponent(SPONSOR_BLOCK.mailSubject)}`}
+            className="-my-3 inline-block min-h-11 py-3 font-bold underline underline-offset-4"
+          >
+            {SPONSOR_BLOCK.webEmail}
+          </a>{" "}
+          {SPONSOR_BLOCK.webAsk.after}
+        </p>
+      </section>
       {pick ? (
         <p className="text-sm">
           More on{" "}
@@ -445,7 +474,7 @@ async function Issue({ params, searchParams }: Props) {
         data={{
           "@context": "https://schema.org",
           "@type": "Article",
-          headline: issue.subject,
+          headline: subject,
           description: issue.preview,
           datePublished: sent.sentAt.toISOString(),
           url: `${SITE_URL}/newsletter/${date}`,

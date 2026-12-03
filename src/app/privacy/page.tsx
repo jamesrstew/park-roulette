@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated="November 26, 2026"
+      updated="December 3, 2026"
       lead="Privacy"
       accent="Policy"
       intro={
@@ -20,9 +20,9 @@ export default function PrivacyPage() {
             <b>The short version.</b> Park Roulette is a free game for families
             visiting playgrounds in Central Oregon. It&apos;s run by {OPERATOR},
             a small Oregon company. We collect as little as we can, we never
-            sell it, there are no ads, and we don&apos;t track you. We count
-            page visits with a privacy-friendly tool that uses no cookies and
-            doesn&apos;t identify you.
+            sell it, and we don&apos;t track you. We count page visits with a
+            privacy-friendly tool that uses no cookies and doesn&apos;t identify
+            you.
           </p>
           <p>
             Your phone number is used to text you sign-in codes and, if you turn

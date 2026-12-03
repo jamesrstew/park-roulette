@@ -21,6 +21,28 @@ import { longDate, shortDay } from "./time";
 export const NEWS_NAME = "Bend Playground Passport";
 
 /**
+ * Every subject starts "This weekend: " (James, December 2026). Code adds
+ * it in one place (shownSubject); the writer writes only the rest.
+ */
+export const SUBJECT_PREFIX = "This weekend: ";
+/** Issues before this date went out without the prefix (and stay so). */
+export const SUBJECT_PREFIX_FROM = "2026-12-10";
+/** "This weekend:", "This weekend -", "this weekend," at the start. */
+export const SUBJECT_PREFIX_RE =
+  /^\s*this weekend\b(?!['\u2019])\s*[:,\u2013\u2014-]?\s*/i;
+
+/**
+ * The subject as readers see it, everywhere (email, web, archive, RSS):
+ * "This weekend: " plus the writer's words, from SUBJECT_PREFIX_FROM on.
+ * A prefix the writer added anyway is dropped first, so it never doubles.
+ */
+export function shownSubject(issueDate: string, subject: string): string {
+  if (issueDate < SUBJECT_PREFIX_FROM) return subject;
+  const rest = subject.replace(SUBJECT_PREFIX_RE, "");
+  return `${SUBJECT_PREFIX}${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+}
+
+/**
  * The quiet Weekend Pick line in the issue footer and the welcome email
  * (James, November 2026). /texts records the yes's source as email_footer.
  */
@@ -48,6 +70,8 @@ const C = {
   pink: "#ee6aa7",
   teal: "#1fa4a8",
   note: "#fdf0c4",
+  /** A quiet rule that reads on paper and on the dark page. */
+  hairline: "#b9b2a4",
   buttonBlue: "#1f62b8",
   buttonGreen: "#23794a",
   buttonRed: "#c4321f",
@@ -228,6 +252,25 @@ export const SIGNOFF_PHOTO = {
   size: 56,
 } as const;
 
+/**
+ * The sponsor ask: a quiet P.S. after James's signature, outside the
+ * card (the email's band above the footer, the web page's line under the
+ * card, and after the signature in plain text). Code's words, never the
+ * writer's. The email's contact is a reply (Reply-To is NEWS_REPLY_TO);
+ * the web page can't take a reply, so it links `webEmail`. A future
+ * "Sponsored" block (a paid slot's own content) would go inside the card,
+ * after Parents' corner and before the sign-off, labeled "Sponsored".
+ */
+export const SPONSOR_BLOCK = {
+  label: "Sponsor the Passport",
+  body: "Want your shop or class in front of Bend parents?",
+  reply: "Hit reply to get in touch.",
+  /** The web page: "Email <webEmail> to get in touch." (the address is the link). */
+  webAsk: { before: "Email", after: "to get in touch." },
+  webEmail: "hello@parkroulette.quest",
+  mailSubject: "Sponsoring the Passport",
+} as const;
+
 /** A closing before the name ("Cheers, James", "Thanks,\nJames", "xo James"). */
 const CLOSING_NAME =
   /(^|[.!?])\s*(?:cheers|thanks|thank you|many thanks|xo+|xoxo|love|best|all the best|warmly|warm wishes|talk soon|see you soon|until next week)[,.!]?\s+James[.!]?$/iu;
@@ -405,7 +448,7 @@ function view(issue: Issue, o: RenderOptions) {
   return {
     date: issue.issue_date,
     dateLine: `${longDate(issue.issue_date).replace(/, \d{4}$/, "")} · Issue ${o.number}`,
-    subject: issue.subject,
+    subject: shownSubject(issue.issue_date, issue.subject),
     preview: issue.preview,
     hello: issue.hello.text,
     weather: issue.weekend_ahead?.days
@@ -567,6 +610,14 @@ function keepLastWords(text: string): string {
     : `${esc(text.slice(0, i))}&nbsp;${esc(text.slice(i + 1))}`;
 }
 
+/**
+ * A fixed square image (the logo, James's photo): no stretching. The web
+ * archive's base styles (max-width:100%; height:auto) would otherwise let
+ * a narrow table cell squeeze its width while the height stays put.
+ */
+const SQUARE = (px: number) =>
+  `display:block; width:${px}px; height:${px}px; min-width:${px}px; max-width:none; flex-shrink:0;`;
+
 const row = (html: string, pad = "32px 32px 0 32px", cls = "px") =>
   `<tr><td class="${cls}" style="padding:${pad};">${html}</td></tr>`;
 const bodyRow = (html: string, pad = "0 32px") =>
@@ -588,7 +639,7 @@ export function renderCard(v: View): string {
   parts.push(
     row(
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="middle" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="Park Roulette" style="width:56px; height:56px; border-radius:12px; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
+<td valign="middle" width="56" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="Park Roulette" style="${SQUARE(56)} border-radius:12px; object-fit:contain; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
 <td valign="middle"><div class="txt" style="font-family:${HAND}; font-size:26px; line-height:30px; font-weight:bold; color:${C.ink};">${esc(NEWS_NAME)}</div>
 <div class="txt-soft" style="font-family:${BODY}; font-size:14px; line-height:20px; color:${C.soft};">${esc(v.dateLine)}</div></td>
 </tr></table>`,
@@ -773,13 +824,27 @@ ${label(SECTIONS.passport, C.pink, true)}
     bodyRow(
       `${v.signoff ? `${esc(v.signoff)}<br><br>` : ""}See you at the park,` +
         `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;"><tr>
-<td valign="middle" width="${SIGNOFF_PHOTO.size}" style="width:${SIGNOFF_PHOTO.size}px; padding-right:12px;"><img src="${esc(v.photo)}" width="${SIGNOFF_PHOTO.size}" height="${SIGNOFF_PHOTO.size}" alt="${esc(SIGNOFF_PHOTO.alt)}" style="display:block; width:${SIGNOFF_PHOTO.size}px; height:${SIGNOFF_PHOTO.size}px; border-radius:50%; font-family:${BODY}; font-size:11px; line-height:14px; color:${C.soft};"></td>
+<td valign="middle" width="${SIGNOFF_PHOTO.size}" style="padding-right:12px;"><img src="${esc(v.photo)}" width="${SIGNOFF_PHOTO.size}" height="${SIGNOFF_PHOTO.size}" alt="${esc(SIGNOFF_PHOTO.alt)}" style="${SQUARE(SIGNOFF_PHOTO.size)} border-radius:50%; object-fit:cover; font-family:${BODY}; font-size:11px; line-height:14px; color:${C.soft};"></td>
 <td valign="middle" class="txt" style="font-family:${HAND}; font-size:20px; line-height:24px; font-weight:bold; color:${C.ink};">James</td>
 </tr></table>`,
       "28px 32px 28px 32px",
     ),
   );
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${parts.join("\n")}</table>`;
+}
+
+/**
+ * The sponsor P.S. (SPONSOR_BLOCK): a band on the page, between the card
+ * and the footer. Quiet on purpose: a hairline, a small label, body text.
+ * The .txt classes carry dark mode (and Outlook's data-ogsc).
+ */
+function sponsorBand(): string {
+  return `<tr><td class="px" style="padding:22px 32px 0 32px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid ${C.hairline}; padding-top:16px;">
+<div class="txt-soft" style="margin:0 0 6px 0; font-family:${BODY}; font-size:12px; line-height:16px; font-weight:bold; letter-spacing:1px; text-transform:uppercase; color:${C.soft};">${esc(SPONSOR_BLOCK.label)}</div>
+<div class="txt" style="font-family:${BODY}; font-size:15px; line-height:23px; color:${C.ink};">${esc(SPONSOR_BLOCK.body)} ${esc(SPONSOR_BLOCK.reply)}</div>
+</td></tr></table>
+</td></tr>`;
 }
 
 function footer(v: View): string {
@@ -793,7 +858,7 @@ function footer(v: View): string {
   return `<tr><td class="px txt-soft" style="padding:20px 32px 8px 32px; font-family:${BODY}; font-size:13px; line-height:20px; color:${C.soft}; text-align:center;">
 You're getting ${esc(NEWS_NAME)} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.<br>
 ${esc(TEXTS_CROSS_SELL.lead)} ${a(`${v.site}${TEXTS_CROSS_SELL.path}`, TEXTS_CROSS_SELL.text)}.<br>
-Park Roulette is free, has no ads and never sells your data.<br>
+Park Roulette is free and never sells your data.<br>
 ${links}<br>
 True Craft Ventures LLC${v.postal ? ` &middot; ${esc(v.postal)}` : ""}
 </td></tr>`;
@@ -852,6 +917,7 @@ p { margin:0; }
 <tr><td class="bg-card" bgcolor="${C.paper}" style="background-color:${C.paper}; border:3px solid ${C.ink}; border-top:0;">
 ${renderCard(v)}
 </td></tr>
+${sponsorBand()}
 ${footer(v)}
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -944,10 +1010,13 @@ export function renderText(issue: Issue, o: RenderOptions): string {
     "See you at the park,",
     "James",
     "",
+    SPONSOR_BLOCK.label.toUpperCase(),
+    `${SPONSOR_BLOCK.body} ${SPONSOR_BLOCK.reply}`,
+    "",
     "--",
     `You're getting ${NEWS_NAME} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.`,
     `${TEXTS_CROSS_SELL.lead} ${TEXTS_CROSS_SELL.text}: ${v.site}${TEXTS_CROSS_SELL.path}`,
-    "Park Roulette is free, has no ads and never sells your data.",
+    "Park Roulette is free and never sells your data.",
   );
   if (v.unsubscribeUrl) out.push(`Unsubscribe: ${v.unsubscribeUrl}`);
   out.push(`View online: ${v.site}/newsletter/${v.date}`);

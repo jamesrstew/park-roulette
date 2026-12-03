@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { fixLine } from "@/lib/fix-words";
 import { CATALOG } from "./catalog";
+import { shownSubject } from "./template";
 import type { PickPark, SentIssue } from "./cooldowns";
 import { IssueSchema } from "./issue";
 import type { Plan } from "./plan-types";
@@ -347,7 +348,7 @@ export async function newsAdmin() {
       id: i.id,
       issueDate: i.issueDate,
       status: i.status,
-      subject: i.subject,
+      subject: i.subject ? shownSubject(i.issueDate, i.subject) : null,
       skipReason: i.skipReason,
       dryRun: i.dryRunAt != null,
       started: i.sendStartedAt != null,
@@ -376,7 +377,10 @@ export async function sentIssues(limit = 200) {
     .where(wentOut)
     .orderBy(desc(newsIssues.issueDate))
     .limit(limit);
-  return rows;
+  return rows.map((r) => ({
+    ...r,
+    subject: shownSubject(r.issueDate, r.subject),
+  }));
 }
 
 /**
@@ -410,7 +414,11 @@ export async function latestIssue(): Promise<{
           and(eq(parks.slug, r.pick), sql`${parks.approvedAt} is not null`),
         )
     : [];
-  return { issueDate: r.issueDate, subject: r.subject, pick: park ?? null };
+  return {
+    issueDate: r.issueDate,
+    subject: shownSubject(r.issueDate, r.subject),
+    pick: park ?? null,
+  };
 }
 
 /**

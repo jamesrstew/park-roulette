@@ -8,6 +8,8 @@ import {
 import { type Hazard, NEEDS_INDOOR, ROAD_HAZARDS } from "./tiers";
 import type { Issue } from "./issue";
 import { addDays, daysBetween } from "./time";
+import { townRing } from "./rings";
+import type { ParkProfile } from "@/lib/park-profiles";
 
 /**
  * No repeats. History is the issues we actually sent (never a file the
@@ -255,12 +257,89 @@ function seeded(seed: string, salt: string): number {
 }
 
 /**
- * Code spins the wheel. Eligible: open, approved parks with play, not a
- * Wheel Pick in 10 weeks, not featured in 6, not on the no-pick list (or
- * changed to closed since the last issue). The weather narrows it when it
- * can (shade or a splash pad when hot, cleared paths when snowy). Then a
- * seeded spin picks a town, weighted toward bigger towns but not
- * swamped by them (square root of park count), then a park in it.
+ * Why the pick left Bend, by ring (1, 2, 3+): plain words the writer may
+ * use, with no drive time (the plan gives none).
+ */
+export const RING_REASONS = [
+  "No Bend park is up this week, so this week's park is in a town next door.",
+  "No park in Bend or the towns next door is up this week, so this week's park is farther out.",
+  "No park within about 40 minutes is up this week, so this week's park is a longer drive.",
+] as const;
+
+/** Features that mean play equipment (data/parks.json). */
+const PLAY_FEATURES = new Set([
+  "climbing",
+  "swings",
+  "slides",
+  "spinny",
+  "toddler_area",
+  "sandbox",
+]);
+/**
+ * Parks with a playground an official page confirms, though their
+ * features and traits don't show it (so skateLed would misread them).
+ * A list here, not a trait, so park posts and reels read the same as
+ * before. Big Sky: "The park has three covered picnic shelters, a
+ * playground, an aggregate perimeter trail"
+ * (https://www.bendparksandrec.org/park/big-sky-park/, December 2026).
+ */
+export const PLAYGROUND_CONFIRMED: ReadonlySet<string> = new Set([
+  "big-sky-park-and-luke-damon-sports-complex-bend",
+]);
+
+/** Trait kinds that are a playground of some kind. */
+const PLAY_TRAITS = new Set([
+  "signature_structure",
+  "nature_play",
+  "toddler",
+  "all_abilities",
+]);
+const SKATE = /\b(skate|pump track|bmx)/i;
+
+/**
+ * A skate park first (Culver City Park: "a new skate park and pump
+ * track"): its profile talks skate, pump track or BMX, and it has no real
+ * play signal, meaning no play equipment in its features (climbing,
+ * swings, slides...) and no play trait (a signature structure, nature
+ * play, a toddler area, all-abilities play). Words alone ("next to the
+ * playground" in a one-liner) don't count. Most readers aren't
+ * skateboarders (James), so it's never the Wheel Pick. A park with both
+ * (Ponderosa, Rockridge, Stone Creek) stays in, and the writer leads with
+ * the playground. PLAYGROUND_CONFIRMED lists parks whose playground an
+ * official page confirms but whose data doesn't show it yet.
+ */
+export function skateLed(
+  park: Pick<PickPark, "features"> & { slug?: string },
+  profile: Pick<ParkProfile, "traits" | "one_liner"> | undefined,
+): boolean {
+  if (!profile || (park.slug && PLAYGROUND_CONFIRMED.has(park.slug)))
+    return false;
+  const words = [
+    profile.one_liner ?? "",
+    ...profile.traits.map((t) => t.text),
+  ].join("\n");
+  if (!SKATE.test(words)) return false;
+  const play =
+    park.features.some((f) => PLAY_FEATURES.has(f)) ||
+    profile.traits.some((t) => PLAY_TRAITS.has(t.kind));
+  return !play;
+}
+
+/**
+ * Code spins the wheel. Eligible: open, approved parks with a playground
+ * (not nature-only, not a skate park first: skateLed), not a Wheel Pick
+ * in 10 weeks, not featured in 6, not on the no-pick list (or changed to
+ * closed since the last issue).
+ *
+ * Bend first (James, December 2026): the pool is the eligible Bend
+ * parks; only when none is left does it move out a ring (lib/news/
+ * rings.ts: the towns next door, then the far ones). The weather narrows
+ * within that ring when it can (shade or a splash pad when hot, cleared
+ * paths when snowy, trees when windy); when nothing in the ring fits, the
+ * ring stays un-narrowed rather than the pick leaving town for the
+ * weather. Then a seeded spin picks a town in the ring, weighted toward
+ * bigger towns but not swamped by them (square root of park count), then
+ * a park in it: the same pick every time for the same issue date.
  */
 export function wheelPick(
   parks: readonly PickPark[],
@@ -268,8 +347,17 @@ export function wheelPick(
   issueDate: string,
   labels: readonly WeatherLabel[],
   hints: Catalog["parks"],
-  exclude: ReadonlySet<string> = new Set(),
-): { park: PickPark; reasons: string[]; eligible: number } | null {
+  o: {
+    exclude?: ReadonlySet<string>;
+    /** Signature traits by slug (lib/park-profiles.ts PROFILES). */
+    profiles?: ReadonlyMap<string, Pick<ParkProfile, "traits" | "one_liner">>;
+  } = {},
+): {
+  park: PickPark;
+  reasons: string[];
+  eligible: number;
+  ring: number;
+} | null {
   const month = Number(issueDate.slice(5, 7));
   const wheelLast = lastUsed(history, "wheel");
   const featuredLast = lastUsed(history, "featured");
@@ -277,12 +365,14 @@ export function wheelPick(
     hints.filter((h) => h.no_pick || h.closed).map((h) => h.slug),
   );
   const snowOk = new Set(hints.filter((h) => h.snow_ok).map((h) => h.slug));
+  const exclude = o.exclude ?? new Set<string>();
   const eligible = parks
     .filter(
       (p) =>
         p.status === "active" &&
         p.approved &&
-        (p.play === "playground" || p.play === "nature") &&
+        p.play === "playground" &&
+        !skateLed(p, o.profiles?.get(p.slug)) &&
         !noPick.has(p.slug) &&
         !exclude.has(p.slug) &&
         !cooling(wheelLast.get(p.slug), issueDate, COOLDOWN_WEEKS.wheel) &&
@@ -291,8 +381,12 @@ export function wheelPick(
     .sort((a, b) => a.slug.localeCompare(b.slug));
   if (!eligible.length) return null;
 
+  // The nearest ring with anything left (Bend unless Bend is used up).
+  const ring = Math.min(...eligible.map((p) => townRing(p.city)));
   const reasons: string[] = [];
-  let pool = eligible;
+  if (ring > 0)
+    reasons.push(RING_REASONS[Math.min(ring, RING_REASONS.length) - 1]);
+  let pool = eligible.filter((p) => townRing(p.city) === ring);
   const narrow = (why: string, test: (p: PickPark) => boolean) => {
     const fit = pool.filter(test);
     if (fit.length) {
@@ -301,7 +395,7 @@ export function wheelPick(
     }
   };
   if (labels.includes("hot"))
-    narrow("hot week: shade or water", (p) =>
+    narrow("A hot week, so a park with shade or water", (p) =>
       p.features.some(
         (f) =>
           f === "shade" ||
@@ -310,9 +404,11 @@ export function wheelPick(
       ),
     );
   if (labels.includes("snow"))
-    narrow("snowy week: paths that get cleared", (p) => snowOk.has(p.slug));
+    narrow("A snowy week, so a park whose paths get cleared", (p) =>
+      snowOk.has(p.slug),
+    );
   if (labels.includes("wind"))
-    narrow("windy week: trees for a windbreak", (p) =>
+    narrow("A windy week, so a park with trees for a windbreak", (p) =>
       p.features.includes("shade"),
     );
 
@@ -332,5 +428,5 @@ export function wheelPick(
   }
   const inTown = towns.get(town)!;
   const park = inTown[seeded(issueDate, "park") % inTown.length];
-  return { park, reasons, eligible: eligible.length };
+  return { park, reasons, eligible: eligible.length, ring };
 }
