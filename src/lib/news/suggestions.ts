@@ -313,10 +313,10 @@ export async function syncSuggestionDms(o: {
       );
   }
   // Rows Meta stopped listing, never read: only after a run where every
-  // thread was listed (a failing thread or token must never look like
+  // thread was listed and read in time (a failing thread, token or deadline must never look like
   // "no longer listed"). One "unlisted" email for those James never
   // heard about, one "lost" for the rest; rows go once their email is.
-  if (!r.threadErrors.length) {
+  if (!r.threadErrors.length && !r.pending) {
     const unlisted = await db
       .select({
         messageId: newsIgDmDeferred.messageId,
