@@ -174,11 +174,13 @@ describe("DM trouble emails name the messages", () => {
       ] as const
     ).map((k) => dmAlert(k, misses));
     expect(new Set(all.map((a) => a.key)).size).toBe(6);
-    // One message: its own key, so one email never holds back another's.
-    expect(all[1].key).toBe("news:suggestions:dm-unreadable:m9");
-    expect(dmAlert("lost", [...misses, { messageId: "m8", why: "" }]).key).toBe(
-      "news:suggestions:dm-lost",
+    // One fixed key per kind, every message listed.
+    const many = dmAlert(
+      "lost",
+      Array.from({ length: 12 }, (_, i) => ({ messageId: `x${i}`, why: "" })),
     );
+    expect(many.key).toBe("news:suggestions:dm-lost");
+    expect(many.text).toContain("x11");
     for (const a of all)
       expect(a.text).toContain("m9: [code 190] Meta said 400");
     const [listing, unreadable, lost, unlisted, permissions, stale] = all;

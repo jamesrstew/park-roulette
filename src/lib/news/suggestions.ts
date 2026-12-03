@@ -277,30 +277,75 @@ export async function syncSuggestionDms(o: {
     (m) => m.tries >= DM_GIVE_UP_TRIES || m.firstAt.getTime() <= giveUpBy,
   );
   const lostIds = new Set(lost.map((m) => m.messageId));
-  // Given up: one last email (its own), and only once it's sent is the
-  // message seen and its row gone; otherwise the next run tries again.
-  let lostSent = 0;
-  for (const m of lost)
-    if ((await sendAlert(dmAlert("lost", [m]))) === "sent") {
-      await giveUp(m.messageId);
-      lostSent++;
-    }
-  // Unreadable on its third run: one email (its own), recorded once sent.
+  // One email per kind per run, listing every message, sent before the
+  // deadline; only once it's sent are its messages marked (told, given
+  // up); otherwise they wait for the next run.
+  const send = async (
+    kind: "lost" | "unlisted" | "unreadable",
+    misses: readonly DmMiss[],
+  ) =>
+    misses.length > 0 &&
+    Date.now() <= deadline &&
+    (await sendAlert(dmAlert(kind, misses))) === "sent";
+  // Given up: the last email, then seen, and the row goes.
+  const lostSent = (await send("lost", lost)) ? lost.length : 0;
+  if (lostSent) for (const m of lost) await giveUp(m.messageId);
+  // Unreadable on its third run (not "object gone": those only ever get
+  // the lost email): one email, recorded on every listed row.
   const stuck = r.failed.filter(
     (m) =>
       !lostIds.has(m.messageId) &&
       !m.alertedAt &&
+      !m.gone &&
       m.tries >= DM_UNREADABLE_ALERT_TRIES,
   );
   const toldNow = new Set<string>();
-  for (const m of stuck)
-    if ((await sendAlert(dmAlert("unreadable", [m]))) === "sent") {
-      toldNow.add(m.messageId);
-      await db
-        .update(newsIgDmDeferred)
-        .set({ alertedAt: o.now })
-        .where(eq(newsIgDmDeferred.messageId, m.messageId));
-    }
+  if (await send("unreadable", stuck)) {
+    for (const m of stuck) toldNow.add(m.messageId);
+    await db
+      .update(newsIgDmDeferred)
+      .set({ alertedAt: o.now })
+      .where(
+        inArray(
+          newsIgDmDeferred.messageId,
+          stuck.map((m) => m.messageId),
+        ),
+      );
+  }
+  // Rows Meta stopped listing, never read: only after a run where every
+  // thread was listed (a failing thread or token must never look like
+  // "no longer listed"). One "unlisted" email for those James never
+  // heard about, one "lost" for the rest; rows go once their email is.
+  if (!r.threadErrors.length) {
+    const unlisted = await db
+      .select({
+        messageId: newsIgDmDeferred.messageId,
+        why: newsIgDmDeferred.lastError,
+        alertedAt: newsIgDmDeferred.alertedAt,
+      })
+      .from(newsIgDmDeferred)
+      .where(
+        lt(
+          newsIgDmDeferred.lastAt,
+          new Date(o.now.getTime() - DM_LOG_PRUNE_DAYS * DAY),
+        ),
+      );
+    const asMiss = (u: (typeof unlisted)[number]) => ({
+      messageId: u.messageId,
+      why: u.why ?? "",
+    });
+    for (const [kind, rows] of [
+      ["unlisted", unlisted.filter((u) => !u.alertedAt)],
+      ["lost", unlisted.filter((u) => u.alertedAt)],
+    ] as const)
+      if (await send(kind, rows.map(asMiss)))
+        await db.delete(newsIgDmDeferred).where(
+          inArray(
+            newsIgDmDeferred.messageId,
+            rows.map((u) => u.messageId),
+          ),
+        );
+  }
   // Every message tried errored (2 or more): likely a permission. Not
   // counting messages James heard about (before or in this run), lost
   // ones, or "object gone" (old messages Meta no longer details).
@@ -567,9 +612,8 @@ async function universeExcluded(): Promise<Set<string>> {
  * progress and never marks a message seen without its rows. A message
  * that errored is never marked seen here: it's logged in
  * news_ig_dm_deferred (first and last try, tries, Meta's last words,
- * whether James was told) and tried again next run. A log row untouched
- * for DM_LOG_PRUNE_DAYS (Meta stopped listing it) goes, with one email
- * first if James was never told about it.
+ * whether James was told) and tried again next run. Rows Meta stopped
+ * listing are pruned by syncSuggestionDms (only after a clean listing).
  */
 async function syncDms(
   now: Date,
@@ -650,31 +694,6 @@ async function syncDms(
       firstAt: row?.firstAt ?? now,
       alertedAt: row?.alertedAt ?? null,
     });
-  }
-  // Rows Meta stopped listing, never read: one email each ("unlisted"
-  // if James never heard, else "lost"), and the row goes once it's sent.
-  const unlisted = await db
-    .select({
-      messageId: newsIgDmDeferred.messageId,
-      why: newsIgDmDeferred.lastError,
-      alertedAt: newsIgDmDeferred.alertedAt,
-    })
-    .from(newsIgDmDeferred)
-    .where(
-      lt(
-        newsIgDmDeferred.lastAt,
-        new Date(now.getTime() - DM_LOG_PRUNE_DAYS * DAY),
-      ),
-    );
-  for (const u of unlisted) {
-    const m = { messageId: u.messageId, why: u.why ?? "" };
-    const sent = await sendAlert(
-      dmAlert(u.alertedAt ? "lost" : "unlisted", [m]),
-    );
-    if (sent === "sent")
-      await db
-        .delete(newsIgDmDeferred)
-        .where(eq(newsIgDmDeferred.messageId, u.messageId));
   }
   return { ...r, failed, unparsed };
 }

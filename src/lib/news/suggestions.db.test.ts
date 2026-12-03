@@ -531,7 +531,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     await sync();
     expect(await q(`select message_id from news_ig_dm_deferred`)).toEqual([]);
     expect(await alerts("news:suggestions:dm-lost")).toEqual([
-      { key: "news:suggestions:dm-lost:m-old" },
+      { key: "news:suggestions:dm-lost" },
     ]);
   });
 
@@ -540,7 +540,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       values ('m1', '${ago(7).toISOString()}', '${ago(1).toISOString()}', 6, 'Meta said 400', '${ago(4).toISOString()}')`);
     // Its email was just sent (say, by another run): this one is held back.
     await q(
-      `insert into alert_log (key, sent_at, suppressed) values ('news:suggestions:dm-lost:m1', now(), 0)`,
+      `insert into alert_log (key, sent_at, suppressed) values ('news:suggestions:dm-lost', now(), 0)`,
     );
     messageErr = { m1: { status: 400, code: 100, subcode: 33 } };
     const r = await sync();
@@ -555,6 +555,53 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
         (x) => x.message_id,
       ),
     ).not.toContain("m1");
+  });
+
+  it("never prunes or emails about unlisted rows when listing the inbox failed", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error, alerted_at)
+      values ('m-a', '${ago(6).toISOString()}', '${ago(4).toISOString()}', 3, 'Meta said 500', '${ago(4).toISOString()}'),
+             ('m-b', '${ago(5).toISOString()}', '${ago(4).toISOString()}', 2, 'Meta said 500', null)`);
+    // An expired token: every thread fails, for days.
+    listingStatus = 500;
+    await sync();
+    expect(
+      (
+        await q(
+          `select message_id from news_ig_dm_deferred order by message_id`,
+        )
+      ).map((x) => x.message_id),
+    ).toEqual(["m-a", "m-b"]);
+    expect(await alerts("news:suggestions:dm-lost")).toHaveLength(0);
+    expect(await alerts("news:suggestions:dm-unlisted")).toHaveLength(0);
+  });
+
+  it("sends one email per kind per run, listing every message", async () => {
+    for (const id of ["m1", "m2"])
+      await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error)
+        values ('${id}', '${ago(2).toISOString()}', '${ago(1).toISOString()}', 2, 'Meta said 500')`);
+    messageErr = {
+      m1: { status: 500, code: 2 },
+      m2: { status: 500, code: 2 },
+    };
+    await sync();
+    const rows = await q(
+      `select key from alert_log where key like 'news:suggestions:dm-unreadable%'`,
+    );
+    expect(rows).toEqual([{ key: "news:suggestions:dm-unreadable" }]);
+    const told = await q(
+      `select message_id from news_ig_dm_deferred where alerted_at is not null order by message_id`,
+    );
+    expect(told.map((x) => x.message_id)).toEqual(["m1", "m2"]);
+  });
+
+  it("never sends the unreadable email for messages Meta calls gone", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error)
+      values ('m1', '${ago(2).toISOString()}', '${ago(1).toISOString()}', 2, 'Meta said 400')`);
+    messageErr = { m1: { status: 400, code: 100, subcode: 33 } };
+    await sync();
+    expect(await alerts("news:suggestions:dm-unreadable")).toHaveLength(0);
+    const [row] = await q(`select tries, alerted_at from news_ig_dm_deferred`);
+    expect(row).toEqual({ tries: 3, alerted_at: null });
   });
 
   it("old messages Meta calls gone don't count toward the permissions email", async () => {

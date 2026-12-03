@@ -188,9 +188,9 @@ const ALERT_EVERY_MINUTES = 23 * 60;
 /**
  * The emails for the DM reading, each naming the message ids and Meta's
  * words. Inbox-wide ones ("listing", "permissions", "stale") repeat at
- * most every 23 hours; per-message ones ("unreadable", "lost",
- * "unlisted") are sent once per message (the caller records it), so
- * their key only guards against a burst. Copy never promises a recovery
+ * most every 23 hours. "unreadable", "lost" and "unlisted" go at most
+ * once per run each, listing every message, and each message is in one
+ * at most once (the caller records it). Copy never promises a recovery
  * that won't come.
  */
 export function dmAlert(
@@ -198,11 +198,10 @@ export function dmAlert(
     "listing" | "unreadable" | "lost" | "unlisted" | "permissions" | "stale",
   misses: readonly { messageId: string; why: string }[],
 ): Alert {
+  // Every message, so James can tell which ones to re-send.
   const list = misses
-    .slice(0, 10)
     .map((m) => `- ${m.messageId}: ${m.why || "no reason given"}`)
     .join("\n");
-  const more = misses.length > 10 ? `\n(and ${misses.length - 10} more)` : "";
   const n = misses.length;
   const copy = {
     listing: {
@@ -242,15 +241,11 @@ export function dmAlert(
       every: ALERT_EVERY_MINUTES,
     },
   }[kind];
-  // A per-message email has its own key, so one never holds back another.
-  const perMessage =
-    (kind === "unreadable" || kind === "lost" || kind === "unlisted") &&
-    misses.length === 1;
   return {
-    key: perMessage ? `${copy.key}:${misses[0].messageId}` : copy.key,
+    key: copy.key,
     everyMinutes: copy.every,
     subject: copy.subject,
-    text: `${copy.head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion.`,
+    text: `${copy.head}\n\n${list}\n\nCheck the Vercel logs for [news] suggestion.`,
   };
 }
 
