@@ -539,6 +539,9 @@ export type DmShare = {
   links: string[];
 };
 
+/** How many per-message share lookups run at once (each takes 2 to 13 s). */
+export const SHARE_LOOKUPS_AT_ONCE = 5;
+
 /**
  * Messages allow-listed people sent us by DM, with any posts they shared
  * (Parents' corner suggestions, lib/news/suggestions.ts). Read only. A
@@ -546,15 +549,30 @@ export type DmShare = {
  * page-scoped id is fixed for an account; a username can change hands),
  * so nobody else in a thread, and no renamed account, ever counts.
  * Messages already handled (`seen`) and those before `since` aren't
- * fetched again, and nothing starts after `deadline` (ms since epoch).
- * Meta's message node returns a share's link only (no author or caption).
+ * fetched again. Meta's message node returns a share's link only (no
+ * author or caption).
+ *
+ * Meta is slow here (2 to 13 seconds a message), so the per-message
+ * lookups run SHARE_LOOKUPS_AT_ONCE at a time, and each one is handed to
+ * `onShare` as soon as it's read (the caller stores it), so a run cut
+ * short keeps what it read. Nothing starts after `deadline` (ms since
+ * epoch), and the call returns by then with what it has; a lookup still
+ * in flight is still handed to `onShare` when it lands. A message Meta
+ * refuses for good (a 4xx that isn't a rate limit) comes back with no
+ * links, so it's marked seen rather than asked about every run; a
+ * rate limit or a timeout leaves it for next time and is thrown once the
+ * rest are done.
  */
 export async function suggestionShares(
   page: string,
   senders: ReadonlyMap<string, string>,
   since: Date,
   seen: ReadonlySet<string>,
-  o: GraphOpts & { deadline?: number },
+  o: GraphOpts & {
+    deadline?: number;
+    onShare?: (s: DmShare) => Promise<void>;
+    concurrency?: number;
+  },
 ): Promise<DmShare[]> {
   const late = () => o.deadline != null && Date.now() > o.deadline;
   const convs = await call<{
@@ -568,7 +586,8 @@ export async function suggestionShares(
     { platform: "instagram", fields: "id,participants", limit: 50 },
     o,
   );
-  const out: DmShare[] = [];
+  type Todo = Omit<DmShare, "links">;
+  const todo: Todo[] = [];
   for (const c of convs.data ?? []) {
     if (late()) break;
     if (!(c.participants?.data ?? []).some((p) => senders.has(p.id ?? "")))
@@ -583,30 +602,76 @@ export async function suggestionShares(
       };
     }>("GET", c.id, { fields: "messages.limit(50){id,created_time,from}" }, o);
     for (const m of r.messages?.data ?? []) {
-      if (late()) break;
       const senderId = m.from?.id ?? "";
       const sender = senders.get(senderId);
       const at = Date.parse(m.created_time ?? "");
       if (!sender || seen.has(m.id)) continue;
       if (!Number.isFinite(at) || at < since.getTime()) continue;
-      // Asking for shares alone: Meta refuses bigger field sets here.
-      const d = await call<{ shares?: { data?: { link?: string }[] } }>(
-        "GET",
-        m.id,
-        { fields: "shares" },
-        o,
-      );
-      out.push({
+      todo.push({
         messageId: m.id,
         senderId,
         sender,
         sentAt: new Date(at).toISOString(),
-        links: (d.shares?.data ?? [])
-          .map((x) => x.link)
-          .filter((l): l is string => !!l),
       });
     }
   }
+
+  const out: DmShare[] = [];
+  let failed: unknown = null;
+  const one = async (t: Todo) => {
+    let links: string[];
+    try {
+      // Asking for shares alone: Meta refuses bigger field sets here.
+      const d = await call<{ shares?: { data?: { link?: string }[] } }>(
+        "GET",
+        t.messageId,
+        { fields: "shares" },
+        o,
+      );
+      links = (d.shares?.data ?? [])
+        .map((x) => x.link)
+        .filter((l): l is string => !!l);
+    } catch (e) {
+      // Refused for good (not a rate limit, not a hiccup): seen, no links.
+      if (e instanceof GraphError && e.status >= 400 && !e.retryable) {
+        console.warn("[dm] message has no readable shares", graphWhy(e));
+        links = [];
+      } else {
+        failed ??= e;
+        return;
+      }
+    }
+    const s = { ...t, links };
+    if (o.onShare) await o.onShare(s);
+    out.push(s);
+  };
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length && !late()) await one(todo[next++]);
+  };
+  const workers = Promise.all(
+    Array.from(
+      { length: Math.min(o.concurrency ?? SHARE_LOOKUPS_AT_ONCE, todo.length) },
+      worker,
+    ),
+  );
+  if (o.deadline == null) await workers;
+  else {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const r = await Promise.race([
+      workers.then(() => "done" as const),
+      new Promise<"late">((resolve) => {
+        timer = setTimeout(
+          () => resolve("late"),
+          Math.max(0, o.deadline! - Date.now()),
+        );
+      }),
+    ]);
+    clearTimeout(timer);
+    // On time: a copy, so lookups still landing can't change the answer.
+    if (r === "late") return [...out];
+  }
+  if (failed) throw failed;
   return out;
 }
 

@@ -11,8 +11,9 @@ import {
   sql,
 } from "drizzle-orm";
 import { db } from "@/db";
+import { alertLater } from "@/lib/alerts";
 import { newsIgDmSeen, newsIgSuggestions, xAuthorStats } from "@/db/schema";
-import { suggestionShares } from "@/lib/social/graph";
+import { type DmShare, suggestionShares } from "@/lib/social/graph";
 import type { SentIssue } from "./cooldowns";
 import {
   type IgCandidate,
@@ -28,6 +29,7 @@ import {
   SUGGESTIONS_PER_PLAN,
   suggestionExpired,
   suggestionIneligible,
+  suggestionTrouble,
 } from "./suggest";
 import { blockedAccounts, takenDown } from "./takedowns";
 import { UA } from "./ua";
@@ -45,10 +47,20 @@ import { UA } from "./ua";
  * Bounded: the whole pass has a deadline (SUGGESTIONS_DEADLINE_MS) and
  * returns what it has by then; at most SUGGESTIONS_PER_PLAN lookups; a
  * suggestion that fails twice (lookup or check) is retired.
+ *
+ * Meta reads a DM's shares one message at a time, 2 to 13 seconds each,
+ * so reading the inbox mostly happens outside the plan: the daily
+ * /api/cron/suggestions run (syncSuggestionDms) has minutes for it, and
+ * every message is stored as soon as it's read, so a run cut short keeps
+ * its progress. The plan only tops up, with half its budget, and reads
+ * what's stored. A timeout or a Meta failure here emails James (once a
+ * day), since a silent one means his suggestions never reach the issue.
  */
 
 /** The longest the plan waits for suggestions (partial results after). */
 export const SUGGESTIONS_DEADLINE_MS = 15_000;
+/** The daily inbox sync's budget (its cron allows 300 seconds). */
+export const DM_SYNC_DEADLINE_MS = 240_000;
 /** A suggestion that fails this many plans is retired. */
 export const SUGGESTION_MAX_FAILURES = 2;
 /** The post page fetch: at most this many bytes read. */
@@ -130,16 +142,46 @@ export async function suggestedCandidates(o: {
   );
   const r = await Promise.race([work, timeUp]);
   clearTimeout(timer);
-  if (r === "late") {
-    // A copy: work still running can't change what the plan stores.
-    return {
-      ...out,
-      status: "timeout",
-      candidates: [...out.candidates],
-      report: [...out.report],
-    };
+  // A copy: work still running can't change what the plan stores.
+  const result: SuggestionResult =
+    r === "late"
+      ? {
+          ...out,
+          status: "timeout",
+          candidates: [...out.candidates],
+          report: [...out.report],
+        }
+      : out;
+  const alert = suggestionTrouble(result.status, "plan");
+  if (alert) alertLater(alert);
+  return result;
+}
+
+/**
+ * The daily inbox read (/api/cron/suggestions): new DMs from allow-listed
+ * senders into news_ig_suggestions, stored one message at a time. No
+ * lookups of the posts themselves (the plan does those).
+ */
+export async function syncSuggestionDms(o: {
+  now: Date;
+  fetchImpl?: typeof fetch;
+  deadlineMs?: number;
+}): Promise<{ status: SuggestionStatus; read: number; unparsed: number }> {
+  const meta = opts();
+  if (!meta) return { status: "no_token", read: 0, unparsed: 0 };
+  const deadline = Date.now() + (o.deadlineMs ?? DM_SYNC_DEADLINE_MS);
+  let r: { read: number; unparsed: number; late: boolean };
+  try {
+    r = await syncDms(o.now, { ...meta, fetchImpl: o.fetchImpl }, deadline);
+  } catch (e) {
+    console.warn("[news] suggestion DMs failed", (e as Error)?.message);
+    alertLater(suggestionTrouble("api_error", "sync")!);
+    return { status: "api_error", read: 0, unparsed: 0 };
   }
-  return out;
+  const status: SuggestionStatus = r.late ? "timeout" : "ok";
+  const alert = suggestionTrouble(status, "sync");
+  if (alert) alertLater(alert);
+  return { status, read: r.read, unparsed: r.unparsed };
 }
 
 async function collect(
@@ -167,7 +209,14 @@ async function collect(
   }
   const graph = { ...meta, fetchImpl: o.fetchImpl };
   try {
-    out.unparsed = await syncDms(o.now, graph, deadline);
+    // A top-up only (the daily sync does the heavy reading): half of
+    // what's left, so the lookups below still get their turn.
+    const r = await syncDms(
+      o.now,
+      graph,
+      Date.now() + Math.max(0, deadline - Date.now()) / 2,
+    );
+    out.unparsed = r.unparsed;
   } catch (e) {
     console.warn("[news] suggestion DMs failed", (e as Error)?.message);
     out.status = "api_error";
@@ -295,30 +344,27 @@ async function universeExcluded(): Promise<Set<string>> {
 
 /**
  * New DMs from allow-listed senders: one row per shared post link, and
- * every handled message id recorded (shares or not) so none is read
- * twice. Returns how many shared links weren't an Instagram post.
+ * every handled message id recorded (shares or not, text-only messages
+ * included) so none is read twice. Each message is stored the moment
+ * it's read, its rows before its seen id, so a run cut short keeps its
+ * progress and never marks a message seen without its rows. Returns how
+ * many messages it read, how many shared links weren't an Instagram post,
+ * and whether the deadline cut it short.
  */
 async function syncDms(
   now: Date,
   g: NonNullable<ReturnType<typeof opts>> & { fetchImpl?: typeof fetch },
   deadline: number,
-): Promise<number> {
+): Promise<{ read: number; unparsed: number; late: boolean }> {
   const since = new Date(now.getTime() - SUGGESTION_MAX_AGE_DAYS * DAY);
   // Ids seen since the window opened (older messages are skipped by date).
   const known = await db
     .select({ id: newsIgDmSeen.messageId })
     .from(newsIgDmSeen)
     .where(gte(newsIgDmSeen.seenAt, new Date(since.getTime() - DAY)));
-  const shares = await suggestionShares(
-    g.page,
-    SUGGESTION_SENDERS,
-    since,
-    new Set(known.map((k) => k.id)),
-    { ...g, deadline },
-  );
   let unparsed = 0;
-  const rows = shares.flatMap((s) =>
-    s.links.flatMap((link) => {
+  const store = async (s: DmShare) => {
+    const rows = s.links.flatMap((link) => {
       const shortcode = igShortcode(link);
       if (!shortcode) {
         unparsed++;
@@ -334,16 +380,22 @@ async function syncDms(
           sentAt: new Date(s.sentAt),
         },
       ];
-    }),
-  );
-  if (rows.length)
-    await db.insert(newsIgSuggestions).values(rows).onConflictDoNothing();
-  if (shares.length)
+    });
+    if (rows.length)
+      await db.insert(newsIgSuggestions).values(rows).onConflictDoNothing();
     await db
       .insert(newsIgDmSeen)
-      .values(shares.map((s) => ({ messageId: s.messageId })))
+      .values({ messageId: s.messageId })
       .onConflictDoNothing();
-  return unparsed;
+  };
+  const shares = await suggestionShares(
+    g.page,
+    SUGGESTION_SENDERS,
+    since,
+    new Set(known.map((k) => k.id)),
+    { ...g, deadline, onShare: store },
+  );
+  return { read: shares.length, unparsed, late: Date.now() > deadline };
 }
 
 /** A sent issue's Instagram post was a suggestion: it's used, for good. */

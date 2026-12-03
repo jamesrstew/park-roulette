@@ -48,7 +48,8 @@ const Outing = z.strictObject({
     .string()
     .regex(/^[a-z0-9-]+$/)
     .optional(),
-  cost: Text(40),
+  /** As printed on the page; left out when the page prints no price. */
+  cost: Text(40).optional(),
   place: Text(120),
   town: Text(40),
   what: Text(240),

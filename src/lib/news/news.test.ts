@@ -16,8 +16,10 @@ import type { ForecastDay, Issue } from "./issue";
 import { classify, type OutEmail, post, type SendResult } from "./resend";
 import { signSvix, verifySvix } from "./svix";
 import {
+  FEATURE_BLOCK,
   featuredHeading,
   hasWeatherCard,
+  renderArchiveCard,
   renderHtml,
   renderText,
   visitLength,
@@ -196,7 +198,9 @@ describe("the Wheel Pick", () => {
     { slug: "a-park-bend", no_pick: false, snow_ok: false, closed: true },
   ];
   it("is the same spin for the same date", () => {
+    // Bend first: Redmond's d-park waits while any Bend park is free.
     const a = wheelPick(parks, [], "2026-12-03", [], hints);
+    expect(a?.park.city).toBe("Bend");
     const b = wheelPick(parks, [], "2026-12-03", [], hints);
     expect(a?.park.slug).toBe(b?.park.slug);
     expect(a?.park.slug).not.toBe("c-park-bend");
@@ -1007,6 +1011,38 @@ describe("the template", () => {
     expect(weatherImageUrl(opts.site, thin)).toBeNull();
     expect(renderHtml(thin, opts)).not.toContain("weather.png");
     expect(hasWeatherCard(days)).toBe(true);
+  });
+  it('ends with a fixed "Want to be featured?" block, before the sign-off', () => {
+    const html = renderHtml(issue, opts);
+    const at = html.indexOf(FEATURE_BLOCK.heading);
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(html.indexOf("See you at the park,"));
+    // The email asks for a reply (Reply-To is James's inbox).
+    expect(html).toContain("Hit reply and tell me about it.");
+    expect(html).not.toContain("mailto:");
+    // Dark mode: the words follow the .txt colors.
+    expect(html).toMatch(/class="txt"[^>]*>Want to be featured\?/);
+    expect(renderText(issue, opts)).toContain("WANT TO BE FEATURED?");
+    // The web archive can't reply: it links the address instead.
+    const web = renderArchiveCard(issue, opts);
+    expect(web).toContain(FEATURE_BLOCK.heading);
+    expect(web).toContain('href="mailto:james@parkroulette.quest?subject=');
+    expect(web).not.toContain("Hit reply and tell me about it.");
+  });
+  it("keeps the logo and James's photo square (never squeezed)", () => {
+    for (const html of [
+      renderHtml(issue, opts),
+      renderArchiveCard(issue, opts),
+    ]) {
+      const imgs = [
+        ...html.matchAll(/<img [^>]*(icon\/512|brand\/james\.png)[^>]*>/g),
+      ];
+      expect(imgs).toHaveLength(2);
+      for (const [img] of imgs)
+        expect(img).toMatch(
+          /width:56px; height:56px; min-width:56px; max-width:none; flex-shrink:0;/,
+        );
+    }
   });
   it("has a plain-text twin with the forecast, unsubscribe link and address", () => {
     const text = renderText(issue, opts);

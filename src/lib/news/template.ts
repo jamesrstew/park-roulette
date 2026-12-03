@@ -6,6 +6,7 @@ import {
   weatherSize,
 } from "@/components/news/WeatherCard";
 import type { ForecastDay, Issue } from "./issue";
+import { NEWS_REPLY_TO } from "./resend";
 import { longDate, shortDay } from "./time";
 
 /**
@@ -207,6 +208,12 @@ export type RenderOptions = {
    */
   memeSlot?: boolean;
   /**
+   * The web archive page (renderArchiveCard and renderArchiveSplit set
+   * it): a reader there can't hit reply, so "Want to be featured?" links
+   * an email address instead.
+   */
+  web?: boolean;
+  /**
    * The issue page as a landing page: the page draws the weather card and
    * the plan above the card, so the card leaves them out. "park" leaves
    * out the weather and the featured park; "indoor" (an Indoor week) the
@@ -226,6 +233,18 @@ export const SIGNOFF_PHOTO = {
   path: "/brand/james.png",
   alt: "James and his little one on a trail in Bend",
   size: 56,
+} as const;
+
+/**
+ * "Want to be featured?": a fixed block before the sign-off, code's words
+ * (never the writer's). In the email the contact is a reply (Reply-To is
+ * NEWS_REPLY_TO, James's inbox); on the web, that address as a link.
+ */
+export const FEATURE_BLOCK = {
+  heading: "Want to be featured?",
+  lead: "Do you run a kids' event, class or business around Bend?",
+  reply: "Hit reply and tell me about it.",
+  web: { link: "Email me", rest: "and tell me about it." },
 } as const;
 
 /** A closing before the name ("Cheers, James", "Thanks,\nJames", "xo James"). */
@@ -516,6 +535,8 @@ function view(issue: Issue, o: RenderOptions) {
           }
         : null,
     memeSlot: !!o.memeSlot && !!issue.meme?.snapshot,
+    /** The featured block's address on the web; null in the email (reply). */
+    featureEmail: o.web ? NEWS_REPLY_TO() : null,
     signoff: signoffText(issue.signoff.text),
     photo: `${o.site}${SIGNOFF_PHOTO.path}`,
     // Only after the outings: the way to the rest of the calendar.
@@ -567,6 +588,14 @@ function keepLastWords(text: string): string {
     : `${esc(text.slice(0, i))}&nbsp;${esc(text.slice(i + 1))}`;
 }
 
+/**
+ * A fixed square image (the logo, James's photo): no stretching. The web
+ * archive's base styles (max-width:100%; height:auto) would otherwise let
+ * a narrow table cell squeeze its width while the height stays put.
+ */
+const SQUARE = (px: number) =>
+  `display:block; width:${px}px; height:${px}px; min-width:${px}px; max-width:none; flex-shrink:0;`;
+
 const row = (html: string, pad = "32px 32px 0 32px", cls = "px") =>
   `<tr><td class="${cls}" style="padding:${pad};">${html}</td></tr>`;
 const bodyRow = (html: string, pad = "0 32px") =>
@@ -588,7 +617,7 @@ export function renderCard(v: View): string {
   parts.push(
     row(
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="middle" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="Park Roulette" style="width:56px; height:56px; border-radius:12px; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
+<td valign="middle" width="56" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="Park Roulette" style="${SQUARE(56)} border-radius:12px; object-fit:contain; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
 <td valign="middle"><div class="txt" style="font-family:${HAND}; font-size:26px; line-height:30px; font-weight:bold; color:${C.ink};">${esc(NEWS_NAME)}</div>
 <div class="txt-soft" style="font-family:${BODY}; font-size:14px; line-height:20px; color:${C.soft};">${esc(v.dateLine)}</div></td>
 </tr></table>`,
@@ -766,6 +795,21 @@ ${label(SECTIONS.passport, C.pink, true)}
           "0 32px 0 32px",
         ),
     );
+  // Want to be featured? Fixed words, never the writer's.
+  parts.push(
+    row(
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="border:2px dashed ${C.teal}; border-radius:12px; padding:16px 20px;">
+<div class="txt" style="margin:0 0 6px 0; font-family:${HAND}; font-size:20px; line-height:26px; font-weight:bold; color:${C.ink};">${esc(FEATURE_BLOCK.heading)}</div>
+<div class="txt" style="font-family:${BODY}; font-size:15px; line-height:23px; color:${C.ink};">${esc(FEATURE_BLOCK.lead)} ${
+        v.featureEmail
+          ? `<a class="link" href="mailto:${esc(v.featureEmail)}?subject=${encodeURIComponent(FEATURE_BLOCK.heading)}" style="color:${C.link}; font-weight:bold;">${esc(FEATURE_BLOCK.web.link)}</a> ${esc(FEATURE_BLOCK.web.rest)}`
+          : esc(FEATURE_BLOCK.reply)
+      }</div>
+</td></tr></table>`,
+      "28px 32px 0 32px",
+    ),
+  );
   // Sign-off: the writer's line, then one signature with James's photo
   // (a pre-masked circle, so clients that ignore border-radius still
   // draw it round).
@@ -773,7 +817,7 @@ ${label(SECTIONS.passport, C.pink, true)}
     bodyRow(
       `${v.signoff ? `${esc(v.signoff)}<br><br>` : ""}See you at the park,` +
         `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;"><tr>
-<td valign="middle" width="${SIGNOFF_PHOTO.size}" style="width:${SIGNOFF_PHOTO.size}px; padding-right:12px;"><img src="${esc(v.photo)}" width="${SIGNOFF_PHOTO.size}" height="${SIGNOFF_PHOTO.size}" alt="${esc(SIGNOFF_PHOTO.alt)}" style="display:block; width:${SIGNOFF_PHOTO.size}px; height:${SIGNOFF_PHOTO.size}px; border-radius:50%; font-family:${BODY}; font-size:11px; line-height:14px; color:${C.soft};"></td>
+<td valign="middle" width="${SIGNOFF_PHOTO.size}" style="padding-right:12px;"><img src="${esc(v.photo)}" width="${SIGNOFF_PHOTO.size}" height="${SIGNOFF_PHOTO.size}" alt="${esc(SIGNOFF_PHOTO.alt)}" style="${SQUARE(SIGNOFF_PHOTO.size)} border-radius:50%; object-fit:cover; font-family:${BODY}; font-size:11px; line-height:14px; color:${C.soft};"></td>
 <td valign="middle" class="txt" style="font-family:${HAND}; font-size:20px; line-height:24px; font-weight:bold; color:${C.ink};">James</td>
 </tr></table>`,
       "28px 32px 28px 32px",
@@ -939,6 +983,11 @@ export function renderText(issue: Issue, o: RenderOptions): string {
   if (v.meme)
     out.push("", SECTIONS.meme.toUpperCase(), v.meme.alt, v.meme.href);
   out.push(
+    "",
+    FEATURE_BLOCK.heading.toUpperCase(),
+    `${FEATURE_BLOCK.lead} ${FEATURE_BLOCK.reply}`,
+  );
+  out.push(
     ...(v.signoff ? ["", v.signoff] : []),
     "",
     "See you at the park,",
@@ -957,7 +1006,7 @@ export function renderText(issue: Issue, o: RenderOptions): string {
 
 /** The card alone, for the web archive (/newsletter/<date>). */
 export function renderArchiveCard(issue: Issue, o: RenderOptions): string {
-  return renderCard(view(issue, o));
+  return renderCard(view(issue, { ...o, web: true }));
 }
 
 /**
@@ -968,7 +1017,7 @@ export function renderArchiveSplit(
   issue: Issue,
   o: RenderOptions,
 ): { before: string; after: string | null } {
-  const html = renderCard(view(issue, { ...o, memeSlot: true }));
+  const html = renderCard(view(issue, { ...o, memeSlot: true, web: true }));
   const i = html.indexOf(SLOT);
   if (i < 0) return { before: html, after: null };
   return {

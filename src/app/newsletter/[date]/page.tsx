@@ -235,7 +235,8 @@ async function ThePlan({
           {name}
         </Link>
       </h2>
-      <div className="flex flex-wrap gap-2">
+      {/* Room under the buttons' wax shadow before the photo (James). */}
+      <div className="mb-3 flex flex-wrap gap-3">
         {park ? (
           <a
             href={directionsUrl({ lat: park.lat, lng: park.lng, name })}

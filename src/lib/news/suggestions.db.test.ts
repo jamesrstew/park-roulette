@@ -34,6 +34,8 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
   let discoveryStatus: number;
   /** Milliseconds Business Discovery takes to answer. */
   let discoveryDelay: number;
+  /** Milliseconds each message's shares lookup takes. */
+  let shareDelay: number;
 
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -71,6 +73,8 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       });
     if (path === "conv1")
       return Response.json({ messages: { data: messages } });
+    if (shares[path] && shareDelay)
+      await new Promise((r) => setTimeout(r, shareDelay));
     if (shares[path])
       return Response.json({
         shares: { data: shares[path].map((link) => ({ link })) },
@@ -134,6 +138,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     calls.length = 0;
     discoveryStatus = 200;
     discoveryDelay = 0;
+    shareDelay = 0;
     await q(
       `truncate news_ig_suggestions, news_ig_dm_seen, x_author_stats restart identity`,
     );
@@ -318,6 +323,59 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       `select status from news_ig_suggestions where message_id = 'old'`,
     );
     expect(row.status).toBe("expired");
+  });
+
+  it("the daily sync stores James's shares, text-only messages as seen", async () => {
+    const r = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    expect(r).toEqual({ status: "ok", read: 3, unparsed: 1 });
+    const rows = await q(
+      `select shortcode, status from news_ig_suggestions order by shortcode`,
+    );
+    expect(rows).toEqual([
+      { shortcode: "DfT1HFTRyiv", status: "open" },
+      { shortcode: "DgDE7QIBEMP", status: "open" },
+    ]);
+    const seen = await q(
+      `select message_id from news_ig_dm_seen order by message_id`,
+    );
+    expect(seen.map((x) => x.message_id)).toEqual(["m1", "m2", "m4"]);
+    // No post lookups: those are the plan's.
+    expect(calls.some((c) => c.includes("17890000"))).toBe(false);
+    // The plan then reads what's stored, without asking Meta for the DMs.
+    calls.length = 0;
+    const plan = await run();
+    expect(plan.candidates.map((c) => c.id)).toEqual(["111"]);
+    expect(calls.some((c) => /\/m[124]$/.test(c))).toBe(false);
+  });
+
+  it("keeps what it read when the deadline cuts it short", async () => {
+    shareDelay = 120;
+    const r = await mods.s.syncSuggestionDms({
+      now: NOW,
+      fetchImpl,
+      deadlineMs: 40,
+    });
+    expect(r.status).toBe("timeout");
+    // The lookups in flight still store themselves when they land.
+    await new Promise((res) => setTimeout(res, 250));
+    const seen = await q(
+      `select message_id from news_ig_dm_seen order by message_id`,
+    );
+    expect(seen.map((x) => x.message_id)).toEqual(["m1", "m2", "m4"]);
+    const [n] = await q(`select count(*)::int as n from news_ig_suggestions`);
+    expect(n.n).toBe(2);
+  });
+
+  it("a plan gives the DMs only half its time, and still saves what lands later", async () => {
+    shareDelay = 150;
+    const t = Date.now();
+    const r = await run([], new Set(), 200);
+    expect(Date.now() - t).toBeLessThan(260);
+    // Nothing stored yet to look up: the plan goes on without waiting.
+    expect(r.candidates).toEqual([]);
+    await new Promise((res) => setTimeout(res, 250));
+    const [n] = await q(`select count(*)::int as n from news_ig_dm_seen`);
+    expect(n.n).toBe(3);
   });
 
   it("does nothing without Meta keys", async () => {

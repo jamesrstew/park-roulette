@@ -8,6 +8,8 @@ import {
 } from "./igapi";
 import type { Issue } from "./issue";
 import type { Plan } from "./plan-types";
+import type { Alert } from "@/lib/alerts";
+import type { SuggestionStatus } from "./suggestions";
 import { igImageUrl } from "@/components/news/InstagramCard";
 import { blockedLink, MENTIONS } from "./validate";
 
@@ -178,4 +180,28 @@ export function igMaxAgeDays(
     !suggestionExpired(new Date(c.suggested_at), now)
     ? SUGGESTION_MAX_AGE_DAYS
     : IG_MAX_AGE_DAYS;
+}
+
+/**
+ * The email for a suggestions step that timed out or failed (null when
+ * it ran fine or has no Meta keys): at most once a day for each step.
+ */
+export function suggestionTrouble(
+  status: SuggestionStatus,
+  where: "plan" | "sync",
+): Alert | null {
+  if (status !== "timeout" && status !== "api_error") return null;
+  const what =
+    status === "timeout"
+      ? "ran out of time"
+      : "failed (Meta refused or didn't answer)";
+  return {
+    key: `news:suggestions:${where}`,
+    everyMinutes: 24 * 60,
+    subject:
+      where === "plan"
+        ? "Your DM'd Instagram posts may be missing from the newsletter plan"
+        : "The daily read of your Instagram DMs didn't finish",
+    text: `The Parents' corner suggestions step (${where === "plan" ? "the Thursday plan" : "the daily DM sync"}) ${what}. Posts you shared by DM may be missing from the plan. What it read is kept, and the next run picks up from there. Check the Vercel logs for [news] suggestion.`,
+  };
 }

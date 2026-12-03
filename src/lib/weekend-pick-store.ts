@@ -268,7 +268,8 @@ export async function textEvents(
         return [];
       }
     }
-    const free = /^free\.?$/i.test(o.cost.trim()) && (!data || isFree(data));
+    const free =
+      /^free\.?$/i.test((o.cost ?? "").trim()) && (!data || isFree(data));
     return [
       {
         name: o.name,

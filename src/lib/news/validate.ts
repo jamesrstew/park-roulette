@@ -27,7 +27,7 @@ import {
   wordCount,
 } from "./issue";
 import type { Plan } from "./plan-types";
-import { opensWithGreeting, openerShape } from "./hello";
+import { opensWithGreeting } from "./hello";
 import { weekdayOf, weekendOf } from "./time";
 import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
@@ -460,6 +460,53 @@ function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
     { key: "passport", texts: t(issue.passport.text) },
     { key: "signoff", texts: t(issue.signoff.text) },
   ];
+}
+
+/** Longest sentence in the writer's prose (James: 8 to 15 words, 20 at most). */
+export const SENTENCE_WORDS_MAX = 20;
+
+/** Words a parent wouldn't say out loud, and what to say instead. */
+const STIFF_WORDS: [RegExp, string][] = [
+  [/\bmatinees?\b/i, 'Say "show" (and its time), not "matinee".'],
+  [/\bat dusk\b/i, 'Give the clock time ("at 6"), not "at dusk".'],
+  [/\bshort hop\b/i, 'Give the real drive time, not "a short hop".'],
+  [/\broll it\b/i, 'Say what kids do ("ride"), not "roll it".'],
+];
+
+/**
+ * Plain-English problems in one piece of the writer's prose (the voice
+ * rules in docs/voice.md): "Saturday is for ...", semicolons, sentences
+ * over SENTENCE_WORDS_MAX words, stiff words, and in the opener a colon
+ * or a ", with ..." tail.
+ */
+export function plainEnglishProblems(key: string, text: string): string[] {
+  const out: string[] = [];
+  const isFor = text.match(/\b(Friday|Saturday|Sunday) is for\b/i);
+  if (isFor)
+    out.push(
+      `Says "${isFor[0]}". Name the plan plainly: "My pick this weekend is Rockridge Park on Saturday morning."`,
+    );
+  if (text.includes(";"))
+    out.push("Uses a semicolon. Split it into two short sentences.");
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    const words = sentence.split(/\s+/).filter((w) => /\w/.test(w)).length;
+    if (words > SENTENCE_WORDS_MAX)
+      out.push(
+        `A sentence runs ${words} words ("${sentence.split(/\s+/).slice(0, 6).join(" ")}..."). Keep each to one idea, ${SENTENCE_WORDS_MAX} words at most.`,
+      );
+  }
+  for (const [re, fix] of STIFF_WORDS) if (re.test(text)) out.push(fix);
+  if (key === "hello") {
+    if (/:(?!\d)/.test(text))
+      out.push(
+        "The opener uses a colon. Write it as plain sentences: the greeting, your pick with its name and time, then the weather.",
+      );
+    if (/, with\b/i.test(text))
+      out.push(
+        'The opener has a ", with ..." tail. Give that its own sentence.',
+      );
+  }
+  return out;
 }
 
 /** Forecast numbers in a line: "a high of 49", "an 88% chance", "41 degrees". */
@@ -1346,24 +1393,12 @@ export async function validateIssue(
       );
   }
 
-  // No two recent issues open the same way after the greeting (a nudge).
-  {
-    const shape = openerShape(issue.hello.text);
-    const same =
-      shape.split(" ").length >= 3
-        ? recent
-            .slice(0, 4)
-            .find(
-              (h) => h.body.hello && openerShape(h.body.hello.text) === shape,
-            )
-        : undefined;
-    if (same)
-      warnings.push({
-        rule: "style",
-        path: "hello",
-        message: `Opens like the ${same.issueDate} issue ("${shape}..."). Give this week's opener a different shape: lead with the place, the event or the day.`,
-      });
-  }
+  // Plain English (James, December 2026): sentences a parent would say
+  // out loud. Nudges the writer fixes before submitting, never cuts.
+  for (const { key, texts } of proseUnits(issue))
+    for (const t of texts)
+      for (const message of plainEnglishProblems(key, t))
+        warnings.push({ rule: "style", path: key, message });
 
   // The preview leads with what works, never with the bad weather.
   if (badWeatherFirst(issue.preview))
@@ -1624,15 +1659,16 @@ export async function validateIssue(
     }
     if (w.event && ctx.events && !ctx.events.has(w.event))
       flag(key, "catalog", `No event page "${w.event}" on /events.`);
-    // The cost is a price or "free", from the page. "Check the page for
-    // prices" isn't a cost: with no price printed, the outing goes.
-    if (!priceClaims([w.cost]).length)
+    // The cost is a price or "free", from the page, or left out when the
+    // page prints none (James, December 2026: a good outing with no
+    // printed price still goes). "Check the page for prices" isn't a cost.
+    if (w.cost !== undefined && !priceClaims([w.cost]).length)
       flag(
         key,
         "evidence",
-        `The cost "${w.cost}" names no price. With no price printed on the page, leave this outing out.`,
+        `The cost "${w.cost}" names no price. Leave cost out when the page prints none; never guess one.`,
       );
-    for (const claim of priceClaims([w.cost, w.what]))
+    for (const claim of priceClaims([w.cost ?? "", w.what]))
       if (
         !quotesPrice(quotes, claim) &&
         // A listing's bare "Free" next to the outing's date counts (the

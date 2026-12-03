@@ -21,6 +21,7 @@ import {
   type StoredEventRef,
   storableReport,
   unitLabel,
+  plainEnglishProblems,
 } from "./validate";
 
 // --- Fixtures: one good issue for Thursday, Dec 3, 2026 --------------------
@@ -499,6 +500,17 @@ describe("validateIssue", () => {
     expect(r.dropped.some((d) => /names no price/.test(d.message ?? ""))).toBe(
       true,
     );
+  });
+  it("keeps an outing with no printed cost (James, December 2026)", async () => {
+    const g = good();
+    const { cost: _cost, ...noCost } = g.weekend![1];
+    void _cost;
+    const r = await validateIssue(
+      { ...g, weekend: [g.weekend![0], noCost] },
+      ctx(),
+    );
+    expect(rules(r.dropped)).not.toContain("weekend.1:evidence");
+    expect(r.ok).toBe(true);
   });
   it("ages: only printed words (ages_text), mapped by code; never free text", async () => {
     const g = good();
@@ -1886,6 +1898,82 @@ describe("the friend voice (James, November 2026)", () => {
         (w) => w.path === "wheel_pick" && /Repeats the opener/.test(w.message),
       ),
     ).toBe(true);
+  });
+});
+
+describe("plain English (James, December 2026)", () => {
+  const has = (key: string, t: string, re: RegExp) =>
+    plainEnglishProblems(key, t).some((m) => re.test(m));
+  it('flags "Saturday is for ..." anywhere', () => {
+    expect(has("hello", "Saturday is for wheels and lights.", /is for/)).toBe(
+      true,
+    );
+    expect(has("weekend.0", "Sunday is for the pool.", /is for/)).toBe(true);
+    expect(has("hello", "Saturday is the park day.", /is for/)).toBe(false);
+  });
+  it("flags a colon in the opener, but not a clock time or a colon elsewhere", () => {
+    expect(
+      has("hello", "Happy December! Two plans: a park, then lights.", /colon/),
+    ).toBe(true);
+    expect(has("hello", "The lights go on at 5:30.", /colon/)).toBe(false);
+    expect(has("weekend.0", "Bring this: a sled.", /colon/)).toBe(false);
+  });
+  it("flags a sentence over 20 words in any prose field", () => {
+    const long =
+      "This is a sentence that goes on and on with one idea after another until it has far too many words.";
+    expect(has("wheel_pick", long, /words at most/)).toBe(true);
+    expect(
+      has(
+        "wheel_pick",
+        "My pick is Rockridge Park on Saturday morning.",
+        /words at most/,
+      ),
+    ).toBe(false);
+  });
+  it("flags stiff words a parent wouldn't say", () => {
+    expect(has("weekend.0", "A Sunday matinee of the show.", /show/)).toBe(
+      true,
+    );
+    expect(has("hello", "The tree lights up at dusk.", /clock time/)).toBe(
+      true,
+    );
+    expect(has("hello", "Sisters is a short hop away.", /drive time/)).toBe(
+      true,
+    );
+    expect(
+      has("wheel_pick", "Bring a bike and roll it on the track.", /ride/),
+    ).toBe(true);
+  });
+  it('flags ", with" in the opener and semicolons anywhere', () => {
+    expect(
+      has("hello", "Saturday looks dry, with highs near 40.", /with/),
+    ).toBe(true);
+    expect(
+      has("weekend.0", "Kids decorate cookies, with frosting.", /with/),
+    ).toBe(false);
+    expect(has("passport", "Stamp one; then another.", /semicolon/)).toBe(true);
+  });
+  it("passes the new plain opener", () => {
+    expect(
+      plainEnglishProblems(
+        "hello",
+        "Happy December! My pick this weekend is Rockridge Park on Saturday morning. That evening, the Christmas tree lighting is at Brandis Square. The tree goes on at about 6. It should stay dry all weekend, and highs are in the low 40s.",
+      ),
+    ).toEqual([]);
+  });
+  it("warns in a full check, never cuts", async () => {
+    const i = good();
+    i.passport.text = "Saturday is for stamps; Sunday too.";
+    const r = await validateIssue(i, ctx());
+    expect(r.ok).toBe(true);
+    expect(
+      r.warnings.filter((w) => w.path === "passport").map((w) => w.message),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/is for/),
+        expect.stringMatching(/semicolon/),
+      ]),
+    );
   });
 });
 

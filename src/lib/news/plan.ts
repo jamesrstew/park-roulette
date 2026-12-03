@@ -21,7 +21,7 @@ import {
 } from "./data";
 import type { Plan } from "./plan-types";
 import { SITE_URL } from "@/lib/site";
-import { planProfile } from "@/lib/park-profiles";
+import { PROFILES, planProfile } from "@/lib/park-profiles";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { addDays, calendarFlags, weekendOf } from "./time";
 import { LIMITS } from "./validate";
@@ -43,6 +43,7 @@ import { planEvents } from "@/lib/events/plan-events";
 import { eventDomains } from "@/lib/events/validate";
 import { familiarityFor } from "@/lib/familiarity-data";
 import { planFamiliarity, planPlaces } from "./familiar";
+import { bendFirst } from "./rings";
 
 /**
  * GET /api/news/plan: everything code decides, so the writer only writes.
@@ -143,7 +144,10 @@ async function buildPlan(
   const wkEnd = weekendOf(issueDate);
   // The next 14 days of stored events: the writer picks outings from
   // these (it no longer discovers events; the daily harvest does).
-  const upcomingEvents = planEvents(await allEvents(), issueDate, wkEnd, now);
+  // Bend first, then the towns next door, then the far ones (James).
+  const upcomingEvents = bendFirst(
+    planEvents(await allEvents(), issueDate, wkEnd, now),
+  );
   const deltas = await loadDeltas(
     since ?? new Date(now.getTime() - 14 * 86_400_000),
   );
@@ -168,14 +172,10 @@ async function buildPlan(
       .filter((c) => c.topic === "status" && c.value !== "active")
       .map((c) => c.park),
   );
-  const pick = wheelPick(
-    parks,
-    history,
-    issueDate,
-    labels,
-    CATALOG.parks,
-    closed,
-  );
+  const pick = wheelPick(parks, history, issueDate, labels, CATALOG.parks, {
+    exclude: closed,
+    profiles: PROFILES,
+  });
   const forDay = badDays[0] ?? null;
   const venues = forDay
     ? indoorVenues(CATALOG, history, issueDate, forDay, week.forDayHazards)
