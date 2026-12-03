@@ -46,8 +46,8 @@ async function Start() {
         underlineWidth="w-40"
         subtitle={
           <p>
-            Free, no app store, no ads. Spin for a playground, go play, stamp
-            your family&apos;s passport.
+            Free, no app store. Spin for a playground, go play, stamp your
+            family&apos;s passport.
           </p>
         }
       />

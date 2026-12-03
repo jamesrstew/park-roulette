@@ -38,15 +38,14 @@ export const TOWN_RINGS: readonly (readonly string[])[] = [
 
 /**
  * "NW Bend, OR 97703" -> "nw bend"; "Mt. Bachelor" -> "mount bachelor";
- * "La Pine (south of Bend)" -> "la pine". Only a trailing state is cut
- * (", OR", " OR 97701"), never an "or" inside a name.
+ * "Tetherow (Bend)" -> "tetherow bend". Only a trailing state is cut
+ * (", OR", " OR 97701"), never an "or" inside a name; every comma part
+ * and parenthesis stays, so each can match.
  */
 function normalTown(town: string): string {
   return town
     .toLowerCase()
-    .replace(/\([^)]*\)/g, " ")
     .replace(/(,\s*|\s+)(or|oregon)(\s+\d{5}(-\d{4})?)?\s*$/, "")
-    .replace(/,.*$/, "")
     .replace(/\bmt\.?\s/g, "mount ")
     .replace(/[^a-z ]+/g, " ")
     .replace(/\s+/g, " ")
@@ -59,30 +58,25 @@ const hasWords = (text: string, words: string) =>
 /** Places named for somewhere else that are in Bend. */
 const IN_BEND = ["mount bachelor village"];
 
-/**
- * Bend itself: "bend", or Bend after a part-of-town word ("NW Bend",
- * "Downtown Bend", "Old Mill Bend"), never Bend somewhere later in the
- * name ("La Pine, south of Bend").
- */
-const BEND_ITSELF =
-  /^(?:(?:nw|ne|sw|se|n|s|e|w|north|south|east|west|northwest|northeast|southwest|southeast|downtown|old mill|central|westside|eastside)\s)?bend$/;
-
 /** Towns we've already logged as unknown (once per server). */
 const unknownLogged = new Set<string>();
 
 /**
- * The ring a town is in (0 is Bend). Bend is Bend itself (BEND_ITSELF)
- * or a Bend place (IN_BEND); the other rings match whole words, so
- * "Sunriver Resort" and "Tumalo State Park" count. An unknown town is
+ * The ring a town is in (0 is Bend), by whole words anywhere in it. A
+ * Bend place named for somewhere else (IN_BEND) is Bend; then the other
+ * towns come first, so "La Pine (south of Bend)" is La Pine and "Sisters
+ * or Bend" is Sisters; then anything that says Bend ("Old Mill District,
+ * Bend", "Tetherow (Bend)", "Bend Whitewater Park"). An unknown town is
  * the farthest, and is logged once so it can be added.
  */
 export function townRing(town: string): number {
   const t = normalTown(town);
-  if (BEND_ITSELF.test(t) || IN_BEND.includes(t)) return 0;
+  if (IN_BEND.some((x) => hasWords(t, x))) return 0;
   const i = TOWN_RINGS.findIndex(
     (r, ring) => ring > 0 && r.some((x) => hasWords(t, x)),
   );
   if (i >= 0) return i;
+  if (hasWords(t, "bend")) return 0;
   if (t && !unknownLogged.has(t)) {
     unknownLogged.add(t);
     console.info(

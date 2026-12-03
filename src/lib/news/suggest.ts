@@ -186,11 +186,14 @@ export function igMaxAgeDays(
 const ALERT_EVERY_MINUTES = 23 * 60;
 
 /**
- * The email for one kind of DM trouble, naming each message id and what
- * Meta said: newly refused, waiting 3+ days, or (too many) gone.
+ * The emails for the DM reading. "listing" (the inbox list failed) and
+ * "unreadable" (messages unreadable for 3 days) share one key, so James
+ * gets at most one a day about the inbox; "permissions" (every message
+ * a run tried errored) and "stale" (the daily read didn't run before a
+ * plan) have their own. Each names the message ids and Meta's words.
  */
-export function dmMissAlert(
-  kind: "refused" | "waiting" | "gone",
+export function dmAlert(
+  kind: "listing" | "unreadable" | "permissions" | "stale",
   misses: readonly { messageId: string; why: string }[],
 ): Alert {
   const list = misses
@@ -198,30 +201,43 @@ export function dmMissAlert(
     .map((m) => `- ${m.messageId}: ${m.why || "no reason given"}`)
     .join("\n");
   const more = misses.length > 10 ? `\n(and ${misses.length - 10} more)` : "";
-  const head = {
-    refused: `Meta refused to show ${misses.length} of your DMs to @park_roulette. They stay unread until Meta allows it, so any post in them can't reach the newsletter. Often a permission or token problem.`,
-    waiting: `${misses.length} of your DMs to @park_roulette have waited 3 days or more: Meta keeps refusing or timing out on them.`,
-    gone: `Meta said ${misses.length} of your DMs to @park_roulette are gone (deleted, or a permission is missing). If you didn't delete them, check the Instagram app's permissions.`,
+  const copy = {
+    listing: {
+      key: "news:suggestions:dm",
+      subject: "Couldn't read your Instagram DMs",
+      head: "The daily read of your DMs to @park_roulette couldn't list the inbox, so no new suggestions came in today.",
+    },
+    unreadable: {
+      key: "news:suggestions:dm",
+      subject: "Some of your DM'd posts have been unreadable for 3 days",
+      head: `Meta has refused or failed to show ${misses.length} of your DMs to @park_roulette for 3 days or more. They're tried again every day.`,
+    },
+    permissions: {
+      key: "news:suggestions:dm-permissions",
+      subject: "Meta refused every DM it was asked for",
+      head: `Every DM the daily read tried (${misses.length}) came back with an error. Check the Instagram app's permissions for the Page.`,
+    },
+    stale: {
+      key: "news:suggestions:dm-stale",
+      subject: "Instagram DM check didn't run before this issue",
+      head: "The daily read of your DMs hasn't run in over a day, so posts you shared lately may be missing from this issue's plan. Check the /api/cron/suggestions cron in Vercel.",
+    },
   }[kind];
   return {
-    key: `news:suggestions:${kind}`,
+    key: copy.key,
     everyMinutes: ALERT_EVERY_MINUTES,
-    subject: {
-      refused: "Meta refused some of your DM'd posts",
-      waiting: "Some of your DM'd posts have waited 3 days",
-      gone: "Meta says some of your DMs are gone",
-    }[kind],
-    text: `${head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion DM.`,
+    subject: copy.subject,
+    text: `${copy.head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion.`,
   };
 }
 
 /**
- * The email for a suggestions step that timed out or failed (null when
- * it ran fine or has no Meta keys): at most once a day for each step.
+ * The email for a plan whose check of the stored suggestions timed out
+ * or failed (null when it ran fine or has no Meta keys).
  */
 export function suggestionTrouble(
   status: SuggestionStatus,
-  where: "plan" | "sync",
+  where: "plan",
 ): Alert | null {
   if (status !== "timeout" && status !== "api_error") return null;
   const what =
@@ -232,9 +248,7 @@ export function suggestionTrouble(
     key: `news:suggestions:${where}`,
     everyMinutes: ALERT_EVERY_MINUTES,
     subject:
-      where === "plan"
-        ? "Your DM'd Instagram posts may be missing from the newsletter plan"
-        : "The daily read of your Instagram DMs didn't finish",
-    text: `The Parents' corner suggestions step (${where === "plan" ? "the Thursday plan" : "the daily DM sync"}) ${what}. Posts you shared by DM may be missing from the plan. What it read is kept, and the next run picks up from there. Check the Vercel logs for [news] suggestion.`,
+      "Your DM'd Instagram posts may be missing from the newsletter plan",
+    text: `The Thursday plan's check of your DM'd posts ${what}, so some may be missing from this issue. They stay stored, and the next plan checks them again. Check the Vercel logs for [news] suggestion.`,
   };
 }

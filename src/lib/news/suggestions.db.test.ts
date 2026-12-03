@@ -36,6 +36,8 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
   let discoveryDelay: number;
   /** Milliseconds each message's shares lookup takes. */
   let shareDelay: number;
+  /** What listing the inbox answers. */
+  let listingStatus: number;
   /** Meta's error for a message's shares lookup, by message id. */
   let messageErr: Record<
     string,
@@ -65,6 +67,11 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       );
     }
     const path = u.pathname.replace(/^\/v\d+\.\d+\//, "");
+    if (path === "page1/conversations" && listingStatus !== 200)
+      return Response.json(
+        { error: { code: 2, message: "Service temporarily unavailable" } },
+        { status: listingStatus },
+      );
     if (path === "page1/conversations")
       return Response.json({
         data: [
@@ -155,6 +162,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     discoveryStatus = 200;
     discoveryDelay = 0;
     shareDelay = 0;
+    listingStatus = 200;
     messageErr = {};
     await q(
       `truncate news_ig_suggestions, news_ig_dm_seen, news_ig_dm_deferred, news_ig_dm_sync, x_author_stats, alert_log restart identity`,
@@ -190,7 +198,11 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     };
   });
 
-  const run = (
+  /** The daily read of the inbox (the only one). */
+  const sync = (deadlineMs?: number) =>
+    mods.s.syncSuggestionDms({ now: NOW, fetchImpl, deadlineMs });
+  /** A plan's check of what's stored (never the inbox). */
+  const plan = (
     history: SentIssue[] = [],
     cooling = new Set<string>(),
     deadlineMs?: number,
@@ -202,11 +214,26 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       fetchImpl,
       deadlineMs,
     });
+  /** The daily read, then a plan. */
+  const run = async (
+    history: SentIssue[] = [],
+    cooling = new Set<string>(),
+    deadlineMs?: number,
+  ) => {
+    await sync();
+    return plan(history, cooling, deadlineMs);
+  };
+  const alerts = async (key: string) => {
+    // alertLater sends after the call returns (outside a request: now).
+    await new Promise((res) => setTimeout(res, 50));
+    return q(`select key from alert_log where key = '${key}'`);
+  };
 
   it("turns James's shared posts into candidates that passed every check", async () => {
     const r = await run();
     expect(r.status).toBe("ok");
-    expect(r.unparsed).toBe(1);
+    // Links that weren't a post are the daily read's to count, not the plan's.
+    expect(r.unparsed).toBe(0);
     expect(r.candidates.map((c) => [c.id, c.username, c.suggested_by])).toEqual(
       [["111", "corporate.bro", "jamesrstewart"]],
     );
@@ -272,9 +299,10 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
   });
 
   it("returns on time with what it has", async () => {
+    await sync();
     discoveryDelay = 400;
     const t = Date.now();
-    const r = await run([], new Set(), 250);
+    const r = await plan([], new Set(), 250);
     expect(Date.now() - t).toBeLessThan(380);
     expect(r.status).toBe("timeout");
   });
@@ -342,15 +370,14 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     expect(row.status).toBe("expired");
   });
 
-  it("the daily sync stores James's shares and finds their accounts; the plan then only re-checks", async () => {
-    const r = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+  it("the daily sync stores James's shares and finds their accounts; the plan never reads the inbox", async () => {
+    const r = await sync();
     expect(r).toEqual({
       status: "ok",
       read: 3,
       unparsed: 1,
-      deferred: 0,
-      refused: 0,
-      gone: 0,
+      failed: 0,
+      pending: 0,
       resolved: 2,
     });
     const rows = await q(
@@ -374,115 +401,119 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       `select message_id from news_ig_dm_seen order by message_id`,
     );
     expect(seen.map((x) => x.message_id)).toEqual(["m1", "m2", "m4"]);
-    // The plan reads what's stored: no inbox, no post pages, just the
-    // re-check (Business Discovery) of each suggestion.
     calls.length = 0;
-    const plan = await run();
-    expect(plan.candidates.map((c) => c.id)).toEqual(["111"]);
+    const p = await plan();
+    expect(p.candidates.map((c) => c.id)).toEqual(["111"]);
     expect(calls.some((c) => c.includes("conversations"))).toBe(false);
+    expect(calls.some((c) => /\/(conv1|m\d+)$/.test(c))).toBe(false);
     expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
     expect(calls.some((c) => c.includes("17890000"))).toBe(true);
   });
 
-  it("the plan tops up the inbox itself when the sync hasn't run cleanly in a day", async () => {
+  it("a plan never reads the inbox, even with nothing stored", async () => {
+    const p = await plan();
+    expect(p.candidates).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("a plan emails when the daily read didn't run lately, and goes on with what's stored", async () => {
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
+      values ('mz', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(3).toISOString()}', 'corporate.bro', '111')`);
+    // Never ran.
+    const p = await plan();
+    expect(p.candidates.map((c) => c.id)).toEqual(["111"]);
+    expect(await alerts("news:suggestions:dm-stale")).toHaveLength(1);
+    // Ran 2 days ago: still stale. (The alert's 23-hour window holds it.)
+    await q(`truncate alert_log`);
     await q(
       `insert into news_ig_dm_sync (id, ok_at) values (1, '${ago(2).toISOString()}')`,
     );
-    const plan = await run();
-    expect(plan.candidates.map((c) => c.id)).toEqual(["111"]);
-    expect(calls.some((c) => c.includes("conversations"))).toBe(true);
+    await plan();
+    expect(await alerts("news:suggestions:dm-stale")).toHaveLength(1);
+    // Ran this morning: quiet.
+    await q(`truncate alert_log`);
+    await q(`update news_ig_dm_sync set ok_at = '${NOW.toISOString()}'`);
+    await plan();
+    expect(await alerts("news:suggestions:dm-stale")).toHaveLength(0);
   });
 
-  it("defers a busy message and refuses a strange one, leaving both unread", async () => {
+  it("never marks a message seen because of an error: it's tried again every day", async () => {
     messageErr = {
-      m1: { status: 403, code: 4 },
+      // "Object gone", which a missing permission also looks like.
+      m1: { status: 400, code: 100, subcode: 33 },
       m2: { status: 400, code: 190 },
     };
-    const r = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    expect(r).toMatchObject({
-      status: "api_error",
-      read: 1,
-      deferred: 1,
-      refused: 1,
-    });
+    const first = await sync();
+    expect(first).toMatchObject({ status: "api_error", read: 1, failed: 2 });
+    await sync();
     const seen = await q(`select message_id from news_ig_dm_seen`);
     expect(seen.map((x) => x.message_id)).toEqual(["m4"]);
-    const waiting = await q(
-      `select message_id, kind, tries from news_ig_dm_deferred order by message_id`,
+    const log = await q(
+      `select message_id, tries, last_error from news_ig_dm_deferred order by message_id`,
     );
-    expect(waiting).toEqual([
-      { message_id: "m1", kind: "deferred", tries: 1 },
-      { message_id: "m2", kind: "refused", tries: 1 },
+    expect(log.map((x) => [x.message_id, x.tries])).toEqual([
+      ["m1", 2],
+      ["m2", 2],
     ]);
-    // Not a clean run: the plan keeps its top-up.
-    const [sync] = await q(`select count(*)::int as n from news_ig_dm_sync`);
-    expect(sync.n).toBe(0);
-    // Read next time: the waiting row goes.
+    expect(String(log[0].last_error)).toMatch(/100\/33/);
+    // Readable again: read, and its log row goes.
     messageErr = {};
-    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    const left = await q(`select message_id from news_ig_dm_deferred`);
-    expect(left).toEqual([]);
-  });
-
-  it("prunes a waiting row whose message isn't listed any more, without an alert", async () => {
-    // Deferred 10 days ago, last tried 5 days ago, and no longer listed.
-    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, kind, why)
-      values ('m-old', '${ago(10).toISOString()}', '${ago(5).toISOString()}', 'deferred', 'Meta said 500')`);
-    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    const left = await q(`select message_id from news_ig_dm_deferred`);
-    expect(left).toEqual([]);
-    const alerts = await q(
-      `select key from alert_log where key like 'news:suggestions:%'`,
-    );
-    expect(alerts).toEqual([]);
-  });
-
-  it("emails about a message the run tried that has waited 3 days", async () => {
-    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, kind, why)
-      values ('m1', '${ago(4).toISOString()}', '${ago(1).toISOString()}', 'deferred', 'Meta said 500')`);
-    messageErr = { m1: { status: 500, code: 2 } };
-    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    await new Promise((res) => setTimeout(res, 50));
-    const alerts = await q(
-      `select key from alert_log where key = 'news:suggestions:waiting'`,
-    );
-    expect(alerts).toHaveLength(1);
-  });
-
-  it("marks a gone message read only the second run in a row, and emails when every message is gone", async () => {
-    messages = [
-      { id: "m1", created_time: ago(10).toISOString(), from: from() },
-    ];
-    messageErr = { m1: { status: 400, code: 100, subcode: 33 } };
-    const first = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    expect(first.gone).toBe(1);
-    expect(await q(`select message_id from news_ig_dm_seen`)).toEqual([]);
-    await new Promise((res) => setTimeout(res, 50));
+    await sync();
     expect(
-      await q(`select key from alert_log where key = 'news:suggestions:gone'`),
-    ).toHaveLength(1);
-    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    expect(await q(`select message_id from news_ig_dm_seen`)).toEqual([
-      { message_id: "m1" },
-    ]);
+      (
+        await q(`select message_id from news_ig_dm_seen order by message_id`)
+      ).map((x) => x.message_id),
+    ).toEqual(["m1", "m2", "m4"]);
     expect(await q(`select message_id from news_ig_dm_deferred`)).toEqual([]);
   });
 
-  it("a refusal James already heard about doesn't hold back the plan's skip", async () => {
-    messageErr = { m2: { status: 400, code: 190 } };
-    const first = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    expect(first.refused).toBe(1);
+  it("emails when a message the run tried has been unreadable for 3 days", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error)
+      values ('m1', '${ago(4).toISOString()}', '${ago(1).toISOString()}', 3, 'Meta said 500')`);
+    messageErr = { m1: { status: 500, code: 2 } };
+    await sync();
+    expect(await alerts("news:suggestions:dm")).toHaveLength(1);
+  });
+
+  it("prunes a log row whose message isn't listed any more, without an email", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, tries, last_error)
+      values ('m-old', '${ago(10).toISOString()}', '${ago(5).toISOString()}', 5, 'Meta said 500')`);
+    await sync();
+    expect(await q(`select message_id from news_ig_dm_deferred`)).toEqual([]);
+    expect(
+      await q(`select key from alert_log where key like 'news:suggestions:%'`),
+    ).toEqual([]);
+  });
+
+  it("emails about permissions when every message tried (2 or more) errored", async () => {
+    messageErr = {
+      m1: { status: 400, code: 10 },
+      m2: { status: 400, code: 10 },
+      m4: { status: 400, code: 10 },
+    };
+    await sync();
+    expect(await alerts("news:suggestions:dm-permissions")).toHaveLength(1);
+    // Just one message tried, and it errored: not enough to say.
+    await q(`truncate alert_log, news_ig_dm_deferred`);
+    messages = [messages[0]];
+    messageErr = { m1: { status: 400, code: 10 } };
+    await sync();
+    expect(await alerts("news:suggestions:dm-permissions")).toHaveLength(0);
+  });
+
+  it("emails when listing the inbox fails, and doesn't count it as a read", async () => {
+    listingStatus = 500;
+    const r = await sync();
+    expect(r.status).toBe("api_error");
+    expect(await alerts("news:suggestions:dm")).toHaveLength(1);
     expect(await q(`select ok_at from news_ig_dm_sync`)).toEqual([]);
-    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
-    const [sync] = await q(`select count(*)::int as n from news_ig_dm_sync`);
-    expect(sync.n).toBe(1);
   });
 
   it("the daily sync leaves suggestions a plan already struck to the plan", async () => {
     await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, failures, note)
       values ('mx', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(3).toISOString()}', 1, 'not in the account''s recent posts')`);
     messages = [];
-    const r = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    const r = await sync();
     expect(r.resolved).toBe(0);
     expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
   });
@@ -493,18 +524,14 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     );
     await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
       values ('my', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/SHAREDALIAS/', 'SHAREDALIAS', '${ago(3).toISOString()}', 'corporate.bro', '111')`);
-    const r = await run();
+    const r = await plan();
     expect(r.candidates.map((c) => c.id)).toEqual(["111"]);
     expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
   });
 
   it("keeps what it read when the deadline cuts it short", async () => {
     shareDelay = 120;
-    const r = await mods.s.syncSuggestionDms({
-      now: NOW,
-      fetchImpl,
-      deadlineMs: 40,
-    });
+    const r = await sync(40);
     expect(r.status).toBe("timeout");
     // The lookups in flight still store themselves when they land.
     await new Promise((res) => setTimeout(res, 250));
@@ -514,18 +541,6 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     expect(seen.map((x) => x.message_id)).toEqual(["m1", "m2", "m4"]);
     const [n] = await q(`select count(*)::int as n from news_ig_suggestions`);
     expect(n.n).toBe(2);
-  });
-
-  it("a plan gives the DMs only half its time, and still saves what lands later", async () => {
-    shareDelay = 150;
-    const t = Date.now();
-    const r = await run([], new Set(), 200);
-    expect(Date.now() - t).toBeLessThan(260);
-    // Nothing stored yet to look up: the plan goes on without waiting.
-    expect(r.candidates).toEqual([]);
-    await new Promise((res) => setTimeout(res, 250));
-    const [n] = await q(`select count(*)::int as n from news_ig_dm_seen`);
-    expect(n.n).toBe(3);
   });
 
   it("does nothing without Meta keys", async () => {

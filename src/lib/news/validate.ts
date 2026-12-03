@@ -1046,7 +1046,10 @@ export function weatherNumberProblems(
     )) {
       const at = m.index ?? 0;
       const before = sentence.slice(0, at).split(CLAUSE_BREAK).pop() ?? "";
-      const after = sentence.slice(at).split(CLAUSE_BREAK)[0] ?? "";
+      // The clause around it, the matched band itself left out ("low" in
+      // "the low 70s" isn't a weather word).
+      const after =
+        sentence.slice(at + m[0].length).split(CLAUSE_BREAK)[0] ?? "";
       if (!RANGE_WEATHER_WORDS.test(`${before} ${after}`)) continue;
       const base = Number(m[2]) * 10;
       const band = (m[1] ?? "").toLowerCase();

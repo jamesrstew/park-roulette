@@ -66,6 +66,9 @@ describe("towns by ring", () => {
     expect(townRing("Mt. Bachelor Village")).toBe(0);
     expect(townRing("Downtown Bend")).toBe(0);
     expect(townRing("Sisters or Bend")).toBe(1);
+    expect(townRing("Old Mill District, Bend")).toBe(0);
+    expect(townRing("Tetherow (Bend)")).toBe(0);
+    expect(townRing("Bend Whitewater Park")).toBe(0);
     expect(townArea("Prineville")).toBe("farther");
   });
 

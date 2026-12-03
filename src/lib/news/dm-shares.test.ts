@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { suggestionShares } from "@/lib/social/graph";
-import { dmMissAlert, suggestionTrouble } from "./suggest";
+import { dmAlert, suggestionTrouble } from "./suggest";
 
 /**
  * Reading James's DMs when Meta is slow (December 2026): 2 to 13 seconds
@@ -112,15 +112,12 @@ describe("reading James's DMs when Meta is slow", () => {
     expect(handed.length).toBeLessThan(10);
   });
 
-  it("reads a text-only message; reports gone, deferred and refused ones, never throwing", async () => {
+  it("reads a text-only message; any error on a message is a failure, never a read", async () => {
     const g = slowGraph(6, 1, {
       textOnly: new Set(["m0"]),
       failing: {
-        // Gone for good: code 100, subcode 33.
         m1: { status: 400, code: 100, subcode: 33 },
-        // A rate limit: try again next run.
         m2: { status: 403, code: 4 },
-        // Code 100 without subcode 33, and a token problem: refused.
         m3: { status: 400, code: 100 },
         m4: { status: 400, code: 190 },
       },
@@ -137,11 +134,16 @@ describe("reading James's DMs when Meta is slow", () => {
       { id: "m0", links: [] },
       { id: "m5", links: ["https://www.instagram.com/reel/CODEm5/"] },
     ]);
-    // Gone is the caller's call (read only on the second run in a row).
-    expect(out.gone.map((m) => m.messageId)).toEqual(["m1"]);
-    expect(out.deferred.map((m) => m.messageId)).toEqual(["m2"]);
-    expect(out.refused.map((m) => m.messageId).sort()).toEqual(["m3", "m4"]);
-    expect(out.refused[0].why).toMatch(/code/);
+    expect(out.failed.map((m) => m.messageId).sort()).toEqual([
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+    ]);
+    expect(out.failed.find((m) => m.messageId === "m1")?.why).toMatch(
+      /100\/33/,
+    );
+    expect(out.pending).toBe(0);
   });
 });
 
@@ -153,20 +155,25 @@ describe("telling James when suggestions don't make it", () => {
     expect(t.key).toBe("news:suggestions:plan");
     expect(t.everyMinutes).toBe(23 * 60);
     expect(t.text).toMatch(/ran out of time/);
-    expect(suggestionTrouble("api_error", "sync")!.key).toBe(
-      "news:suggestions:sync",
-    );
+    expect(suggestionTrouble("api_error", "plan")).not.toBeNull();
   });
 });
 
 describe("DM trouble emails name the messages", () => {
-  it("has its own key per kind, with each message id and Meta's words", () => {
+  it("shares one key for inbox trouble, with each message id and Meta's words", () => {
     const misses = [{ messageId: "m9", why: "[code 190] Meta said 400" }];
-    const refused = dmMissAlert("refused", misses);
-    const waiting = dmMissAlert("waiting", misses);
-    const gone = dmMissAlert("gone", misses);
-    expect(new Set([refused.key, waiting.key, gone.key]).size).toBe(3);
-    for (const a of [refused, waiting, gone]) {
+    const listing = dmAlert("listing", misses);
+    const unreadable = dmAlert("unreadable", misses);
+    const permissions = dmAlert("permissions", misses);
+    const stale = dmAlert("stale", misses);
+    expect(listing.key).toBe("news:suggestions:dm");
+    expect(unreadable.key).toBe("news:suggestions:dm");
+    expect(permissions.key).toBe("news:suggestions:dm-permissions");
+    expect(stale.subject).toBe(
+      "Instagram DM check didn't run before this issue",
+    );
+    expect(permissions.text).toMatch(/permissions/);
+    for (const a of [listing, unreadable, permissions, stale]) {
       expect(a.text).toContain("m9: [code 190] Meta said 400");
       expect(a.everyMinutes).toBe(23 * 60);
     }

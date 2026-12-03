@@ -1545,6 +1545,9 @@ describe("weather and season v1: the Indoor pick and its rules", () => {
       weatherNumberProblems("The lodge was built in the 70s.", plan),
     ).toEqual([]);
     expect(
+      weatherNumberProblems("The lodge was built in the low 70s.", plan),
+    ).toEqual([]);
+    expect(
       weatherNumberProblems(
         "Highs near 44, and a DJ plays songs from the 80s.",
         plan,

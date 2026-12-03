@@ -423,9 +423,11 @@ async function Issue({ params, searchParams }: Props) {
         </h2>
         <p className="text-[15px] leading-snug">
           {SPONSOR_BLOCK.body} {SPONSOR_BLOCK.webAsk.before}{" "}
+          {/* A 44px tap box (padding), pulled back by negative margins so
+              the line spacing stays even. */}
           <a
             href={`mailto:${SPONSOR_BLOCK.webEmail}?subject=${encodeURIComponent(SPONSOR_BLOCK.mailSubject)}`}
-            className="py-3 font-bold underline underline-offset-4"
+            className="-my-3 inline-block min-h-11 py-3 font-bold underline underline-offset-4"
           >
             {SPONSOR_BLOCK.webEmail}
           </a>{" "}

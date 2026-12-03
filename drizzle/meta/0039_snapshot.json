@@ -1,5 +1,5 @@
 {
-  "id": "40c7498d-e378-427c-91a7-90b73eacf724",
+  "id": "e0e486bc-a415-458e-a4f6-b4c279ade1a1",
   "prevId": "72978944-cbd0-472e-a0ed-8f76d8e6aed6",
   "version": "7",
   "dialect": "postgresql",
@@ -1495,14 +1495,8 @@
           "notNull": true,
           "default": 1
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "why": {
-          "name": "why",
+        "last_error": {
+          "name": "last_error",
           "type": "text",
           "primaryKey": false,
           "notNull": false

@@ -772,21 +772,21 @@ export const newsIgDmSeen = pgTable("news_ig_dm_seen", {
 });
 
 /**
- * DM messages Meta wouldn't give us yet (busy, slow or refused), with
- * when that started: one deferred for 3 days, or refused, emails James.
- * A row goes once the message is read. Ids and Meta's reason only.
+ * DM messages the daily sync couldn't read (any Meta error), one row
+ * each: when that started, the last try and Meta's last words. A message
+ * is never marked seen because of an error; it's tried again each day
+ * (and the row goes once it's read, or 3 days after its last try).
+ * Unreadable for 3 days emails James. Ids and Meta's reason only.
  */
 export const newsIgDmDeferred = pgTable("news_ig_dm_deferred", {
   messageId: text("message_id").primaryKey(),
   firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
   lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
   tries: integer("tries").notNull().default(1),
-  /** deferred (try again) | refused (Meta said no; James hears) */
-  kind: text("kind").notNull(),
-  why: text("why"),
+  lastError: text("last_error"),
 });
 
-/** The daily DM sync's last clean run (one row), so the plan can skip its top-up. */
+/** The daily DM sync's last clean run (one row): the plan checks it ran. */
 export const newsIgDmSync = pgTable("news_ig_dm_sync", {
   id: integer("id").primaryKey().default(1),
   okAt: timestamp("ok_at", { withTimezone: true }),

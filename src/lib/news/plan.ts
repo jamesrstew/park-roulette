@@ -126,9 +126,10 @@ async function buildPlan(
     blocked: blockedAccounts("instagram"),
     cooling,
   });
-  // Posts James shared by DM: first in line, under the same checks. After
-  // the regular discovery (so they don't share its Meta budget), and
-  // bounded by their own deadline: the plan never waits on them.
+  // Posts James shared by DM: first in line, under the same checks. Read
+  // from what the daily DM run stored (the plan never reads the inbox),
+  // after the regular discovery (so they don't share its Meta budget),
+  // and bounded by their own deadline: the plan never waits on them.
   const suggested = await suggestedCandidates({ now, history, cooling }).catch(
     (e) => {
       console.error("[news] suggestions failed", (e as Error)?.message);

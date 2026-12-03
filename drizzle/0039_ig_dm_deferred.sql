@@ -3,8 +3,7 @@ CREATE TABLE "news_ig_dm_deferred" (
 	"first_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"tries" integer DEFAULT 1 NOT NULL,
-	"kind" text NOT NULL,
-	"why" text
+	"last_error" text
 );
 --> statement-breakpoint
 CREATE TABLE "news_ig_dm_sync" (
