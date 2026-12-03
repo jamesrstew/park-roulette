@@ -371,16 +371,26 @@ export async function igLookup(
 export class IgApiError extends Error {}
 
 /**
- * A post by its shortcode (the code in its link): its page's media, paged
- * back at most 4 times, until a post older than `since`. With the page's
+ * A post by its shortcode (the code in its link), or by its media id
+ * when we already know it: its page's media, paged back at most
+ * `maxPages` times (4), until a post older than `since`. With the page's
  * own median likes (the score's baseline). Null when Meta answered and it
  * isn't there; throws IgApiError when Meta refused or failed (a rate
  * limit isn't "not found"), or when `deadline` (ms) passes.
+ *
+ * Why a page scan even with a media id: Meta only reads another
+ * account's post through Business Discovery (GET /{media-id} works for
+ * our own posts only), and the score needs the page's median anyway.
  */
 export async function igFindByShortcode(
   username: string,
   shortcode: string,
-  opts: IgOpts & { since: Date; deadline?: number },
+  opts: IgOpts & {
+    since: Date;
+    deadline?: number;
+    mediaId?: string | null;
+    maxPages?: number;
+  },
 ): Promise<{
   media: IgMedia;
   avatar: string | null;
@@ -400,7 +410,7 @@ export async function igFindByShortcode(
   };
   let after: string | undefined;
   const likes: number[] = [];
-  for (let page = 0; page < 4; page++) {
+  for (let page = 0; page < (opts.maxPages ?? 4); page++) {
     if (opts.deadline != null && Date.now() > opts.deadline)
       throw new IgApiError("out of time");
     const p = await discoverPage(username, {
@@ -413,7 +423,9 @@ export async function igFindByShortcode(
     if (!p && failed && !/ 400$/.test(failed)) throw new IgApiError(failed);
     const data = p?.media?.data ?? [];
     for (const m of data) if (m.like_count != null) likes.push(m.like_count);
-    const media = data.find((m) => igShortcode(m.permalink) === shortcode);
+    const media =
+      (opts.mediaId && data.find((m) => m.id === opts.mediaId)) ||
+      data.find((m) => igShortcode(m.permalink) === shortcode);
     if (media)
       return {
         media,

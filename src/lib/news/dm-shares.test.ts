@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { suggestionShares } from "@/lib/social/graph";
-import { suggestionTrouble } from "./suggest";
+import { dmMissAlert, suggestionTrouble } from "./suggest";
 
 /**
  * Reading James's DMs when Meta is slow (December 2026): 2 to 13 seconds
@@ -112,7 +112,7 @@ describe("reading James's DMs when Meta is slow", () => {
     expect(handed.length).toBeLessThan(10);
   });
 
-  it("marks only a text-only or gone message read; defers or refuses the rest, never throwing", async () => {
+  it("reads a text-only message; reports gone, deferred and refused ones, never throwing", async () => {
     const g = slowGraph(6, 1, {
       textOnly: new Set(["m0"]),
       failing: {
@@ -135,9 +135,10 @@ describe("reading James's DMs when Meta is slow", () => {
     });
     expect(handed.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
       { id: "m0", links: [] },
-      { id: "m1", links: [] },
       { id: "m5", links: ["https://www.instagram.com/reel/CODEm5/"] },
     ]);
+    // Gone is the caller's call (read only on the second run in a row).
+    expect(out.gone.map((m) => m.messageId)).toEqual(["m1"]);
     expect(out.deferred.map((m) => m.messageId)).toEqual(["m2"]);
     expect(out.refused.map((m) => m.messageId).sort()).toEqual(["m3", "m4"]);
     expect(out.refused[0].why).toMatch(/code/);
@@ -150,10 +151,24 @@ describe("telling James when suggestions don't make it", () => {
     expect(suggestionTrouble("no_token", "plan")).toBeNull();
     const t = suggestionTrouble("timeout", "plan")!;
     expect(t.key).toBe("news:suggestions:plan");
-    expect(t.everyMinutes).toBe(24 * 60);
+    expect(t.everyMinutes).toBe(23 * 60);
     expect(t.text).toMatch(/ran out of time/);
     expect(suggestionTrouble("api_error", "sync")!.key).toBe(
       "news:suggestions:sync",
     );
+  });
+});
+
+describe("DM trouble emails name the messages", () => {
+  it("has its own key per kind, with each message id and Meta's words", () => {
+    const misses = [{ messageId: "m9", why: "[code 190] Meta said 400" }];
+    const refused = dmMissAlert("refused", misses);
+    const waiting = dmMissAlert("waiting", misses);
+    const gone = dmMissAlert("gone", misses);
+    expect(new Set([refused.key, waiting.key, gone.key]).size).toBe(3);
+    for (const a of [refused, waiting, gone]) {
+      expect(a.text).toContain("m9: [code 190] Meta said 400");
+      expect(a.everyMinutes).toBe(23 * 60);
+    }
   });
 });

@@ -36,11 +36,17 @@ export const TOWN_RINGS: readonly (readonly string[])[] = [
   ],
 ];
 
-/** "NW Bend, OR 97703" -> "nw bend"; "Mt. Bachelor" -> "mount bachelor". */
+/**
+ * "NW Bend, OR 97703" -> "nw bend"; "Mt. Bachelor" -> "mount bachelor";
+ * "La Pine (south of Bend)" -> "la pine". Only a trailing state is cut
+ * (", OR", " OR 97701"), never an "or" inside a name.
+ */
 function normalTown(town: string): string {
   return town
     .toLowerCase()
-    .replace(/,?\s*\b(or|oregon)\b.*$/, "")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/(,\s*|\s+)(or|oregon)(\s+\d{5}(-\d{4})?)?\s*$/, "")
+    .replace(/,.*$/, "")
     .replace(/\bmt\.?\s/g, "mount ")
     .replace(/[^a-z ]+/g, " ")
     .replace(/\s+/g, " ")
@@ -50,17 +56,32 @@ function normalTown(town: string): string {
 const hasWords = (text: string, words: string) =>
   ` ${text} `.includes(` ${words} `);
 
+/** Places named for somewhere else that are in Bend. */
+const IN_BEND = ["mount bachelor village"];
+
+/**
+ * Bend itself: "bend", or Bend after a part-of-town word ("NW Bend",
+ * "Downtown Bend", "Old Mill Bend"), never Bend somewhere later in the
+ * name ("La Pine, south of Bend").
+ */
+const BEND_ITSELF =
+  /^(?:(?:nw|ne|sw|se|n|s|e|w|north|south|east|west|northwest|northeast|southwest|southeast|downtown|old mill|central|westside|eastside)\s)?bend$/;
+
 /** Towns we've already logged as unknown (once per server). */
 const unknownLogged = new Set<string>();
 
 /**
- * The ring a town is in (0 is Bend), matching whole words, so "NW Bend",
- * "Bend, OR", "Sunriver Resort" and "Tumalo State Park" all count. An
- * unknown town is the farthest, and is logged once so it can be added.
+ * The ring a town is in (0 is Bend). Bend is Bend itself (BEND_ITSELF)
+ * or a Bend place (IN_BEND); the other rings match whole words, so
+ * "Sunriver Resort" and "Tumalo State Park" count. An unknown town is
+ * the farthest, and is logged once so it can be added.
  */
 export function townRing(town: string): number {
   const t = normalTown(town);
-  const i = TOWN_RINGS.findIndex((r) => r.some((x) => hasWords(t, x)));
+  if (BEND_ITSELF.test(t) || IN_BEND.includes(t)) return 0;
+  const i = TOWN_RINGS.findIndex(
+    (r, ring) => ring > 0 && r.some((x) => hasWords(t, x)),
+  );
   if (i >= 0) return i;
   if (t && !unknownLogged.has(t)) {
     unknownLogged.add(t);

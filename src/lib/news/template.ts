@@ -241,10 +241,10 @@ export const SIGNOFF_PHOTO = {
  */
 export const SPONSOR_BLOCK = {
   label: "Sponsor the Passport",
-  body: "Local businesses keep this newsletter free. Want your shop or class in front of Bend parents?",
-  reply: "Hit reply and I'll send you the details.",
-  /** The web page's ask, above the address. */
-  webAsk: "Email me and I'll send you the details.",
+  body: "Want your shop or class in front of Bend parents?",
+  reply: "Hit reply to get in touch.",
+  /** The web page: "Email <webEmail> to get in touch." (the address is the link). */
+  webAsk: { before: "Email", after: "to get in touch." },
   webEmail: "hello@parkroulette.quest",
   mailSubject: "Sponsoring the Passport",
 } as const;
@@ -836,7 +836,7 @@ function footer(v: View): string {
   return `<tr><td class="px txt-soft" style="padding:20px 32px 8px 32px; font-family:${BODY}; font-size:13px; line-height:20px; color:${C.soft}; text-align:center;">
 You're getting ${esc(NEWS_NAME)} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.<br>
 ${esc(TEXTS_CROSS_SELL.lead)} ${a(`${v.site}${TEXTS_CROSS_SELL.path}`, TEXTS_CROSS_SELL.text)}.<br>
-Park Roulette is free, has no ads and never sells your data.<br>
+Park Roulette is free and never sells your data.<br>
 ${links}<br>
 True Craft Ventures LLC${v.postal ? ` &middot; ${esc(v.postal)}` : ""}
 </td></tr>`;
@@ -994,7 +994,7 @@ export function renderText(issue: Issue, o: RenderOptions): string {
     "--",
     `You're getting ${NEWS_NAME} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.`,
     `${TEXTS_CROSS_SELL.lead} ${TEXTS_CROSS_SELL.text}: ${v.site}${TEXTS_CROSS_SELL.path}`,
-    "Park Roulette is free, has no ads and never sells your data.",
+    "Park Roulette is free and never sells your data.",
   );
   if (v.unsubscribeUrl) out.push(`Unsubscribe: ${v.unsubscribeUrl}`);
   out.push(`View online: ${v.site}/newsletter/${v.date}`);

@@ -61,6 +61,11 @@ describe("towns by ring", () => {
     expect(townRing("Mt. Bachelor")).toBe(2);
     expect(townRing("Mount Bachelor")).toBe(2);
     expect(townRing("Bendigo")).toBe(3);
+    // Bend only when it's the town itself.
+    expect(townRing("La Pine (south of Bend)")).toBe(2);
+    expect(townRing("Mt. Bachelor Village")).toBe(0);
+    expect(townRing("Downtown Bend")).toBe(0);
+    expect(townRing("Sisters or Bend")).toBe(1);
     expect(townArea("Prineville")).toBe("farther");
   });
 

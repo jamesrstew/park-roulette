@@ -37,7 +37,10 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
   /** Milliseconds each message's shares lookup takes. */
   let shareDelay: number;
   /** Meta's error for a message's shares lookup, by message id. */
-  let messageErr: Record<string, { status: number; code: number }>;
+  let messageErr: Record<
+    string,
+    { status: number; code: number; subcode?: number }
+  >;
 
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -77,7 +80,13 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       return Response.json({ messages: { data: messages } });
     if (messageErr[path])
       return Response.json(
-        { error: { code: messageErr[path].code, message: "nope" } },
+        {
+          error: {
+            code: messageErr[path].code,
+            error_subcode: messageErr[path].subcode,
+            message: "nope",
+          },
+        },
         { status: messageErr[path].status },
       );
     if (shares[path] && shareDelay)
@@ -148,7 +157,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     shareDelay = 0;
     messageErr = {};
     await q(
-      `truncate news_ig_suggestions, news_ig_dm_seen, news_ig_dm_deferred, news_ig_dm_sync, x_author_stats restart identity`,
+      `truncate news_ig_suggestions, news_ig_dm_seen, news_ig_dm_deferred, news_ig_dm_sync, x_author_stats, alert_log restart identity`,
     );
     messages = [
       { id: "m1", created_time: ago(10).toISOString(), from: from() },
@@ -341,6 +350,7 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
       unparsed: 1,
       deferred: 0,
       refused: 0,
+      gone: 0,
       resolved: 2,
     });
     const rows = await q(
@@ -412,6 +422,80 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
     const left = await q(`select message_id from news_ig_dm_deferred`);
     expect(left).toEqual([]);
+  });
+
+  it("prunes a waiting row whose message isn't listed any more, without an alert", async () => {
+    // Deferred 10 days ago, last tried 5 days ago, and no longer listed.
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, kind, why)
+      values ('m-old', '${ago(10).toISOString()}', '${ago(5).toISOString()}', 'deferred', 'Meta said 500')`);
+    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    const left = await q(`select message_id from news_ig_dm_deferred`);
+    expect(left).toEqual([]);
+    const alerts = await q(
+      `select key from alert_log where key like 'news:suggestions:%'`,
+    );
+    expect(alerts).toEqual([]);
+  });
+
+  it("emails about a message the run tried that has waited 3 days", async () => {
+    await q(`insert into news_ig_dm_deferred (message_id, first_at, last_at, kind, why)
+      values ('m1', '${ago(4).toISOString()}', '${ago(1).toISOString()}', 'deferred', 'Meta said 500')`);
+    messageErr = { m1: { status: 500, code: 2 } };
+    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    await new Promise((res) => setTimeout(res, 50));
+    const alerts = await q(
+      `select key from alert_log where key = 'news:suggestions:waiting'`,
+    );
+    expect(alerts).toHaveLength(1);
+  });
+
+  it("marks a gone message read only the second run in a row, and emails when every message is gone", async () => {
+    messages = [
+      { id: "m1", created_time: ago(10).toISOString(), from: from() },
+    ];
+    messageErr = { m1: { status: 400, code: 100, subcode: 33 } };
+    const first = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    expect(first.gone).toBe(1);
+    expect(await q(`select message_id from news_ig_dm_seen`)).toEqual([]);
+    await new Promise((res) => setTimeout(res, 50));
+    expect(
+      await q(`select key from alert_log where key = 'news:suggestions:gone'`),
+    ).toHaveLength(1);
+    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    expect(await q(`select message_id from news_ig_dm_seen`)).toEqual([
+      { message_id: "m1" },
+    ]);
+    expect(await q(`select message_id from news_ig_dm_deferred`)).toEqual([]);
+  });
+
+  it("a refusal James already heard about doesn't hold back the plan's skip", async () => {
+    messageErr = { m2: { status: 400, code: 190 } };
+    const first = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    expect(first.refused).toBe(1);
+    expect(await q(`select ok_at from news_ig_dm_sync`)).toEqual([]);
+    await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    const [sync] = await q(`select count(*)::int as n from news_ig_dm_sync`);
+    expect(sync.n).toBe(1);
+  });
+
+  it("the daily sync leaves suggestions a plan already struck to the plan", async () => {
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, failures, note)
+      values ('mx', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(3).toISOString()}', 1, 'not in the account''s recent posts')`);
+    messages = [];
+    const r = await mods.s.syncSuggestionDms({ now: NOW, fetchImpl });
+    expect(r.resolved).toBe(0);
+    expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
+  });
+
+  it("the plan finds a post by its stored media id, even when the link's code doesn't match", async () => {
+    await q(
+      `insert into news_ig_dm_sync (id, ok_at) values (1, '${NOW.toISOString()}')`,
+    );
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
+      values ('my', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/SHAREDALIAS/', 'SHAREDALIAS', '${ago(3).toISOString()}', 'corporate.bro', '111')`);
+    const r = await run();
+    expect(r.candidates.map((c) => c.id)).toEqual(["111"]);
+    expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
   });
 
   it("keeps what it read when the deadline cuts it short", async () => {

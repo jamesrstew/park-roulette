@@ -553,13 +553,20 @@ export type DmRead = {
   deferred: DmMiss[];
   /** Meta refused in a way we don't understand: left unread, and James hears. */
   refused: DmMiss[];
+  /**
+   * Meta said "object gone" (100/33). That's also what a missing
+   * permission looks like, so the caller marks one read only after two
+   * runs in a row.
+   */
+  gone: DmMiss[];
   /** Not read by the deadline (never started, or still in flight). */
   pending: number;
 };
 
 /**
- * Meta's "object gone" for a message (code 100, subcode 33: deleted, or
- * no longer ours to read). The one refusal we treat as final.
+ * Meta's "object gone" for a message (code 100, subcode 33): deleted, no
+ * longer ours to read, or a permission gone missing (Meta can't say
+ * which). The caller treats it as final only when it repeats.
  */
 export function messageGone(e: unknown): boolean {
   return e instanceof GraphError && e.code === 100 && e.subcode === 33;
@@ -582,9 +589,9 @@ export function messageGone(e: unknown): boolean {
  * epoch), and the call returns by then with what it has; a lookup still
  * in flight is still handed to `onShare` when it lands.
  *
- * One message's trouble never sinks the rest. A message that's gone for
- * good (messageGone) comes back with no links, so it's marked seen. A
- * rate limit, a 5xx or a timeout is `deferred` (next run tries again).
+ * One message's trouble never sinks the rest. A message Meta calls gone
+ * (messageGone) comes back in `gone`. A rate limit, a 5xx or a timeout
+ * is `deferred` (next run tries again).
  * Any other refusal (a permission or token problem, an unknown code) is
  * `refused`: left unread, for the caller to tell James. Only the inbox
  * itself failing (the conversation list or a thread) throws.
@@ -642,7 +649,13 @@ export async function suggestionShares(
     }
   }
 
-  const out: DmRead = { shares: [], deferred: [], refused: [], pending: 0 };
+  const out: DmRead = {
+    shares: [],
+    deferred: [],
+    refused: [],
+    gone: [],
+    pending: 0,
+  };
   const one = async (t: Todo) => {
     let links: string[];
     try {
@@ -659,8 +672,8 @@ export async function suggestionShares(
     } catch (e) {
       const why = graphWhy(e);
       if (messageGone(e)) {
-        console.warn("[dm] message gone", why);
-        links = [];
+        out.gone.push({ messageId: t.messageId, why });
+        return;
       } else if (!(e instanceof GraphError) || e.retryable) {
         out.deferred.push({ messageId: t.messageId, why });
         return;
@@ -687,11 +700,13 @@ export async function suggestionShares(
     shares: [...out.shares],
     deferred: [...out.deferred],
     refused: [...out.refused],
+    gone: [...out.gone],
     pending:
       todo.length -
       out.shares.length -
       out.deferred.length -
-      out.refused.length,
+      out.refused.length -
+      out.gone.length,
   });
   if (o.deadline == null) {
     await workers;

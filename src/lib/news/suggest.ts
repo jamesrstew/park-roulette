@@ -182,6 +182,39 @@ export function igMaxAgeDays(
     : IG_MAX_AGE_DAYS;
 }
 
+/** Daily alerts, a little under a day apart so the next day's run isn't held back. */
+const ALERT_EVERY_MINUTES = 23 * 60;
+
+/**
+ * The email for one kind of DM trouble, naming each message id and what
+ * Meta said: newly refused, waiting 3+ days, or (too many) gone.
+ */
+export function dmMissAlert(
+  kind: "refused" | "waiting" | "gone",
+  misses: readonly { messageId: string; why: string }[],
+): Alert {
+  const list = misses
+    .slice(0, 10)
+    .map((m) => `- ${m.messageId}: ${m.why || "no reason given"}`)
+    .join("\n");
+  const more = misses.length > 10 ? `\n(and ${misses.length - 10} more)` : "";
+  const head = {
+    refused: `Meta refused to show ${misses.length} of your DMs to @park_roulette. They stay unread until Meta allows it, so any post in them can't reach the newsletter. Often a permission or token problem.`,
+    waiting: `${misses.length} of your DMs to @park_roulette have waited 3 days or more: Meta keeps refusing or timing out on them.`,
+    gone: `Meta said ${misses.length} of your DMs to @park_roulette are gone (deleted, or a permission is missing). If you didn't delete them, check the Instagram app's permissions.`,
+  }[kind];
+  return {
+    key: `news:suggestions:${kind}`,
+    everyMinutes: ALERT_EVERY_MINUTES,
+    subject: {
+      refused: "Meta refused some of your DM'd posts",
+      waiting: "Some of your DM'd posts have waited 3 days",
+      gone: "Meta says some of your DMs are gone",
+    }[kind],
+    text: `${head}\n\n${list}${more}\n\nCheck the Vercel logs for [news] suggestion DM.`,
+  };
+}
+
 /**
  * The email for a suggestions step that timed out or failed (null when
  * it ran fine or has no Meta keys): at most once a day for each step.
@@ -197,7 +230,7 @@ export function suggestionTrouble(
       : "failed (Meta refused or didn't answer)";
   return {
     key: `news:suggestions:${where}`,
-    everyMinutes: 24 * 60,
+    everyMinutes: ALERT_EVERY_MINUTES,
     subject:
       where === "plan"
         ? "Your DM'd Instagram posts may be missing from the newsletter plan"

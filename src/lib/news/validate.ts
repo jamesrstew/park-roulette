@@ -462,12 +462,24 @@ function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
   ];
 }
 
+/** Where a clause ends: a comma, semicolon, colon or dash, or and/but/so. */
+const CLAUSE_BREAK = /[,;:\u2013\u2014]|\b(?:and|but|so)\b/i;
+/** A weather word that makes "the low 40s" a temperature. */
+const RANGE_WEATHER_WORDS =
+  /\b(highs?|lows?|temps?|temperatures?|forecast|degrees|should be)\b/i;
+
 /** Longest sentence in the writer's prose (James: 8 to 15 words, 20 at most). */
 export const SENTENCE_WORDS_MAX = 20;
 
-/** Abbreviations that end in a period but not a sentence. */
+/** Abbreviations that never end a sentence (a name or a street follows). */
 const ABBREVIATIONS =
-  /\b(?:St|Mt|Dr|Mr|Mrs|Ms|Ave|Rd|Blvd|Hwy|No|a\.m|p\.m|e\.g|i\.e|vs)\.$/i;
+  /\b(?:St|Mt|Dr|Mr|Mrs|Ms|Ave|Rd|Blvd|Hwy|e\.g|i\.e|vs)\.$/i;
+/**
+ * Abbreviations that may end one ("The show starts at 6 p.m. Bring a
+ * coat."): they join the next piece only when it starts lowercase or
+ * with a digit ("at 10 a.m. and", "No. 5").
+ */
+const MAYBE_END = /\b(?:a\.m|p\.m|No)\.$/i;
 
 /**
  * A text's sentences: split after . ! or ?, but not after "St.", "Mt.",
@@ -476,14 +488,18 @@ const ABBREVIATIONS =
 export function sentences(text: string): string[] {
   const out: string[] = [];
   let cur = "";
-  for (const piece of text.split(/(?<=[.!?])\s+/)) {
+  const pieces = text.split(/(?<=[.!?])\s+/);
+  pieces.forEach((piece, i) => {
     cur = cur ? `${cur} ${piece}` : piece;
-    if (!ABBREVIATIONS.test(cur)) {
+    const next = pieces[i + 1] ?? "";
+    const joins =
+      ABBREVIATIONS.test(cur) ||
+      (MAYBE_END.test(cur) && /^[a-z0-9]/.test(next));
+    if (!joins || !next) {
       out.push(cur);
       cur = "";
     }
-  }
-  if (cur) out.push(cur);
+  });
   return out;
 }
 
@@ -1020,14 +1036,18 @@ export function weatherNumberProblems(
       if (temps.length && !temps.some((x) => Math.abs(x - n) <= 1))
         out.push(`${n}° isn't a high or low in the plan's forecast.`);
     }
-    // Ranges in plain words: "highs in the low 40s", "the mid-30s", "in
-    // the 20s". Low is 0 to 3, mid 4 to 6, upper 7 to 9 (one degree of
-    // slack); the plan must have a high or low in that band.
+    // Ranges in plain words: "highs in the low 40s", "should be in the
+    // mid-30s". Low is 0 to 3, mid 4 to 6, upper 7 to 9 (one degree of
+    // slack); the plan must have a high or low in that band. Only with a
+    // weather word in the same clause ("built in the 70s" and "songs from
+    // the 80s" are history, not weather).
     for (const m of sentence.matchAll(
       /\b(?:(low|mid|middle|upper|high)[- ]?)?(-?\d)0s\b/gi,
     )) {
-      if (!forecastWords.test(sentence) && !/\bin the\b/i.test(sentence))
-        continue;
+      const at = m.index ?? 0;
+      const before = sentence.slice(0, at).split(CLAUSE_BREAK).pop() ?? "";
+      const after = sentence.slice(at).split(CLAUSE_BREAK)[0] ?? "";
+      if (!RANGE_WEATHER_WORDS.test(`${before} ${after}`)) continue;
       const base = Number(m[2]) * 10;
       const band = (m[1] ?? "").toLowerCase();
       const [lo, hi] =

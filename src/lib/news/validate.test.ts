@@ -1540,6 +1540,16 @@ describe("weather and season v1: the Indoor pick and its rules", () => {
     expect(
       weatherNumberProblems("Highs look like the mid-70s.", plan),
     ).toHaveLength(1);
+    // History, not weather: no weather word in the same clause.
+    expect(
+      weatherNumberProblems("The lodge was built in the 70s.", plan),
+    ).toEqual([]);
+    expect(
+      weatherNumberProblems(
+        "Highs near 44, and a DJ plays songs from the 80s.",
+        plan,
+      ),
+    ).toEqual([]);
     expect(
       weatherNumberProblems("Stay warm while 6 inches fall outside.", {
         ...plan,
@@ -1963,6 +1973,18 @@ describe("plain English (James, December 2026)", () => {
       has("weekend.0", "Kids decorate cookies, with frosting.", /with/),
     ).toBe(false);
     expect(has("passport", "Stamp one; then another.", /semicolon/)).toBe(true);
+  });
+  it("ends a sentence at a.m. or p.m. when a new sentence starts", () => {
+    expect(sentences("The show starts at 6 p.m. Bring a coat.")).toEqual([
+      "The show starts at 6 p.m.",
+      "Bring a coat.",
+    ]);
+    expect(sentences("Doors at 9 a.m. and the show at 10.")).toEqual([
+      "Doors at 9 a.m. and the show at 10.",
+    ]);
+    expect(sentences("Pick bib No. 5 at the tent.")).toEqual([
+      "Pick bib No. 5 at the tent.",
+    ]);
   });
   it("splits sentences, but not after St., Mt., Dr., a.m. or p.m.", () => {
     expect(

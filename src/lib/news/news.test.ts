@@ -1021,7 +1021,7 @@ describe("the template", () => {
     expect(renderArchiveCard(issue, opts)).not.toContain(SPONSOR_BLOCK.label);
     // The email asks for a reply (Reply-To is James's inbox).
     expect(html).toContain(
-      "Local businesses keep this newsletter free. Want your shop or class in front of Bend parents? Hit reply and I&#39;ll send you the details.",
+      "Want your shop or class in front of Bend parents? Hit reply to get in touch.",
     );
     expect(html).not.toContain("mailto:");
     expect(html).not.toMatch(/featured?\b[^<]*Hit reply/i);
@@ -1034,6 +1034,9 @@ describe("the template", () => {
       text.indexOf("See you at the park,"),
     );
     expect(SPONSOR_BLOCK.webEmail).toBe("hello@parkroulette.quest");
+    // The footer no longer promises "no ads" (a sponsor slot is coming).
+    expect(html).toContain("Park Roulette is free and never sells your data.");
+    expect(html + text).not.toMatch(/no ads/i);
     expect(JSON.stringify(SPONSOR_BLOCK)).not.toMatch(/feature|\u2014/i);
   });
   it("keeps the logo and James's photo square (never squeezed)", () => {

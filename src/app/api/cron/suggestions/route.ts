@@ -9,8 +9,9 @@ import { bearerOk } from "@/lib/news/tokens";
  * happens here, stored one message at a time, and each new
  * suggestion's account and media id are found; the plan reads what's
  * stored and only re-checks each post. Read only on Instagram. James
- * hears (once a day) when nothing could be read, when Meta refuses a
- * message, or when one has waited 3 days.
+ * hears (at most daily, with the message ids) when nothing could be
+ * read, when Meta newly refuses a message, when one it tried has waited
+ * 3 days, or when every message (or more than 3) came back gone.
  */
 export const maxDuration = 300;
 

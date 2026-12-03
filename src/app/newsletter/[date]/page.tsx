@@ -422,14 +422,15 @@ async function Issue({ params, searchParams }: Props) {
           {SPONSOR_BLOCK.label}
         </h2>
         <p className="text-[15px] leading-snug">
-          {SPONSOR_BLOCK.body} {SPONSOR_BLOCK.webAsk}
+          {SPONSOR_BLOCK.body} {SPONSOR_BLOCK.webAsk.before}{" "}
+          <a
+            href={`mailto:${SPONSOR_BLOCK.webEmail}?subject=${encodeURIComponent(SPONSOR_BLOCK.mailSubject)}`}
+            className="py-3 font-bold underline underline-offset-4"
+          >
+            {SPONSOR_BLOCK.webEmail}
+          </a>{" "}
+          {SPONSOR_BLOCK.webAsk.after}
         </p>
-        <a
-          href={`mailto:${SPONSOR_BLOCK.webEmail}?subject=${encodeURIComponent(SPONSOR_BLOCK.mailSubject)}`}
-          className="flex min-h-11 items-center self-start text-[15px] font-bold underline underline-offset-4"
-        >
-          {SPONSOR_BLOCK.webEmail}
-        </a>
       </section>
       {pick ? (
         <p className="text-sm">

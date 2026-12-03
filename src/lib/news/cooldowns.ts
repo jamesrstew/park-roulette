@@ -261,9 +261,9 @@ function seeded(seed: string, salt: string): number {
  * use, with no drive time (the plan gives none).
  */
 export const RING_REASONS = [
-  "Every Bend park was a recent pick, so this week's park is in a town next door.",
-  "Every park in Bend and the towns next door was a recent pick, so this week's park is farther out.",
-  "Every park within about 40 minutes was a recent pick, so this week's park is a longer drive.",
+  "No Bend park is up this week, so this week's park is in a town next door.",
+  "No park in Bend or the towns next door is up this week, so this week's park is farther out.",
+  "No park within about 40 minutes is up this week, so this week's park is a longer drive.",
 ] as const;
 
 /** Features that mean play equipment (data/parks.json). */
