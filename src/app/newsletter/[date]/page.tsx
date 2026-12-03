@@ -25,6 +25,7 @@ import {
   hasWeatherCard,
   NEWS_NAME,
   type RenderOptions,
+  SPONSOR_BLOCK,
   weatherImageSize,
   weatherImageUrl,
 } from "@/lib/news/template";
@@ -409,6 +410,27 @@ async function Issue({ params, searchParams }: Props) {
         options={options}
         className="overflow-hidden rounded-xl border-[3px] border-ink bg-[#fffaf0] [&_ul]:list-disc"
       />
+      {/* The sponsor P.S., after the signature, quiet (as in the email). */}
+      <section
+        aria-labelledby="sponsor-h"
+        className="flex flex-col gap-1 border-t border-ink/25 pt-4 font-body"
+      >
+        <h2
+          id="sponsor-h"
+          className="text-xs font-bold tracking-wider text-ink-soft uppercase"
+        >
+          {SPONSOR_BLOCK.label}
+        </h2>
+        <p className="text-[15px] leading-snug">
+          {SPONSOR_BLOCK.body} {SPONSOR_BLOCK.webAsk}
+        </p>
+        <a
+          href={`mailto:${SPONSOR_BLOCK.webEmail}?subject=${encodeURIComponent(SPONSOR_BLOCK.mailSubject)}`}
+          className="flex min-h-11 items-center self-start text-[15px] font-bold underline underline-offset-4"
+        >
+          {SPONSOR_BLOCK.webEmail}
+        </a>
+      </section>
       {pick ? (
         <p className="text-sm">
           More on{" "}

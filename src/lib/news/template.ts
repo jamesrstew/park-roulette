@@ -6,7 +6,6 @@ import {
   weatherSize,
 } from "@/components/news/WeatherCard";
 import type { ForecastDay, Issue } from "./issue";
-import { NEWS_REPLY_TO } from "./resend";
 import { longDate, shortDay } from "./time";
 
 /**
@@ -49,6 +48,8 @@ const C = {
   pink: "#ee6aa7",
   teal: "#1fa4a8",
   note: "#fdf0c4",
+  /** A quiet rule that reads on paper and on the dark page. */
+  hairline: "#b9b2a4",
   buttonBlue: "#1f62b8",
   buttonGreen: "#23794a",
   buttonRed: "#c4321f",
@@ -208,12 +209,6 @@ export type RenderOptions = {
    */
   memeSlot?: boolean;
   /**
-   * The web archive page (renderArchiveCard and renderArchiveSplit set
-   * it): a reader there can't hit reply, so "Want to be featured?" links
-   * an email address instead.
-   */
-  web?: boolean;
-  /**
    * The issue page as a landing page: the page draws the weather card and
    * the plan above the card, so the card leaves them out. "park" leaves
    * out the weather and the featured park; "indoor" (an Indoor week) the
@@ -236,15 +231,22 @@ export const SIGNOFF_PHOTO = {
 } as const;
 
 /**
- * "Want to be featured?": a fixed block before the sign-off, code's words
- * (never the writer's). In the email the contact is a reply (Reply-To is
- * NEWS_REPLY_TO, James's inbox); on the web, that address as a link.
+ * The sponsor ask: a quiet P.S. after James's signature, outside the
+ * card (the email's band above the footer, the web page's line under the
+ * card, and after the signature in plain text). Code's words, never the
+ * writer's. The email's contact is a reply (Reply-To is NEWS_REPLY_TO);
+ * the web page can't take a reply, so it links `webEmail`. A future
+ * "Sponsored" block (a paid slot's own content) would go inside the card,
+ * after Parents' corner and before the sign-off, labeled "Sponsored".
  */
-export const FEATURE_BLOCK = {
-  heading: "Want to be featured?",
-  lead: "Do you run a kids' event, class or business around Bend?",
-  reply: "Hit reply and tell me about it.",
-  web: { link: "Email me", rest: "and tell me about it." },
+export const SPONSOR_BLOCK = {
+  label: "Sponsor the Passport",
+  body: "Local businesses keep this newsletter free. Want your shop or class in front of Bend parents?",
+  reply: "Hit reply and I'll send you the details.",
+  /** The web page's ask, above the address. */
+  webAsk: "Email me and I'll send you the details.",
+  webEmail: "hello@parkroulette.quest",
+  mailSubject: "Sponsoring the Passport",
 } as const;
 
 /** A closing before the name ("Cheers, James", "Thanks,\nJames", "xo James"). */
@@ -535,8 +537,6 @@ function view(issue: Issue, o: RenderOptions) {
           }
         : null,
     memeSlot: !!o.memeSlot && !!issue.meme?.snapshot,
-    /** The featured block's address on the web; null in the email (reply). */
-    featureEmail: o.web ? NEWS_REPLY_TO() : null,
     signoff: signoffText(issue.signoff.text),
     photo: `${o.site}${SIGNOFF_PHOTO.path}`,
     // Only after the outings: the way to the rest of the calendar.
@@ -795,21 +795,6 @@ ${label(SECTIONS.passport, C.pink, true)}
           "0 32px 0 32px",
         ),
     );
-  // Want to be featured? Fixed words, never the writer's.
-  parts.push(
-    row(
-      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-<td style="border:2px dashed ${C.teal}; border-radius:12px; padding:16px 20px;">
-<div class="txt" style="margin:0 0 6px 0; font-family:${HAND}; font-size:20px; line-height:26px; font-weight:bold; color:${C.ink};">${esc(FEATURE_BLOCK.heading)}</div>
-<div class="txt" style="font-family:${BODY}; font-size:15px; line-height:23px; color:${C.ink};">${esc(FEATURE_BLOCK.lead)} ${
-        v.featureEmail
-          ? `<a class="link" href="mailto:${esc(v.featureEmail)}?subject=${encodeURIComponent(FEATURE_BLOCK.heading)}" style="color:${C.link}; font-weight:bold;">${esc(FEATURE_BLOCK.web.link)}</a> ${esc(FEATURE_BLOCK.web.rest)}`
-          : esc(FEATURE_BLOCK.reply)
-      }</div>
-</td></tr></table>`,
-      "28px 32px 0 32px",
-    ),
-  );
   // Sign-off: the writer's line, then one signature with James's photo
   // (a pre-masked circle, so clients that ignore border-radius still
   // draw it round).
@@ -824,6 +809,20 @@ ${label(SECTIONS.passport, C.pink, true)}
     ),
   );
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${parts.join("\n")}</table>`;
+}
+
+/**
+ * The sponsor P.S. (SPONSOR_BLOCK): a band on the page, between the card
+ * and the footer. Quiet on purpose: a hairline, a small label, body text.
+ * The .txt classes carry dark mode (and Outlook's data-ogsc).
+ */
+function sponsorBand(): string {
+  return `<tr><td class="px" style="padding:22px 32px 0 32px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid ${C.hairline}; padding-top:16px;">
+<div class="txt-soft" style="margin:0 0 6px 0; font-family:${BODY}; font-size:12px; line-height:16px; font-weight:bold; letter-spacing:1px; text-transform:uppercase; color:${C.soft};">${esc(SPONSOR_BLOCK.label)}</div>
+<div class="txt" style="font-family:${BODY}; font-size:15px; line-height:23px; color:${C.ink};">${esc(SPONSOR_BLOCK.body)} ${esc(SPONSOR_BLOCK.reply)}</div>
+</td></tr></table>
+</td></tr>`;
 }
 
 function footer(v: View): string {
@@ -896,6 +895,7 @@ p { margin:0; }
 <tr><td class="bg-card" bgcolor="${C.paper}" style="background-color:${C.paper}; border:3px solid ${C.ink}; border-top:0;">
 ${renderCard(v)}
 </td></tr>
+${sponsorBand()}
 ${footer(v)}
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -983,15 +983,13 @@ export function renderText(issue: Issue, o: RenderOptions): string {
   if (v.meme)
     out.push("", SECTIONS.meme.toUpperCase(), v.meme.alt, v.meme.href);
   out.push(
-    "",
-    FEATURE_BLOCK.heading.toUpperCase(),
-    `${FEATURE_BLOCK.lead} ${FEATURE_BLOCK.reply}`,
-  );
-  out.push(
     ...(v.signoff ? ["", v.signoff] : []),
     "",
     "See you at the park,",
     "James",
+    "",
+    SPONSOR_BLOCK.label.toUpperCase(),
+    `${SPONSOR_BLOCK.body} ${SPONSOR_BLOCK.reply}`,
     "",
     "--",
     `You're getting ${NEWS_NAME} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.`,
@@ -1006,7 +1004,7 @@ export function renderText(issue: Issue, o: RenderOptions): string {
 
 /** The card alone, for the web archive (/newsletter/<date>). */
 export function renderArchiveCard(issue: Issue, o: RenderOptions): string {
-  return renderCard(view(issue, { ...o, web: true }));
+  return renderCard(view(issue, o));
 }
 
 /**
@@ -1017,7 +1015,7 @@ export function renderArchiveSplit(
   issue: Issue,
   o: RenderOptions,
 ): { before: string; after: string | null } {
-  const html = renderCard(view(issue, { ...o, memeSlot: true, web: true }));
+  const html = renderCard(view(issue, { ...o, memeSlot: true }));
   const i = html.indexOf(SLOT);
   if (i < 0) return { before: html, after: null };
   return {

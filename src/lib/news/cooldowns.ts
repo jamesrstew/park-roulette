@@ -256,6 +256,16 @@ function seeded(seed: string, salt: string): number {
     .readUInt32BE(0);
 }
 
+/**
+ * Why the pick left Bend, by ring (1, 2, 3+): plain words the writer may
+ * use, with no drive time (the plan gives none).
+ */
+export const RING_REASONS = [
+  "Every Bend park was a recent pick, so this week's park is in a town next door.",
+  "Every park in Bend and the towns next door was a recent pick, so this week's park is farther out.",
+  "Every park within about 40 minutes was a recent pick, so this week's park is a longer drive.",
+] as const;
+
 /** Features that mean play equipment (data/parks.json). */
 const PLAY_FEATURES = new Set([
   "climbing",
@@ -273,15 +283,17 @@ const PLAY_TRAITS = new Set([
   "all_abilities",
 ]);
 const SKATE = /\b(skate|pump track|bmx)/i;
-const PLAYGROUND_WORDS = /\b(playground|play structure|slides?|swings?)\b/i;
 
 /**
  * A skate park first (Culver City Park: "a new skate park and pump
- * track"): its profile talks skate, pump track or BMX, and nothing about
- * it says playground (no play equipment in its features, no play trait,
- * no "playground" in its words). Most readers aren't skateboarders
- * (James), so it's never the Wheel Pick. A park with both (Big Sky,
- * Ponderosa, Rockridge) stays in; the writer leads with the playground.
+ * track"): its profile talks skate, pump track or BMX, and it has no real
+ * play signal, meaning no play equipment in its features (climbing,
+ * swings, slides...) and no play trait (a signature structure, nature
+ * play, a toddler area, all-abilities play). Words alone ("next to the
+ * playground" in a one-liner) don't count. Most readers aren't
+ * skateboarders (James), so it's never the Wheel Pick. A park with both
+ * (Ponderosa, Rockridge, Stone Creek) stays in, and the writer leads with
+ * the playground.
  */
 export function skateLed(
   park: Pick<PickPark, "features">,
@@ -295,8 +307,7 @@ export function skateLed(
   if (!SKATE.test(words)) return false;
   const play =
     park.features.some((f) => PLAY_FEATURES.has(f)) ||
-    profile.traits.some((t) => PLAY_TRAITS.has(t.kind)) ||
-    PLAYGROUND_WORDS.test(words);
+    profile.traits.some((t) => PLAY_TRAITS.has(t.kind));
   return !play;
 }
 
@@ -359,7 +370,8 @@ export function wheelPick(
   // The nearest ring with anything left (Bend unless Bend is used up).
   const ring = Math.min(...eligible.map((p) => townRing(p.city)));
   const reasons: string[] = [];
-  if (ring > 0) reasons.push("every Bend park is cooling down: a short drive");
+  if (ring > 0)
+    reasons.push(RING_REASONS[Math.min(ring, RING_REASONS.length) - 1]);
   let pool = eligible.filter((p) => townRing(p.city) === ring);
   const narrow = (why: string, test: (p: PickPark) => boolean) => {
     const fit = pool.filter(test);
@@ -369,7 +381,7 @@ export function wheelPick(
     }
   };
   if (labels.includes("hot"))
-    narrow("hot week: shade or water", (p) =>
+    narrow("A hot week, so a park with shade or water", (p) =>
       p.features.some(
         (f) =>
           f === "shade" ||
@@ -378,9 +390,11 @@ export function wheelPick(
       ),
     );
   if (labels.includes("snow"))
-    narrow("snowy week: paths that get cleared", (p) => snowOk.has(p.slug));
+    narrow("A snowy week, so a park whose paths get cleared", (p) =>
+      snowOk.has(p.slug),
+    );
   if (labels.includes("wind"))
-    narrow("windy week: trees for a windbreak", (p) =>
+    narrow("A windy week, so a park with trees for a windbreak", (p) =>
       p.features.includes("shade"),
     );
 

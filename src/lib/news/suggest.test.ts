@@ -324,7 +324,7 @@ describe("reading James's shared posts from the DMs", () => {
       new Set(["m4"]),
       { token: "tok", igUserId: "1789", fetchImpl: graphFetch(calls) },
     );
-    expect(out).toEqual([
+    expect(out.shares).toEqual([
       {
         messageId: "m1",
         senderId: "1441606531378643",

@@ -465,11 +465,36 @@ function proseUnits(issue: Issue): { key: string; texts: string[] }[] {
 /** Longest sentence in the writer's prose (James: 8 to 15 words, 20 at most). */
 export const SENTENCE_WORDS_MAX = 20;
 
+/** Abbreviations that end in a period but not a sentence. */
+const ABBREVIATIONS =
+  /\b(?:St|Mt|Dr|Mr|Mrs|Ms|Ave|Rd|Blvd|Hwy|No|a\.m|p\.m|e\.g|i\.e|vs)\.$/i;
+
+/**
+ * A text's sentences: split after . ! or ?, but not after "St.", "Mt.",
+ * "Dr.", "a.m." or "p.m." ("Meet at 10 a.m. at Mt. Bachelor" is one).
+ */
+export function sentences(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const piece of text.split(/(?<=[.!?])\s+/)) {
+    cur = cur ? `${cur} ${piece}` : piece;
+    if (!ABBREVIATIONS.test(cur)) {
+      out.push(cur);
+      cur = "";
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 /** Words a parent wouldn't say out loud, and what to say instead. */
 const STIFF_WORDS: [RegExp, string][] = [
   [/\bmatinees?\b/i, 'Say "show" (and its time), not "matinee".'],
   [/\bat dusk\b/i, 'Give the clock time ("at 6"), not "at dusk".'],
-  [/\bshort hop\b/i, 'Give the real drive time, not "a short hop".'],
+  [
+    /\bshort hop\b/i,
+    'Name the town (and the drive time only when the plan gives one), not "a short hop".',
+  ],
   [/\broll it\b/i, 'Say what kids do ("ride"), not "roll it".'],
 ];
 
@@ -488,7 +513,7 @@ export function plainEnglishProblems(key: string, text: string): string[] {
     );
   if (text.includes(";"))
     out.push("Uses a semicolon. Split it into two short sentences.");
-  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+  for (const sentence of sentences(text)) {
     const words = sentence.split(/\s+/).filter((w) => /\w/.test(w)).length;
     if (words > SENTENCE_WORDS_MAX)
       out.push(
@@ -995,6 +1020,32 @@ export function weatherNumberProblems(
       if (temps.length && !temps.some((x) => Math.abs(x - n) <= 1))
         out.push(`${n}° isn't a high or low in the plan's forecast.`);
     }
+    // Ranges in plain words: "highs in the low 40s", "the mid-30s", "in
+    // the 20s". Low is 0 to 3, mid 4 to 6, upper 7 to 9 (one degree of
+    // slack); the plan must have a high or low in that band.
+    for (const m of sentence.matchAll(
+      /\b(?:(low|mid|middle|upper|high)[- ]?)?(-?\d)0s\b/gi,
+    )) {
+      if (!forecastWords.test(sentence) && !/\bin the\b/i.test(sentence))
+        continue;
+      const base = Number(m[2]) * 10;
+      const band = (m[1] ?? "").toLowerCase();
+      const [lo, hi] =
+        band === "low"
+          ? [0, 3]
+          : band === "mid" || band === "middle"
+            ? [4, 6]
+            : band === "upper" || band === "high"
+              ? [7, 9]
+              : [0, 9];
+      if (
+        temps.length &&
+        !temps.some((x) => x >= base + lo - 1 && x <= base + hi + 1)
+      )
+        out.push(
+          `"${m[0]}" doesn't match the plan's forecast (highs and lows: ${[...new Set(temps)].sort((a, b) => a - b).join(", ")}).`,
+        );
+    }
   }
   if (
     /\b(while|as)\s+[^.]{0,20}\binch(es)?\b[^.]{0,20}\b(fall|falls|falling)\b|\binch(es)?\s+(will|is going to)\s+fall\b/i.test(
@@ -1469,9 +1520,10 @@ export async function validateIssue(
           message: TELLING_MESSAGE(phrase),
         });
 
-  // Say the forecast once: the opener has the verdict and the weather
-  // card has the numbers, so another section repeating a number reads
-  // like a weather report (a nudge, never a cut).
+  // The opener's weather numbers, said again: another section repeating
+  // them reads like a weather report (a nudge, never a cut). Practical
+  // weather inside an item ("bring gloves", "dress warm") has no number
+  // of the opener's, so it never trips this.
   {
     const said = new Set(forecastNumbers(issue.hello.text));
     for (const u of units) {
@@ -1481,7 +1533,7 @@ export async function validateIssue(
         warnings.push({
           rule: "style",
           path: u.key,
-          message: `Repeats the opener's forecast (${[...new Set(again)].join(", ")}). Say the weather once; give a reason about the place here instead.`,
+          message: `Repeats the opener's forecast (${[...new Set(again)].join(", ")}). Practical weather here is fine ("bring gloves"); just don't repeat the opener's numbers.`,
         });
     }
   }

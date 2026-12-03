@@ -274,6 +274,13 @@
       "when": 1796252264985,
       "tag": "0038_reels_autopost",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796312352864,
+      "tag": "0039_ig_dm_deferred",
+      "breakpoints": true
     }
   ]
 }

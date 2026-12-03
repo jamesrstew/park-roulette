@@ -5,6 +5,7 @@ import type { Catalog } from "./catalog";
 import { CATALOG } from "./catalog";
 import {
   type PickPark,
+  RING_REASONS,
   type SentIssue,
   skateLed,
   wheelPick,
@@ -49,6 +50,17 @@ describe("towns by ring", () => {
     expect(townRing("Madras")).toBe(3);
     expect(townRing("Somewhere New")).toBe(3);
     expect(townArea("Sunriver")).toBe("nearby");
+    // Whole words, whatever the spelling around them.
+    expect(townRing("Bend, OR")).toBe(0);
+    expect(townRing("NW Bend")).toBe(0);
+    expect(townRing("Bend OR 97701")).toBe(0);
+    expect(townRing("Eagle Crest")).toBe(1);
+    expect(townRing("Tumalo State Park")).toBe(1);
+    expect(townRing("Black Butte")).toBe(1);
+    expect(townRing("Sunriver Resort")).toBe(1);
+    expect(townRing("Mt. Bachelor")).toBe(2);
+    expect(townRing("Mount Bachelor")).toBe(2);
+    expect(townRing("Bendigo")).toBe(3);
     expect(townArea("Prineville")).toBe("farther");
   });
 
@@ -66,6 +78,21 @@ describe("towns by ring", () => {
       ["b", "nearby"],
       ["d", "farther"],
       ["a", "farther"],
+    ]);
+  });
+
+  it("puts this weekend's events first, then Bend first within each", () => {
+    const ev = [
+      { slug: "bend-next-week", town: "Bend", weekend: false },
+      { slug: "redmond-sat", town: "Redmond", weekend: true },
+      { slug: "bend-sun", town: "Bend", weekend: true },
+      { slug: "sisters-next-week", town: "Sisters", weekend: false },
+    ];
+    expect(bendFirst(ev).map((e) => e.slug)).toEqual([
+      "bend-sun",
+      "redmond-sat",
+      "bend-next-week",
+      "sisters-next-week",
     ]);
   });
 });
@@ -92,7 +119,11 @@ describe("the Wheel Pick, Bend first", () => {
       const r = wheelPick(parks, history, date, [], noHints);
       expect(r?.park.city).toBe("Redmond");
       expect(r?.ring).toBe(1);
+      // Says why, in plain words: no colon, no made-up drive time.
+      expect(r?.reasons[0]).toBe(RING_REASONS[0]);
     }
+    for (const why of RING_REASONS)
+      expect(why).not.toMatch(/:|minute drive|short/);
     // Redmond used up too: then the far ring.
     const all = used([
       "one-bend",
@@ -155,6 +186,21 @@ describe("the Wheel Pick, Bend first", () => {
 describe("skate parks first, in our real data", () => {
   const real = parksJson as unknown as (PickPark & { slug: string })[];
   const get = (slug: string) => real.find((p) => p.slug === slug)!;
+  it("needs a real play signal, not the word playground in a one-liner", () => {
+    // Big Sky: "...next to the playground", but no play feature or trait.
+    expect(
+      skateLed(
+        get("big-sky-park-and-luke-damon-sports-complex-bend"),
+        PROFILES.get("big-sky-park-and-luke-damon-sports-complex-bend"),
+      ),
+    ).toBe(true);
+    expect(
+      skateLed(
+        { features: ["climbing"] },
+        { one_liner: "A skate park", traits: [] },
+      ),
+    ).toBe(false);
+  });
   it("knows Culver City Park is a skate park first", () => {
     expect(
       skateLed(
@@ -165,7 +211,6 @@ describe("skate parks first, in our real data", () => {
   });
   it("keeps parks with a skate spot and a playground", () => {
     for (const slug of [
-      "big-sky-park-and-luke-damon-sports-complex-bend",
       "ponderosa-park-bend",
       "rockridge-park-bend",
       "stone-creek-park-bend",

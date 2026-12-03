@@ -16,12 +16,12 @@ import type { ForecastDay, Issue } from "./issue";
 import { classify, type OutEmail, post, type SendResult } from "./resend";
 import { signSvix, verifySvix } from "./svix";
 import {
-  FEATURE_BLOCK,
   featuredHeading,
   hasWeatherCard,
   renderArchiveCard,
   renderHtml,
   renderText,
+  SPONSOR_BLOCK,
   visitLength,
   renderWelcome,
   weatherImageUrl,
@@ -1012,22 +1012,29 @@ describe("the template", () => {
     expect(renderHtml(thin, opts)).not.toContain("weather.png");
     expect(hasWeatherCard(days)).toBe(true);
   });
-  it('ends with a fixed "Want to be featured?" block, before the sign-off', () => {
+  it("asks for sponsors in a quiet P.S. after the signature, outside the card", () => {
     const html = renderHtml(issue, opts);
-    const at = html.indexOf(FEATURE_BLOCK.heading);
-    expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThan(html.indexOf("See you at the park,"));
+    const at = html.indexOf(SPONSOR_BLOCK.label);
+    expect(at).toBeGreaterThan(html.indexOf("See you at the park,"));
+    expect(at).toBeLessThan(html.indexOf("You're getting"));
+    // Outside the card: the card's own table closes before it.
+    expect(renderArchiveCard(issue, opts)).not.toContain(SPONSOR_BLOCK.label);
     // The email asks for a reply (Reply-To is James's inbox).
-    expect(html).toContain("Hit reply and tell me about it.");
+    expect(html).toContain(
+      "Local businesses keep this newsletter free. Want your shop or class in front of Bend parents? Hit reply and I&#39;ll send you the details.",
+    );
     expect(html).not.toContain("mailto:");
-    // Dark mode: the words follow the .txt colors.
-    expect(html).toMatch(/class="txt"[^>]*>Want to be featured\?/);
-    expect(renderText(issue, opts)).toContain("WANT TO BE FEATURED?");
-    // The web archive can't reply: it links the address instead.
-    const web = renderArchiveCard(issue, opts);
-    expect(web).toContain(FEATURE_BLOCK.heading);
-    expect(web).toContain('href="mailto:james@parkroulette.quest?subject=');
-    expect(web).not.toContain("Hit reply and tell me about it.");
+    expect(html).not.toMatch(/featured?\b[^<]*Hit reply/i);
+    // Quiet, and dark mode follows the .txt classes.
+    expect(html).toMatch(/class="txt-soft"[^>]*>Sponsor the Passport</);
+    expect(html).not.toMatch(/dashed[^>]*>\s*<div[^>]*>Sponsor/);
+    // Plain text: after the signature.
+    const text = renderText(issue, opts);
+    expect(text.indexOf("SPONSOR THE PASSPORT")).toBeGreaterThan(
+      text.indexOf("See you at the park,"),
+    );
+    expect(SPONSOR_BLOCK.webEmail).toBe("hello@parkroulette.quest");
+    expect(JSON.stringify(SPONSOR_BLOCK)).not.toMatch(/feature|\u2014/i);
   });
   it("keeps the logo and James's photo square (never squeezed)", () => {
     for (const html of [

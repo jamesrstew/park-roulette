@@ -6,9 +6,11 @@ import { bearerOk } from "@/lib/news/tokens";
  * am plan): read the posts James shared with @park_roulette by Instagram
  * DM into news_ig_suggestions (lib/news/suggestions.ts). Meta takes 2 to
  * 13 seconds a message, far more than the plan can wait, so the reading
- * happens here, stored one message at a time; the plan reads what's
- * stored. Read only on Instagram. A timeout or Meta failure emails James
- * (once a day).
+ * happens here, stored one message at a time, and each new
+ * suggestion's account and media id are found; the plan reads what's
+ * stored and only re-checks each post. Read only on Instagram. James
+ * hears (once a day) when nothing could be read, when Meta refuses a
+ * message, or when one has waited 3 days.
  */
 export const maxDuration = 300;
 

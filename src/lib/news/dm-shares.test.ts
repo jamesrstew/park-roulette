@@ -13,7 +13,13 @@ const JAMES = "1441606531378643";
 function slowGraph(
   n: number,
   ms: number,
-  o: { failing?: Record<string, number>; textOnly?: Set<string> } = {},
+  o: {
+    failing?: Record<
+      string,
+      { status: number; code: number; subcode?: number }
+    >;
+    textOnly?: Set<string>;
+  } = {},
 ) {
   let inFlight = 0;
   let most = 0;
@@ -42,11 +48,11 @@ function slowGraph(
     most = Math.max(most, inFlight);
     await new Promise((r) => setTimeout(r, ms));
     inFlight--;
-    const status = o.failing?.[path];
-    if (status)
+    const f = o.failing?.[path];
+    if (f)
       return Response.json(
-        { error: { code: status === 400 ? 100 : 4, message: "nope" } },
-        { status },
+        { error: { code: f.code, error_subcode: f.subcode, message: "nope" } },
+        { status: f.status },
       );
     if (o.textOnly?.has(path)) return Response.json({ id: path });
     return Response.json({
@@ -75,8 +81,10 @@ describe("reading James's DMs when Meta is slow", () => {
         handed.push(s.messageId);
       },
     });
-    expect(out).toHaveLength(12);
-    expect([...handed].sort()).toEqual(out.map((s) => s.messageId).sort());
+    expect(out.shares).toHaveLength(12);
+    expect([...handed].sort()).toEqual(
+      out.shares.map((s) => s.messageId).sort(),
+    );
     expect(g.most()).toBe(4);
     // 12 lookups of 30 ms, 4 at a time: about 90 ms, not 360.
     expect(Date.now() - t).toBeLessThan(300);
@@ -96,33 +104,43 @@ describe("reading James's DMs when Meta is slow", () => {
       },
     });
     expect(Date.now() - t).toBeLessThan(250);
-    expect(out.length).toBeGreaterThan(0);
-    expect(out.length).toBeLessThan(10);
+    expect(out.shares.length).toBeGreaterThan(0);
+    expect(out.shares.length).toBeLessThan(10);
+    expect(out.pending).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 150));
-    expect(handed.length).toBeGreaterThan(out.length);
+    expect(handed.length).toBeGreaterThan(out.shares.length);
     expect(handed.length).toBeLessThan(10);
   });
 
-  it("marks a text-only or refused message read; a rate limit waits for next time", async () => {
-    const g = slowGraph(4, 1, {
+  it("marks only a text-only or gone message read; defers or refuses the rest, never throwing", async () => {
+    const g = slowGraph(6, 1, {
       textOnly: new Set(["m0"]),
-      failing: { m1: 400, m2: 403 },
+      failing: {
+        // Gone for good: code 100, subcode 33.
+        m1: { status: 400, code: 100, subcode: 33 },
+        // A rate limit: try again next run.
+        m2: { status: 403, code: 4 },
+        // Code 100 without subcode 33, and a token problem: refused.
+        m3: { status: 400, code: 100 },
+        m4: { status: 400, code: 190 },
+      },
     });
     const handed: { id: string; links: string[] }[] = [];
-    await expect(
-      suggestionShares("page1", senders, since, new Set(), {
-        ...base,
-        fetchImpl: g.fetchImpl,
-        onShare: async (s) => {
-          handed.push({ id: s.messageId, links: s.links });
-        },
-      }),
-    ).rejects.toThrow(/Meta said 403/);
+    const out = await suggestionShares("page1", senders, since, new Set(), {
+      ...base,
+      fetchImpl: g.fetchImpl,
+      onShare: async (s) => {
+        handed.push({ id: s.messageId, links: s.links });
+      },
+    });
     expect(handed.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
       { id: "m0", links: [] },
       { id: "m1", links: [] },
-      { id: "m3", links: ["https://www.instagram.com/reel/CODEm3/"] },
+      { id: "m5", links: ["https://www.instagram.com/reel/CODEm5/"] },
     ]);
+    expect(out.deferred.map((m) => m.messageId)).toEqual(["m2"]);
+    expect(out.refused.map((m) => m.messageId).sort()).toEqual(["m3", "m4"]);
+    expect(out.refused[0].why).toMatch(/code/);
   });
 });
 

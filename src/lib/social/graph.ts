@@ -542,6 +542,29 @@ export type DmShare = {
 /** How many per-message share lookups run at once (each takes 2 to 13 s). */
 export const SHARE_LOOKUPS_AT_ONCE = 5;
 
+/** A message whose shares couldn't be read this time, and why. */
+export type DmMiss = { messageId: string; why: string };
+
+/** What one read of the inbox got (see suggestionShares). */
+export type DmRead = {
+  /** Read (or gone for good): hand to `onShare`, then never read again. */
+  shares: DmShare[];
+  /** Meta was busy or slow (a rate limit, a 5xx, a timeout): try next run. */
+  deferred: DmMiss[];
+  /** Meta refused in a way we don't understand: left unread, and James hears. */
+  refused: DmMiss[];
+  /** Not read by the deadline (never started, or still in flight). */
+  pending: number;
+};
+
+/**
+ * Meta's "object gone" for a message (code 100, subcode 33: deleted, or
+ * no longer ours to read). The one refusal we treat as final.
+ */
+export function messageGone(e: unknown): boolean {
+  return e instanceof GraphError && e.code === 100 && e.subcode === 33;
+}
+
 /**
  * Messages allow-listed people sent us by DM, with any posts they shared
  * (Parents' corner suggestions, lib/news/suggestions.ts). Read only. A
@@ -557,11 +580,14 @@ export const SHARE_LOOKUPS_AT_ONCE = 5;
  * `onShare` as soon as it's read (the caller stores it), so a run cut
  * short keeps what it read. Nothing starts after `deadline` (ms since
  * epoch), and the call returns by then with what it has; a lookup still
- * in flight is still handed to `onShare` when it lands. A message Meta
- * refuses for good (a 4xx that isn't a rate limit) comes back with no
- * links, so it's marked seen rather than asked about every run; a
- * rate limit or a timeout leaves it for next time and is thrown once the
- * rest are done.
+ * in flight is still handed to `onShare` when it lands.
+ *
+ * One message's trouble never sinks the rest. A message that's gone for
+ * good (messageGone) comes back with no links, so it's marked seen. A
+ * rate limit, a 5xx or a timeout is `deferred` (next run tries again).
+ * Any other refusal (a permission or token problem, an unknown code) is
+ * `refused`: left unread, for the caller to tell James. Only the inbox
+ * itself failing (the conversation list or a thread) throws.
  */
 export async function suggestionShares(
   page: string,
@@ -573,7 +599,7 @@ export async function suggestionShares(
     onShare?: (s: DmShare) => Promise<void>;
     concurrency?: number;
   },
-): Promise<DmShare[]> {
+): Promise<DmRead> {
   const late = () => o.deadline != null && Date.now() > o.deadline;
   const convs = await call<{
     data?: {
@@ -616,8 +642,7 @@ export async function suggestionShares(
     }
   }
 
-  const out: DmShare[] = [];
-  let failed: unknown = null;
+  const out: DmRead = { shares: [], deferred: [], refused: [], pending: 0 };
   const one = async (t: Todo) => {
     let links: string[];
     try {
@@ -632,18 +657,21 @@ export async function suggestionShares(
         .map((x) => x.link)
         .filter((l): l is string => !!l);
     } catch (e) {
-      // Refused for good (not a rate limit, not a hiccup): seen, no links.
-      if (e instanceof GraphError && e.status >= 400 && !e.retryable) {
-        console.warn("[dm] message has no readable shares", graphWhy(e));
+      const why = graphWhy(e);
+      if (messageGone(e)) {
+        console.warn("[dm] message gone", why);
         links = [];
+      } else if (!(e instanceof GraphError) || e.retryable) {
+        out.deferred.push({ messageId: t.messageId, why });
+        return;
       } else {
-        failed ??= e;
+        out.refused.push({ messageId: t.messageId, why });
         return;
       }
     }
     const s = { ...t, links };
     if (o.onShare) await o.onShare(s);
-    out.push(s);
+    out.shares.push(s);
   };
   let next = 0;
   const worker = async () => {
@@ -655,24 +683,33 @@ export async function suggestionShares(
       worker,
     ),
   );
-  if (o.deadline == null) await workers;
-  else {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const r = await Promise.race([
-      workers.then(() => "done" as const),
-      new Promise<"late">((resolve) => {
-        timer = setTimeout(
-          () => resolve("late"),
-          Math.max(0, o.deadline! - Date.now()),
-        );
+  const snapshot = (): DmRead => ({
+    shares: [...out.shares],
+    deferred: [...out.deferred],
+    refused: [...out.refused],
+    pending:
+      todo.length -
+      out.shares.length -
+      out.deferred.length -
+      out.refused.length,
+  });
+  if (o.deadline == null) {
+    await workers;
+    return snapshot();
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      workers,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, o.deadline! - Date.now()));
       }),
     ]);
+  } finally {
     clearTimeout(timer);
-    // On time: a copy, so lookups still landing can't change the answer.
-    if (r === "late") return [...out];
   }
-  if (failed) throw failed;
-  return out;
+  // A copy: lookups still landing after the deadline can't change it.
+  return snapshot();
 }
 
 /** A reply inside the 24-hour window that a person's own message opened. */

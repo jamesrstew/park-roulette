@@ -273,6 +273,9 @@ async function buildPlan(
           ),
           reasons: pick.reasons,
           eligible_count: pick.eligible,
+          // TODO: catalog photos have no season, so a summer splash-pad
+          // shot can lead a December issue; pick by month once photos
+          // carry one (review U9, December 2026).
           photo:
             CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo ?? null,
         }

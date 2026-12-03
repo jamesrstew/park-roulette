@@ -22,6 +22,7 @@ import {
   storableReport,
   unitLabel,
   plainEnglishProblems,
+  sentences,
 } from "./validate";
 
 // --- Fixtures: one good issue for Thursday, Dec 3, 2026 --------------------
@@ -1529,6 +1530,16 @@ describe("weather and season v1: the Indoor pick and its rules", () => {
     expect(
       weatherNumberProblems("A high of 60 on Saturday.", plan),
     ).toHaveLength(1);
+    // Plain-word ranges count too.
+    expect(
+      weatherNumberProblems("Highs should be in the low 40s.", plan),
+    ).toEqual([]);
+    expect(
+      weatherNumberProblems("Highs should be in the upper 70s.", plan),
+    ).toHaveLength(1);
+    expect(
+      weatherNumberProblems("Highs look like the mid-70s.", plan),
+    ).toHaveLength(1);
     expect(
       weatherNumberProblems("Stay warm while 6 inches fall outside.", {
         ...plan,
@@ -1952,6 +1963,27 @@ describe("plain English (James, December 2026)", () => {
       has("weekend.0", "Kids decorate cookies, with frosting.", /with/),
     ).toBe(false);
     expect(has("passport", "Stamp one; then another.", /semicolon/)).toBe(true);
+  });
+  it("splits sentences, but not after St., Mt., Dr., a.m. or p.m.", () => {
+    expect(
+      sentences(
+        "Meet at 10 a.m. at Mt. Bachelor. Then lunch on NW Wall St. by noon. Dr. Seuss Day starts at 6 p.m. sharp.",
+      ),
+    ).toEqual([
+      "Meet at 10 a.m. at Mt. Bachelor.",
+      "Then lunch on NW Wall St. by noon.",
+      "Dr. Seuss Day starts at 6 p.m. sharp.",
+    ]);
+  });
+  it("doesn't warn on practical weather inside an item, only on the opener's numbers again", async () => {
+    const i = good();
+    i.hello.text =
+      "Good morning! My pick this weekend is Juniper Park. Highs are near 44.";
+    i.wheel_pick.bring = "Gloves for cold rails and a warm hat.";
+    const r = await validateIssue(i, ctx());
+    expect(r.warnings.some((w) => /opener's numbers/.test(w.message))).toBe(
+      false,
+    );
   });
   it("passes the new plain opener", () => {
     expect(
