@@ -7,6 +7,8 @@ import {
   rowsOf,
 } from "@/lib/social/compose";
 import {
+  cleanName,
+  type CopyFacts,
   mashupCopy,
   mashupParity,
   MASHUP_EPOCH,
@@ -14,10 +16,17 @@ import {
   PAIRS_MAX,
   PAIRS_MIN,
   THEME_ICON,
+  WINTER_MONTHS,
 } from "@/lib/social/mashup";
-import { COPY, type PostSpec, type SlideSpec } from "@/lib/social/model";
+import {
+  COPY,
+  type PostSpec,
+  type SlideSpec,
+  slotFor,
+} from "@/lib/social/model";
 import { MENTION_LINE } from "@/lib/social/handles";
-import { addDays, daysBetween } from "@/lib/news/time";
+import { clock } from "@/lib/events/model";
+import { daysBetween, weekdayOf } from "@/lib/news/time";
 import {
   isoWeek,
   LIST_END,
@@ -26,7 +35,7 @@ import {
   musicKeyword,
   WEEK_COLORS,
 } from "./list-format";
-import type { ReelItem, ReelPair, ReelSpec } from "./spec";
+import type { ReelItem, ReelPair, ReelSpec, ReelSpecInput } from "./spec";
 
 /**
  * The pairing reel (docs/reels.md, "The pairing reel"): every other
@@ -37,44 +46,42 @@ import type { ReelItem, ReelPair, ReelSpec } from "./spec";
  * renders it and hands it in. If no reel is handed in, or it can't go,
  * the carousel goes out instead, as it always did.
  *
- * Every word on screen and in the caption is the carousel's, made by code
- * from its rows: the place's name, the anchor's name and line, our own
- * walk or drive chip, the theme's headline (mashupCopy) and the
- * carousel's caption with "Link in bio." (a reel has no keyword DMs).
- * The spec is finished as drafted, and anything that differs from what
- * its rows make is refused (pairingProblems). Pure.
+ * Every word on screen and in the caption is made by code from the
+ * carousel's rows: the place's name (its business suffix trimmed on
+ * screen), the anchor's name and line, our own walk or drive chip, a hook
+ * that leads with the payoff in the carousel's own terms, and the
+ * carousel's caption with "Link in bio." (a reel has no keyword DMs). The
+ * spec is finished as drafted, and anything that differs from what its
+ * rows make is refused (pairingProblems). Pure.
  */
 
 export const PAIRING = {
-  /** The hook: the headline, the two doodles, the towns and the dates. */
-  hookSeconds: 3,
-  /** Each pair: the place, the chip, the anchor and its line. */
-  pairSeconds: 5,
-  /** The end card (people screenshot it). */
-  endSeconds: 4.5,
-  /** The crayon wipe out of each pair (its last seconds). */
-  wipeSeconds: 0.35,
+  /** The hook: the payoff, the two doodles stamping on, where and when. */
+  hookSeconds: 2,
+  /** A pair holds 3.4 s plus 0.09 s for each word on its card... */
+  pairBase: 3.4,
+  pairPerWord: 0.09,
+  /** ...between 4 and 6.5 s. */
+  pairMin: 4,
+  pairMax: 6.5,
+  /** The next card is dealt on top of the last over this long. */
+  dealSeconds: 0.28,
+  /** The end card (people screenshot it); its card fades in the last 0.3 s. */
+  endSeconds: 3,
+  endFade: 0.3,
 } as const;
-
-/** The reel's length for this many pairs (3 to 5: 22.5 s to 32.5 s). */
-export const pairingSeconds = (pairs: number) =>
-  +(
-    PAIRING.hookSeconds +
-    pairs * PAIRING.pairSeconds +
-    PAIRING.endSeconds
-  ).toFixed(2);
 
 export const PAIRING_END = LIST_END;
 export const PAIRING_SEND = LIST_SEND;
 export const PAIRING_FOLLOW = "New pairings every other Wednesday.";
 
-/** The week's Wednesday (the carousel's day, and the reel's). */
-export const pairingDay = (week: string) => addDays(week, 2);
+/** The week's pairing day (the carousel's slot, and the reel's: SLOTS.mashup). */
+export const pairingDay = (week: string) => slotFor("mashup", week).date;
 
 /** The id the drafter gives a week's pairing reel. */
 export const pairingId = (week: string) => `${week}-pairing`;
 
-/** The cover's kicker for the weather that shaped the set (compose.ts mashupCover). */
+/** The kicker for the weather that shaped the set (compose.ts mashupCover). */
 export function pairingKicker(weather: ReelPairingMeta["weather"]): string {
   return weather === "wet"
     ? COPY.mashupWet
@@ -88,16 +95,72 @@ export function pairingKicker(weather: ReelPairingMeta["weather"]): string {
 export type ReelPairingMeta = NonNullable<ReelSpec["pairing"]>;
 
 /**
- * The headline broken by hand for the hook card: greedy lines of at most
- * 16 characters (Gochi Hand at 100 px across the card), at most 3 lines;
- * a headline that needs more takes lines of 26 (the card shrinks it to
- * fit). "a", "an", "the" and "+" stay with the word after them, so no
- * line ends on one ("4 cafes near / a playground").
+ * A place's name for the screen: Google's name (as the carousel prints
+ * it) without a business suffix ("Company", "and Roastery", "Roasters",
+ * "Co.", "Coffee House" is "Coffee"), so long as two words are left. The
+ * caption keeps the whole name.
  */
-export function hookLines(headline: string): string {
+export function shortPlace(name: string): string {
+  const SUFFIX =
+    /\s+(?:(?:and|&)\s+roastery|roastery|roasters|roasting(?:\s+(?:co\.?|company))?|company|co\.?)$/i;
+  const words = (s: string) => s.trim().split(/\s+/).length;
+  let n = name.trim();
+  while (SUFFIX.test(n) && words(n.replace(SUFFIX, "")) >= 2)
+    n = n.replace(SUFFIX, "");
+  if (/\s+coffee\s+house$/i.test(n) && words(n) >= 3)
+    n = n.replace(/\s+house$/i, "");
+  return n;
+}
+
+/**
+ * What the kids get, as the pairs allow (mashupCopy's own rule): "a
+ * playground" only when every anchor is a park, "indoor play" only when
+ * every one is indoors, "something fun" when one is an event.
+ */
+function kidsSpot(f: CopyFacts): { spot: string; word: string } {
+  if (f.allParks) return { spot: "A playground", word: "playground" };
+  if (f.anyEvent) return { spot: "Something fun", word: "fun" };
+  if (f.allSheltered) return { spot: "Indoor play", word: "play" };
+  return { spot: "Room to play", word: "play" };
+}
+
+/**
+ * The hook leads with the payoff, in two short lines of our words: what
+ * the grown-ups get, then what the kids get ("Coffee for you. / A
+ * playground for them."). Never drinks: a brewery is "a brewery stop".
+ * The highlighter goes under the kids' word.
+ */
+export function pairingHook(
+  theme: ReelPairingMeta["theme"],
+  f: CopyFacts,
+  month: number,
+): { hook: string; highlight: string } {
+  const you =
+    theme === "coffee"
+      ? WINTER_MONTHS.has(month)
+        ? "A warm cup for you."
+        : "Coffee for you."
+      : theme === "food_trucks"
+        ? "Food trucks for you."
+        : theme === "breweries"
+          ? "A brewery stop for you."
+          : "A treat for you.";
+  const { spot, word } = kidsSpot(f);
+  return {
+    hook: [you, ...wrapLine(`${spot} for them.`, 16)].join("\n"),
+    highlight: word,
+  };
+}
+
+/**
+ * A line broken greedily at `max` characters, "a", "an", "the" and "+"
+ * kept with the word after them and no one word left alone on the last
+ * line ("Indoor play / for them.", not "Indoor play for / them.").
+ */
+export function wrapLine(text: string, max: number): string[] {
   const words: string[] = [];
   let glue = "";
-  for (const w of headline.trim().split(/\s+/)) {
+  for (const w of text.trim().split(/\s+/)) {
     if (/^(a|an|the|\+)$/i.test(w)) glue += `${w} `;
     else {
       words.push(`${glue}${w}`);
@@ -105,18 +168,27 @@ export function hookLines(headline: string): string {
     }
   }
   if (glue) words.push(glue.trim());
-  const wrap = (max: number) => {
-    const lines: string[] = [];
-    for (const w of words) {
-      const last = lines.at(-1);
-      if (last !== undefined && `${last} ${w}`.length <= max)
-        lines[lines.length - 1] = `${last} ${w}`;
-      else lines.push(w);
-    }
-    return lines;
-  };
-  const tight = wrap(16);
-  return (tight.length <= 3 ? tight : wrap(26)).join("\n");
+  const lines: string[][] = [];
+  for (const w of words) {
+    const last = lines.at(-1);
+    if (last && [...last, w].join(" ").length <= max) last.push(w);
+    else lines.push([w]);
+  }
+  const end = lines.at(-1)!;
+  const prev = lines.at(-2);
+  if (end.length === 1 && prev && prev.length >= 2) end.unshift(prev.pop()!);
+  return lines.map((l) => l.join(" "));
+}
+
+/** The towns pill: "4 spots in Bend", "5 spots around Bend". */
+function spotsLine(rows: readonly MashupRow[]): string {
+  const towns = [...new Set(rows.map((r) => r.town))].sort(
+    (a, b) => Number(b === "Bend") - Number(a === "Bend"),
+  );
+  const n = rows.length;
+  if (towns.length === 1) return `${n} spots in ${towns[0]}`;
+  if (towns.length === 2) return `${n} spots in ${towns[0]} and ${towns[1]}`;
+  return `${n} spots around ${towns[0]}`;
 }
 
 /**
@@ -154,6 +226,70 @@ export function pairingRows(spec: Pick<ReelSpec, "items">): MashupRow[] {
     .flatMap((i) => (i.pair ? [i.pair as MashupRow] : []));
 }
 
+const DAY3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * One pair as its card shows it: the place's short name and town, the
+ * chip ("6-minute walk"; a drive has no minutes in our data, so "Quick
+ * drive"), the anchor's label (none for a park, whose name says so; "If
+ * it clears up" in a bad-weather set; an event's day, time and place,
+ * "Sat 10:30 am · Downtown Bend Library"), its name, and its line (an
+ * event's: what it is, without the day and place the label has).
+ */
+export function pairCard(r: MashupRow, weather: CopyFacts["weather"]) {
+  let label = r.kind === "park" ? "" : r.label;
+  let line = r.trait.replace(/[.\s]+$/, "");
+  if (r.kind === "park" && weather) label = CLEARS_UP;
+  if (r.kind === "event" && r.event) {
+    const day = DAY3[weekdayOf(r.event.day)];
+    label = `${day} ${clock(r.event.start)}${r.event.venue ? ` · ${r.event.venue}` : ""}`;
+    // "Saturday at 10:30 AM, at the library. Kids build..." is "Kids build..."
+    const m = /^[A-Z][a-z]+day at [^.]*\.\s+(.+)$/.exec(line);
+    if (m) line = m[1].replace(/[.\s]+$/, "");
+  }
+  return {
+    place: shortPlace(r.place),
+    town: r.town,
+    chip: r.walk ? r.apart : "Quick drive",
+    walk: r.walk,
+    label,
+    park: r.park,
+    line,
+  };
+}
+
+/** The words a card shows (its hold time grows with them). */
+export function cardWords(c: ReturnType<typeof pairCard>): number {
+  return [c.place, c.town, c.chip, c.label, c.park, c.line]
+    .join(" ")
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/** How long a card holds: 3.4 s + 0.09 s a word, 4 to 6.5 s (tenths). */
+export function cardSeconds(words: number): number {
+  const s = PAIRING.pairBase + PAIRING.pairPerWord * words;
+  return +Math.min(PAIRING.pairMax, Math.max(PAIRING.pairMin, s)).toFixed(1);
+}
+
+/** Each pair's hold, in order, from a spec's rows. */
+export function pairHolds(spec: Pick<ReelSpec, "items" | "pairing">): number[] {
+  const rows = pairingRows(spec);
+  const f = rowFacts(rows, {
+    weather: spec.pairing?.weather ?? null,
+    shops: spec.pairing?.shops ?? null,
+  });
+  return rows.map((r) => cardSeconds(cardWords(pairCard(r, f.weather))));
+}
+
+/** The reel's length: the hook, each pair's hold and the end card. */
+export const pairingSeconds = (spec: Pick<ReelSpec, "items" | "pairing">) =>
+  +(
+    PAIRING.hookSeconds +
+    pairHolds(spec).reduce((a, b) => a + b, 0) +
+    PAIRING.endSeconds
+  ).toFixed(2);
+
 /** Everything a pairing reel says, made from its week, meta and rows. */
 export function pairingFields(o: {
   week: string;
@@ -185,35 +321,42 @@ export function pairingFields(o: {
     slotDate: wed,
     opener: m.opener,
   });
+  const hook = pairingHook(m.theme, facts, month);
   return {
     title: pairingKicker(facts.weather),
     sub: listDates(fridayToSunday(wed)),
-    hook: hookLines(copy.headline),
+    hook: hook.hook,
     end: PAIRING_END,
     caption: post.caption ?? "",
     songMood: pairingMusicKeyword(o.week),
     topic: m.theme,
     headline: copy.headline,
-    highlight: copy.highlight,
-    items: o.rows.map((r, i) => ({
-      n: i + 1,
-      kind: "place" as const,
-      name: r.place,
-      icon: THEME_ICON[m.theme],
-      icon2: r.anchorIcon,
-      say: r.trait,
-      town: r.town,
-      pair: r,
-    })),
+    highlight: hook.highlight,
+    items: o.rows.map((r, i) => {
+      const c = pairCard(r as MashupRow, facts.weather);
+      return {
+        n: i + 1,
+        kind: "place" as const,
+        name: c.place,
+        icon: THEME_ICON[m.theme],
+        icon2: r.anchorIcon,
+        say: c.line,
+        town: r.town,
+        pair: r,
+      };
+    }),
   };
 }
 
-/** The reel spec for a week, from its carousel's rows and meta. */
+/**
+ * The reel spec for a week, from its carousel's rows and meta (as the
+ * drafter writes it: parse it for a full ReelSpec).
+ */
 export function pairingSpec(o: {
   week: string;
   pairing: ReelPairingMeta;
   rows: readonly ReelPair[];
-}): ReelSpec {
+}): ReelSpecInput {
   const f = pairingFields(o);
   return {
     id: pairingId(o.week),
@@ -225,7 +368,6 @@ export function pairingSpec(o: {
     title: f.title,
     sub: f.sub,
     hook: f.hook,
-    drum: "And #1 is...",
     end: f.end,
     items: f.items,
     caption: f.caption,
@@ -303,9 +445,10 @@ export function carouselMismatch(
 }
 
 /**
- * Everything that stops a pairing reel, in words: the week, its pairs,
- * and every word exactly as its rows make it (it's never edited by hand:
- * draft it again).
+ * Everything that stops a pairing reel, in words: the week, its pairs
+ * (each place, brand and anchor once, as the carousel picks them:
+ * lib/social/mashup.ts pickPairs), and every word exactly as its rows
+ * make it (it's never edited by hand: draft it again).
  */
 export function pairingProblems(
   spec: ReelSpec,
@@ -329,6 +472,17 @@ export function pairingProblems(
     out.push("pairs must be numbered 1, 2, 3... once each");
   if (items.some((it) => !it.pair))
     return [...out, "every pair needs its row (draft it again)"];
+  const twice = (key: (p: ReelPair) => string, what: string) => {
+    const seen = new Set<string>();
+    for (const it of items) {
+      const k = key(it.pair!);
+      if (seen.has(k)) out.push(`pair ${it.n}: ${what} is in two pairs`);
+      seen.add(k);
+    }
+  };
+  twice((p) => p.placeId, "its place");
+  twice((p) => cleanName(p.place).toLowerCase(), "its place's name");
+  twice((p) => p.parkSlug, "its anchor");
   if (spec.pages !== undefined || spec.teaser !== undefined)
     out.push("a pairing reel has no pages or teaser");
   if (spec.songIdeas.length) out.push("a pairing reel has no song ideas");
@@ -393,6 +547,8 @@ export function pairingProblems(
 }
 
 const PAIR_COLORS = ["#e5432f", "#2f78d4", "#3aa35b", "#8a5cc6", "#f58a2c"];
+/** Each card's tilt, in turn, so the cards read as a hand-dealt stack. */
+const PAIR_TILTS = [-1.5, 1, -0.5];
 
 /** The hook's second doodle: what the kids get (compose.ts's cover). */
 function anchorDoodle(
@@ -415,50 +571,78 @@ const COVER_WORD: Record<ReelPairingMeta["theme"], string> = {
   treats: "Treats",
 };
 
+/** The cover's pill: "4 cafes + playgrounds" (no dates: it stays fresh). */
+function coverPill(
+  theme: ReelPairingMeta["theme"],
+  f: CopyFacts,
+  n: number,
+): string {
+  const places =
+    theme === "coffee"
+      ? "cafes"
+      : theme === "food_trucks"
+        ? "food truck lots"
+        : theme === "breweries"
+          ? "breweries"
+          : (f.shops ?? "bakeries");
+  const kids = f.allParks
+    ? "playgrounds"
+    : f.allSheltered
+      ? "indoor play"
+      : "kid stops";
+  return `${n} ${places} + ${kids}`;
+}
+
+/** "Farewell Bend Park" never leaves "Park" alone on a line. */
+const keepPark = (s: string) => s.replace(/ (Park)$/, "\u00a0$1");
+
 /**
  * What the template (scripts/reels/list.html, its pairing screens) draws,
- * all from the spec: the hook, one screen per pair, the end card and the
+ * all from the spec: the hook, one card per pair, the end card and the
  * cover.
  */
 export function pairingView(spec: ReelSpec) {
   const m = spec.pairing!;
-  const week = spec.week ?? "2026-11-30";
   const rows = pairingRows(spec);
   const facts = rowFacts(rows, { weather: m.weather, shops: m.shops });
-  const f = pairingFields({ week, pairing: m, rows });
+  const week = spec.week ?? "2026-11-30";
+  const month = Number(pairingDay(week).slice(5, 7));
+  const icon = THEME_ICON[m.theme];
+  const wc = WEEK_COLORS[isoWeek(pairingDay(week)) % WEEK_COLORS.length];
   const towns = [...new Set(rows.map((r) => r.town))].sort(
     (a, b) => Number(b === "Bend") - Number(a === "Bend"),
   );
-  const icon = THEME_ICON[m.theme];
-  const wc = WEEK_COLORS[isoWeek(pairingDay(week)) % WEEK_COLORS.length];
   return {
     title: spec.title,
     dates: spec.sub,
     hook: spec.hook,
-    highlight: f.highlight,
-    towns: towns.join(" · "),
+    highlight: pairingHook(m.theme, facts, month).highlight,
+    spots: spotsLine(rows),
     icon,
     anchor: anchorDoodle(rows, facts.weather),
-    pairs: rows.map((r, i) => ({
-      n: i + 1,
-      of: rows.length,
-      place: r.place,
-      town: r.town,
-      apart: r.apart,
-      walk: r.walk,
-      park: r.park,
-      // A bad weekend: a park that fills the set is for a dry spell.
-      label: facts.weather && r.kind === "park" ? CLEARS_UP : r.label,
-      trait: r.trait.replace(/[.\s]+$/, ""),
-      anchorIcon: r.anchorIcon,
-      color: PAIR_COLORS[i % PAIR_COLORS.length],
-    })),
+    pairs: rows.map((r, i) => {
+      const c = pairCard(r, facts.weather);
+      return {
+        n: i + 1,
+        of: rows.length,
+        ...c,
+        park: keepPark(c.park),
+        anchorIcon: r.anchorIcon,
+        color: PAIR_COLORS[i % PAIR_COLORS.length],
+        tilt: PAIR_TILTS[i % PAIR_TILTS.length],
+      };
+    }),
     end: spec.end.replace(" for ", "\nfor "),
     send: PAIRING_SEND.replace(" it to ", " it\nto "),
     follow: PAIRING_FOLLOW.replace(" every ", "\nevery "),
-    // The list reel's crayon: the end card's corner is sized for it.
+    // The list reel's crayon, on the end card's corner.
     endIcon: "crayon",
-    cover: { color: wc, word: COVER_WORD[m.theme] },
+    cover: {
+      color: wc,
+      word: COVER_WORD[m.theme],
+      pill: coverPill(m.theme, facts, rows.length),
+      towns: towns.join(" · "),
+    },
   };
 }
 export type PairingView = ReturnType<typeof pairingView>;

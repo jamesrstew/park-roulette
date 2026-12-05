@@ -37,6 +37,7 @@ import sharp from "sharp";
 import { fileHash, specHash } from "../../src/lib/reels/publish";
 import {
   brollClip,
+  brollCuts,
   brollLoop,
   COVER_SAFE,
   LIST_SAFE,
@@ -49,6 +50,8 @@ import {
   FPS,
   type Frame,
   frames,
+  plan,
+  sec,
   settled,
 } from "../../src/lib/reels/timeline";
 import { inkOutside, opaqueOutside } from "../../src/lib/reels/zones";
@@ -259,22 +262,43 @@ export async function renderList(spec: ReelSpec, out: string) {
   // The backdrop: the week's one clip, at real speed, looped by
   // cross-fading its head over its tail when the reel outlasts it.
   const ids = clips.map((c) => c.id);
-  const clip = brollClip(
-    ids,
-    spec.week ?? "",
-    spec.kind === "pairing" ? Math.floor(ids.length / 2) : 0,
-  );
-  const clipFile = join(brollDir, clips.find((c) => c.id === clip)!.file);
   const total = all.length;
-  const starts = brollLoop(
-    // A frame short of its length: the last frame is never a held one.
-    seconds(clipFile) - 1 / FPS,
-    total / FPS,
-    SEAM,
-  );
+  const fileOf = (id: string) =>
+    join(brollDir, clips.find((c) => c.id === id)!.file);
+  // The list reel: one clip, looped by cross-fading (brollLoop). The
+  // pairing reel: a cut to the next approved clip on each card's deal
+  // (brollCuts), the end card back on the hook's clip for the replay.
+  const cuts =
+    spec.kind === "pairing"
+      ? brollCuts(
+          ids,
+          spec.week ?? "",
+          plan(spec).map((b) => sec(b.s)),
+        )
+      : null;
+  const clip = cuts ? cuts[0].clip : brollClip(ids, spec.week ?? "");
+  const clipFile = fileOf(clip);
+  const starts = cuts
+    ? [0]
+    : brollLoop(
+        // A frame short of its length: the last frame is never a held one.
+        seconds(clipFile) - 1 / FPS,
+        total / FPS,
+        SEAM,
+      );
+  const backdrop = cuts
+    ? cuts.flatMap((c) => [
+        // A clip shorter than its card loops (none is, today).
+        ...(seconds(fileOf(c.clip)) < c.frames / FPS
+          ? ["-stream_loop", "-1"]
+          : []),
+        "-i",
+        fileOf(c.clip),
+      ])
+    : ["-i", clipFile];
+  const nb = cuts ? cuts.length : 1;
   const inputs = [
-    "-i",
-    clipFile,
+    ...backdrop,
     "-framerate",
     String(FPS),
     "-i",
@@ -290,22 +314,36 @@ export async function renderList(spec: ReelSpec, out: string) {
     "anullsrc=r=44100:cl=stereo",
   ];
   const norm = `settb=1/${FPS},setpts=N`;
-  const copies = starts.map((_, i) => `[c${i}]`).join("");
-  const seams = starts.slice(1).map((at, k) => {
-    const from = k ? `[x${k}]` : "[c0]";
-    return `${from}[c${k + 1}]xfade=transition=fade:duration=${SEAM}:offset=${at.toFixed(4)}[x${k + 1}]`;
-  });
-  const joined = starts.length > 1 ? `[x${starts.length - 1}]` : "[c0]";
+  // Constant 30 fps, timestamps from 0: every frame once, in order. Any
+  // clip fills the frame: scaled to cover 1080 x 1920, then cropped.
+  const fit = `fps=${FPS},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p,setpts=PTS-STARTPTS`;
+  let back: string[];
+  if (cuts)
+    back = [
+      ...cuts.map(
+        (c, i) => `[${i}:v]${fit},trim=end_frame=${c.frames},${norm}[s${i}]`,
+      ),
+      `${cuts.map((_, i) => `[s${i}]`).join("")}concat=n=${cuts.length}:v=1:a=0,trim=end_frame=${total},${norm}[bg]`,
+    ];
+  else {
+    const copies = starts.map((_, i) => `[c${i}]`).join("");
+    const seams = starts.slice(1).map((at, k) => {
+      const from = k ? `[x${k}]` : "[c0]";
+      return `${from}[c${k + 1}]xfade=transition=fade:duration=${SEAM}:offset=${at.toFixed(4)}[x${k + 1}]`;
+    });
+    const joined = starts.length > 1 ? `[x${starts.length - 1}]` : "[c0]";
+    back = [
+      `[0:v]${fit}${starts.length > 1 ? `,split=${starts.length}${copies}` : "[c0]"}`,
+      ...seams,
+      `${joined}trim=end_frame=${total},${norm}[bg]`,
+    ];
+  }
   const graph = [
-    // Constant 30 fps, timestamps from 0: every frame once, in order.
-    // Any clip fills the frame: scaled to cover 1080 x 1920, then cropped.
-    `[0:v]fps=${FPS},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p,setpts=PTS-STARTPTS${starts.length > 1 ? `,split=${starts.length}${copies}` : "[c0]"}`,
-    ...seams,
-    `${joined}trim=end_frame=${total},${norm}[bg]`,
-    `[1:v]${norm}[o]`,
+    ...back,
+    `[${nb}:v]${norm}[o]`,
     `[bg][o]overlay=0:0:format=auto,format=yuv420p[v]`,
   ].join(";");
-  const audio = 2;
+  const audio = nb + 1;
   try {
     execFileSync("ffmpeg", [
       "-y",
@@ -403,7 +441,7 @@ export async function renderList(spec: ReelSpec, out: string) {
       "reel.mp4": fileHash(readFileSync(join(out, "reel.mp4"))),
       "cover.png": fileHash(readFileSync(join(out, "cover.png"))),
     },
-    broll: clip,
+    broll: cuts ? [...new Set(cuts.map((c) => c.clip))].join(" ") : clip,
     brollLoops: starts.length,
     pages: (spec.pages ?? []).map((p) => p.items.length),
     pairs: spec.kind === "pairing" ? spec.items.length : undefined,
@@ -418,7 +456,7 @@ export async function renderList(spec: ReelSpec, out: string) {
   rmSync(dir, { recursive: true, force: true });
   console.log(
     `${spec.id}: ${summary.seconds} s, ${spec.kind === "pairing" ? `${spec.items.length} pairs` : `${summary.pages.length} pages (${summary.pages.join(" + ")} events)`}, ${summary.unique} distinct frames, zones clean\n` +
-      `  B-roll: ${clip} (${starts.length > 1 ? `looped ${starts.length} times` : "once"})\n` +
+      `  B-roll: ${summary.broll} (${cuts ? `a cut on each card` : starts.length > 1 ? `looped ${starts.length} times` : "once"})\n` +
       `  ${join(out, "reel.mp4")}\n  ${join(out, "cover.png")}\n  ${join(out, "sheet.png")}\n` +
       `  settled frames: ${summary.beats.join(" ")}`,
   );

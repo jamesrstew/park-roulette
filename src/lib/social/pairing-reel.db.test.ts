@@ -5,7 +5,7 @@ import {
   PAIRING_WEEK,
 } from "@/lib/reels/__fixtures__/pairing-week";
 import { pairingSource, pairingSpec } from "@/lib/reels/pairing";
-import type { ReelSpec } from "@/lib/reels/spec";
+import { parseSpec, type ReelSpec } from "@/lib/reels/spec";
 
 /**
  * The pairing reel on the social publisher (docs/reels.md, "The pairing
@@ -157,11 +157,14 @@ describe.skipIf(!local)(
 
     /** The pairing reel, drafted from the carousel and handed in by the Mac. */
     function reelSpec(): ReelSpec {
-      const [row] = [fixtureCarousel()];
-      return pairingSpec({
-        week: PAIRING_WEEK,
-        ...pairingSource({ ...row, id: carouselId })!,
-      });
+      const parsed = parseSpec(
+        pairingSpec({
+          week: PAIRING_WEEK,
+          ...pairingSource({ ...fixtureCarousel(), id: carouselId })!,
+        }),
+      );
+      if (!parsed.ok) throw new Error(parsed.problems.join("; "));
+      return parsed.spec;
     }
     async function queueReel(spec = reelSpec()) {
       return reels.upsertAutoReel({
@@ -262,6 +265,17 @@ describe.skipIf(!local)(
       ]);
     });
 
+    it("a carousel only made after the Mac's last run: the 6 pm alert says so, not that the Mac failed", async () => {
+      await q(
+        `update social_posts set created_at = '2026-12-16T19:00:00Z' where kind = 'mashup'`,
+      );
+      await run(T1800);
+      const told = alerts.find((a) => /none this week/.test(a.subject));
+      expect(told?.text).toMatch(
+        /only made at 11:00 am, after the Mac's last pairing run/,
+      );
+    });
+
     it("no reel handed in: James hears at 6 pm, and the carousel goes as before", async () => {
       await run(T1800);
       expect(alerts.map((a) => a.subject)).toContain(
@@ -272,7 +286,7 @@ describe.skipIf(!local)(
       expect((await carousel()).status).toBe("creating");
     });
 
-    it("a reel whose park closed is skipped, and the carousel goes in the same run", async () => {
+    it("a closed park skips the reel and its carousel both, and James hears no carousel goes", async () => {
       await queueReel();
       await q(
         `update parks set status = 'closed' where slug = 'compass-park-bend'`,
@@ -284,9 +298,10 @@ describe.skipIf(!local)(
       expect(reelCreates()).toHaveLength(0);
       const told = alerts.find((a) => /pairing reel skipped/.test(a.subject));
       expect(told?.text).toMatch(/compass-park-bend/);
-      expect(told?.text).toMatch(/carousel goes out in its place/);
-      // The carousel's own check then skips it too (its park is closed):
-      // the same rule, so nothing wrong goes out either way.
+      // The carousel has the same park: it can't go either, and the alert
+      // says so (no promise of a fallback, no runbook).
+      expect(told?.text).toMatch(/carousel won't go in its place/);
+      expect(told?.text).not.toMatch(/Try again/);
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("skipped");
     });
@@ -366,13 +381,54 @@ describe.skipIf(!local)(
       expect(carouselCreates()).toHaveLength(0);
       await run(T1945);
       expect((await reelPost()).status).toBe("staged");
-      // Staged in this run: the carousel goes at the next.
-      await run(T2000);
+      // Staged (reels go first): the carousel's container is made in the
+      // same run, and it publishes at the next (the reel never does).
       expect(carouselCreates()).toHaveLength(1);
-      expect(publishes().length).toBeLessThanOrEqual(1);
+      expect(publishes()).toHaveLength(0);
+      await run(T2000);
+      expect(publishes()).toHaveLength(1);
+      expect((await carousel()).status).toBe("published");
+      expect((await reelPost()).status).toBe("staged");
+    });
+
+    it("a container Meta never finishes: given up 40 minutes past its time, and the carousel publishes", async () => {
+      await queueReel();
+      await run(T1930);
+      const id = (await reelPost()).container_id;
+      state.set(id, "IN_PROGRESS");
+      await run(T1945);
+      await run(T2000);
+      await run(new Date("2026-12-17T04:15:00Z"));
+      expect((await reelPost()).status).toBe("creating");
+      expect(carouselCreates()).toHaveLength(0);
+      // 8:30 pm: past the give-up time. Skipped, and the carousel goes.
+      await run(new Date("2026-12-17T04:30:00Z"));
+      const p = await reelPost();
+      expect(p.status).toBe("skipped");
+      expect(p.report.why).toBe("late");
+      expect(carouselCreates()).toHaveLength(1);
       expect(
-        publishes().every((c) => !reelCreates().some((r) => r.path === c.path)),
-      ).toBe(true);
+        alerts.find((a) => /pairing reel skipped/.test(a.subject))?.text,
+      ).toMatch(/carousel goes out in its place/);
+      // Meta finishing it later never publishes it.
+      state.set(id, "FINISHED");
+      await run(new Date("2026-12-17T04:45:00Z"));
+      expect(publishes()).toHaveLength(1);
+      expect((await carousel()).status).toBe("published");
+      expect((await reelPost()).status).toBe("skipped");
+    });
+
+    it("reels turned Off while the reel is being made: it's skipped, and the carousel goes", async () => {
+      await queueReel();
+      await run(T1930);
+      expect((await reelPost()).status).toBe("creating");
+      await settings.setReelsMode("off");
+      await run(T1945);
+      const p = await reelPost();
+      expect(p.status).toBe("skipped");
+      expect(p.report.why).toBe("off");
+      expect(carouselCreates()).toHaveLength(1);
+      expect(publishes()).toHaveLength(0);
     });
 
     it("refuses a stale spec at the server: names read over 30 days ago", async () => {

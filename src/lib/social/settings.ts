@@ -188,6 +188,8 @@ export async function socialAdmin() {
         publishAt: socialPosts.publishAt,
         body: socialPosts.body,
         report: socialPosts.report,
+        // A reel's own kind (list or pairing), for its chip.
+        reelKind: sql<string | null>`${socialPosts.spec} ->> 'kind'`,
       })
       .from(socialPosts)
       .where(sql`${socialPosts.status} <> 'replaced'`)

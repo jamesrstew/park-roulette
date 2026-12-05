@@ -513,6 +513,28 @@ export function brollClip(
 }
 
 /**
+ * The pairing reel's backdrop: one clip a beat (the hook, each card, the
+ * end card), each cut landing with a card's deal, turning over through
+ * the approved clips from the week's pairing clip (half the list away
+ * from the list reel's, as brollClip's shift), and the end card back on
+ * the hook's clip, so the replay's cut lands on the same scene. `beats`:
+ * each beat's frames, in order.
+ */
+export function brollCuts(
+  clips: readonly string[],
+  week: string,
+  beats: readonly number[],
+): { clip: string; frames: number }[] {
+  const ids = [...clips].sort();
+  const first =
+    (isoWeek(listWeekend(week).from) + Math.floor(ids.length / 2)) % ids.length;
+  return beats.map((frames, i) => ({
+    frames,
+    clip: ids[(first + (i === beats.length - 1 ? 0 : i)) % ids.length],
+  }));
+}
+
+/**
  * How a clip covers a reel longer than itself, at real speed: copies
  * laid end to end, each cross-fading its head over the last one's tail
  * (fade seconds), so a seam never stutters or repeats a frame. Returns

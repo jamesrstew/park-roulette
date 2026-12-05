@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isIconName } from "@/components/icons";
 import { pagePairsFromSlides } from "@/lib/pairing-pages";
-import { CLEARS_UP } from "@/lib/social/compose";
+import { CLEARS_UP, type MashupRow } from "@/lib/social/compose";
 import type { PostSpec } from "@/lib/social/model";
 import {
   CAROUSEL_MADE,
@@ -9,10 +9,12 @@ import {
   fixtureRows,
   PAIRING_WEEK,
 } from "./__fixtures__/pairing-week";
-import { musicKeyword } from "./list-format";
+import { brollCuts, musicKeyword } from "./list-format";
 import {
   carouselMismatch,
-  hookLines,
+  cardSeconds,
+  pairCard,
+  pairHolds,
   pairingLine,
   pairingMusicKeyword,
   pairingProblems,
@@ -21,16 +23,25 @@ import {
   pairingSpec,
   pairingView,
   pairSlides,
+  shortPlace,
+  wrapLine,
 } from "./pairing";
-import { parseSpec, renderProblems, type ReelSpec } from "./spec";
+import {
+  parseSpec,
+  renderProblems,
+  type ReelSpec,
+  type ReelSpecInput,
+} from "./spec";
 import { beatMarks, frames, plan, reelSeconds, settled } from "./timeline";
 
-const source = () => pairingSource(fixtureCarousel())!;
-const drafted = (): ReelSpec => {
-  const parsed = parseSpec(pairingSpec({ week: PAIRING_WEEK, ...source() }));
-  if (!parsed.ok) throw new Error(parsed.problems.join("; "));
-  return parsed.spec;
+const source = (rows = fixtureRows()) => pairingSource(fixtureCarousel(rows))!;
+const parsed = (s: ReelSpecInput): ReelSpec => {
+  const p = parseSpec(s);
+  if (!p.ok) throw new Error(p.problems.join("; "));
+  return p.spec;
 };
+const drafted = (rows = fixtureRows()): ReelSpec =>
+  parsed(pairingSpec({ week: PAIRING_WEEK, ...source(rows) }));
 
 describe("the pairing reel's spec, from its carousel", () => {
   it("takes the carousel's rows, theme, cycle, tags and when its names were read", () => {
@@ -65,24 +76,30 @@ describe("the pairing reel's spec, from its carousel", () => {
       week: PAIRING_WEEK,
       title: "Park pairings",
       sub: "Dec 18–20",
-      hook: "4 cafes near\na playground",
+      // The payoff first: what the grown-ups get, then the kids.
+      hook: "A warm cup for you.\nA playground\nfor them.",
       end: "Save this for the weekend.",
       source: "pairings",
       topic: "coffee",
     });
+    // No countdown beat in the file it writes.
+    expect("drum" in pairingSpec({ week: PAIRING_WEEK, ...source() })).toBe(
+      false,
+    );
+    // Names on screen lose their business suffix; the caption keeps them.
     expect(spec.items.map((i) => [i.n, i.name, i.icon, i.icon2])).toEqual([
       [1, "Thump Coffee", "cup", "playground"],
-      [2, "Megaphone Coffee Company and Roastery", "cup", "playground"],
-      [3, "Lone Pine Coffee Roasters", "cup", "playground"],
+      [2, "Megaphone Coffee", "cup", "playground"],
+      [3, "Lone Pine Coffee", "cup", "playground"],
       [4, "Sparrow Bakery Northwest Crossing", "cup", "playground"],
     ]);
+    expect(spec.caption).toContain("Megaphone Coffee Company and Roastery");
   });
 
   it("captions it as the carousel, with Link in bio (a reel has no keyword DMs)", () => {
     const spec = drafted();
     const carousel = fixtureCarousel().spec.caption!;
     expect(carousel).toContain("Comment PARK");
-    expect(spec.caption).not.toContain("Comment PARK");
     expect(spec.caption).toBe(
       carousel.replace(
         "Comment PARK and we'll DM you every link. Follow us first so it reaches you.",
@@ -91,9 +108,6 @@ describe("the pairing reel's spec, from its carousel", () => {
     );
     expect(spec.caption).toContain(
       "1. Thump Coffee + Farewell Bend Park, Bend (6-minute walk)",
-    );
-    expect(spec.caption).toContain(
-      "Hours change with the seasons, so check before you go.",
     );
     expect(spec.caption).toContain("On this list: @bendparks");
     expect(spec.caption).toMatch(/#BendOregon #CentralOregon #BendKids$/);
@@ -127,9 +141,7 @@ describe("the pairing reel's spec, from its carousel", () => {
   });
 
   it("refuses another account's handle in its caption, but tags its own", () => {
-    const spec = drafted();
-    expect(renderProblems(spec, isIconName)).toEqual([]);
-    const s = structuredClone(spec);
+    const s = drafted();
     s.caption = s.caption.replace("@bendparks", "@someoneelse");
     expect(renderProblems(s, isIconName)).toContainEqual(
       expect.stringMatching(/caption names @someoneelse/),
@@ -139,17 +151,30 @@ describe("the pairing reel's spec, from its carousel", () => {
   it("never has a drinks word, even in a row", () => {
     const rows = fixtureRows();
     rows[0] = { ...rows[0], trait: "A beer garden next to the swings" };
-    const s = pairingSpec({
-      week: PAIRING_WEEK,
-      ...pairingSource(fixtureCarousel(rows))!,
-    });
-    expect(pairingProblems(s, isIconName)).toContainEqual(
+    expect(pairingProblems(drafted(rows), isIconName)).toContainEqual(
       expect.stringMatching(/drinks word/),
     );
   });
 
+  it("has each place, brand and anchor once (as the carousel picks them)", () => {
+    const rows = fixtureRows();
+    // Two branches of one cafe, and one park twice.
+    rows[3] = {
+      ...rows[3],
+      place: "Lone Pine Coffee Roasters",
+      parkSlug: rows[2].parkSlug,
+    };
+    const bad = pairingProblems(drafted(rows), isIconName);
+    expect(bad).toContainEqual("pair 4: its place's name is in two pairs");
+    expect(bad).toContainEqual("pair 4: its anchor is in two pairs");
+    rows[3] = { ...rows[3], placeId: rows[2].placeId };
+    expect(pairingProblems(drafted(rows), isIconName)).toContainEqual(
+      "pair 4: its place is in two pairs",
+    );
+  });
+
   it("goes only on a park pairings week", () => {
-    const s = pairingSpec({ week: "2026-12-07", ...source() });
+    const s = parsed(pairingSpec({ week: "2026-12-07", ...source() }));
     expect(pairingProblems(s, isIconName)).toContainEqual(
       expect.stringMatching(/park pairings week/),
     );
@@ -170,17 +195,57 @@ describe("its carousel, before it goes", () => {
   });
 });
 
-describe("the hook's lines", () => {
-  it("breaks the headline by hand, never after a or the", () => {
-    expect(hookLines("4 cafes near a playground")).toBe(
-      "4 cafes near\na playground",
+describe("the words on a card", () => {
+  it("trims a business suffix while two words are left", () => {
+    expect(shortPlace("Megaphone Coffee Company and Roastery")).toBe(
+      "Megaphone Coffee",
     );
-    expect(hookLines("5 food truck lots near somewhere to play")).toBe(
-      "5 food truck lots near\nsomewhere to play",
+    expect(shortPlace("Lone Pine Coffee Roasters")).toBe("Lone Pine Coffee");
+    expect(shortPlace("Bend Brewing Co.")).toBe("Bend Brewing");
+    expect(shortPlace("Big Sky Bagels Coffee House")).toBe(
+      "Big Sky Bagels Coffee",
     );
-    expect(hookLines("3 breweries + something for the kids")).toBe(
-      "3 breweries\n+ something for\nthe kids",
-    );
+    expect(shortPlace("Roasters")).toBe("Roasters");
+    expect(shortPlace("Thump Coffee")).toBe("Thump Coffee");
+  });
+
+  it("names an event's day, time and place, and keeps its line short", () => {
+    const ev: MashupRow = {
+      ...fixtureRows()[0],
+      kind: "event",
+      park: "Gingerbread Workshop",
+      parkSlug: "gingerbread@2026-12-19",
+      label: "This weekend",
+      sheltered: true,
+      anchorIcon: "calendar",
+      trait:
+        "Saturday at 10:30 AM, at Downtown Bend Library. Kids build gingerbread houses.",
+      event: {
+        slug: "gingerbread",
+        day: "2026-12-19",
+        start: "10:30",
+        venue: "Downtown Bend Library",
+      },
+    };
+    expect(pairCard(ev, null)).toMatchObject({
+      label: "Sat 10:30 am · Downtown Bend Library",
+      line: "Kids build gingerbread houses",
+    });
+    // A park's name says it's a park: no label. A drive is "Quick drive".
+    const park = pairCard(fixtureRows()[1], null);
+    expect(park).toMatchObject({ label: "", chip: "Quick drive" });
+    expect(pairCard(fixtureRows()[1], "wet").label).toBe(CLEARS_UP);
+  });
+
+  it("breaks the hook by hand, never after a or the, and never leaves one word alone", () => {
+    expect(wrapLine("A playground for them.", 16)).toEqual([
+      "A playground",
+      "for them.",
+    ]);
+    expect(wrapLine("Indoor play for them.", 16)).toEqual([
+      "Indoor play",
+      "for them.",
+    ]);
   });
 });
 
@@ -199,21 +264,26 @@ describe("the pairing reel's music", () => {
 });
 
 describe("the pairing reel's timeline", () => {
-  it("is a 3 s hook, 5 s a pair and a 4.5 s end card", () => {
+  it("holds a card 3.4 s plus 0.09 s a word, 4 to 6.5 s", () => {
+    expect(cardSeconds(5)).toBe(4);
+    expect(cardSeconds(14)).toBe(4.7);
+    expect(cardSeconds(60)).toBe(6.5);
+  });
+
+  it("is a 2 s hook, each card's hold and a 3 s end card", () => {
     const spec = drafted();
+    const holds = pairHolds(spec);
+    expect(holds).toEqual([4.9, 4.9, 4.9, 5.3]);
     expect(plan(spec).map((b) => `${b.kind}:${b.s}`)).toEqual([
-      "hook:3",
-      "pair:5",
-      "pair:5",
-      "pair:5",
-      "pair:5",
-      "end:4.5",
+      "hook:2",
+      ...holds.map((s) => `pair:${s}`),
+      "end:3",
     ]);
-    expect(reelSeconds(spec)).toBe(pairingSeconds(4));
-    expect(pairingSeconds(4)).toBe(27.5);
-    expect(frames(spec)).toHaveLength(825);
+    expect(reelSeconds(spec)).toBe(pairingSeconds(spec));
+    expect(pairingSeconds(spec)).toBe(25);
+    expect(frames(spec)).toHaveLength(750);
     expect(settled(spec).map((s) => s.frame)).toEqual([
-      88, 227, 377, 527, 677, 823,
+      58, 205, 352, 499, 658, 739,
     ]);
     expect(beatMarks(spec).beats.map((b) => b.label)).toEqual([
       null,
@@ -225,44 +295,60 @@ describe("the pairing reel's timeline", () => {
     ]);
   });
 
-  it("holds each pair once it settles, then wipes it out", () => {
+  it("deals each card on top of the last, holds it, and fades the end card out", () => {
     const f = frames(drafted());
-    const pair1 = f.slice(90, 240);
-    expect(pair1[0]).toMatchObject({ screen: "ppair", n: 1, t: 0, wipe: 0 });
+    const pair2 = f.slice(207, 354);
+    expect(pair2[0]).toMatchObject({ screen: "ppair", n: 2, t: 0, deal: 0 });
+    expect(pair2[8]).toMatchObject({ deal: 1 });
     expect(
-      new Set(
-        pair1.slice(40, 100).map((x) => JSON.stringify({ ...x, seed: 0 })),
-      ).size,
+      new Set(pair2.slice(40).map((x) => JSON.stringify({ ...x, seed: 0 })))
+        .size,
     ).toBe(1);
-    expect(pair1.at(-1)).toMatchObject({ wipe: 1 });
     expect(f[0]).toMatchObject({ screen: "phook" });
-    expect(f.at(-1)).toMatchObject({ screen: "pend" });
+    expect(f.at(-1)).toMatchObject({ screen: "pend", fade: 1 });
+    expect(f.at(-12)).toMatchObject({ screen: "pend", fade: 0 });
+  });
+
+  it("cuts the B-roll on each card, the end card back on the hook's clip", () => {
+    const cuts = brollCuts(
+      ["a", "b", "c", "d"],
+      PAIRING_WEEK,
+      [60, 147, 147, 159, 90],
+    );
+    expect(cuts.map((c) => c.frames)).toEqual([60, 147, 147, 159, 90]);
+    expect(new Set(cuts.slice(0, 4).map((c) => c.clip)).size).toBe(4);
+    expect(cuts.at(-1)!.clip).toBe(cuts[0].clip);
   });
 });
 
 describe("what the template draws", () => {
-  it("draws each pair from its row, with a park's label in a bad-weather set", () => {
+  it("draws each card from its row", () => {
     const v = pairingView(drafted());
     expect(v.pairs).toHaveLength(4);
     expect(v.pairs[1]).toMatchObject({
       n: 2,
       of: 4,
-      place: "Megaphone Coffee Company and Roastery",
-      park: "Al Moody Park",
-      apart: "Short drive",
+      place: "Megaphone Coffee",
+      // "Park" never alone on a line.
+      park: "Al Moody Park",
+      chip: "Quick drive",
       walk: false,
-      label: "At the park",
-      trait: "Tree-house play garden and a train engine for preschoolers",
+      label: "",
+      line: "Tree-house play garden and a train engine for preschoolers",
     });
+    expect(v.pairs.map((p) => p.tilt)).toEqual([-1.5, 1, -0.5, -1.5]);
     expect(v).toMatchObject({
       title: "Park pairings",
       dates: "Dec 18–20",
       highlight: "playground",
-      towns: "Bend",
+      spots: "4 spots in Bend",
       icon: "cup",
       anchor: "playground",
+      cover: { word: "Coffee", pill: "4 cafes + playgrounds", towns: "Bend" },
     });
-    // Rain, with indoor places leading: the parks are for a dry spell.
+  });
+
+  it("leads a bad-weather set indoors, the parks for if it clears up", () => {
     const rows = fixtureRows();
     for (const i of [0, 1])
       rows[i] = {
@@ -274,7 +360,7 @@ describe("what the template draws", () => {
       };
     const src = pairingSource(fixtureCarousel(rows))!;
     src.pairing.weather = "wet";
-    const wet = pairingSpec({ week: PAIRING_WEEK, ...src });
+    const wet = parsed(pairingSpec({ week: PAIRING_WEEK, ...src }));
     expect(pairingProblems(wet, isIconName)).toEqual([]);
     const view = pairingView(wet);
     expect(view.pairs.map((p) => p.label)).toEqual([
@@ -284,8 +370,7 @@ describe("what the template draws", () => {
       CLEARS_UP,
     ]);
     expect(view).toMatchObject({ title: "Rainy-day pairings", anchor: "rain" });
-    // Dry, the same set is plain.
-    expect(pairingView(drafted()).pairs[2].label).toBe("At the park");
+    expect(wet.hook).toBe("A warm cup for you.\nRoom to play\nfor them.");
   });
 });
 

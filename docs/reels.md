@@ -369,7 +369,8 @@ refuses a spec that differs from what its events make.
   (Friday red, Saturday blue, Sunday green), events fade up 90 ms apart,
   and the page leaves with a crayon wipe. The end card (4.5 s): "Save
   this for the weekend." and "Send it to a friend." at one size, "New
-  list every Thursday. Follow along.", one doodle and a crayon arrow
+  list every Thursday. Follow along.", one doodle (the crayon, hanging
+  off the card's top-right corner, clear of the words) and a crayon arrow
   toward the save button. The replay hard-cuts back to the hook. All ink
   stays in x 96 to 904, y 262 to 1556, checked on every overlay frame.
 - **Timing:** each page 1.6 s plus 1.5 s an event (5 s to 9.1 s), at
@@ -501,6 +502,23 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   queued with the same pairs (it's skipped, "The carousel went instead").
   **Don't post this one** on the pairing reel keeps the carousel home too
   (it has the same pairs): no pairings that week.
+- **It never keeps the carousel waiting for good.** A pairing reel still
+  waiting or being made 40 minutes past its time (a container Meta never
+  finished, a create or tag check that kept retrying) is skipped
+  (`PAIRING_GIVE_UP_MIN`, only from queued or creating, so a skipped reel
+  can't publish later), and the carousel goes in the same run. So is one
+  being made when reels go Off.
+- **What a reel week doesn't have:** the carousel's Facebook cross-post
+  (Facebook is on in production; reels don't cross-post yet, for either
+  reel: a separate job), its Story echo, its "Comment PARK" keyword DMs,
+  and its tile on the /social grid (the grid shows feed posts; the
+  pairing page names "our Dec 16 post" without a link). When the
+  carousel goes instead, it has all of them, as before.
+- **Its alerts say what really happens:** each pairing reel alert says
+  whether the carousel goes in its place (only while it's still queued,
+  not 2 hours late and its own facts hold: a closed park, Meta's daily
+  limit or Don't post this one stops both) or why not. There's no "Try
+  again" in them: when the carousel goes, it goes in that same run.
 - **Checked again before its container** (`pairingReelProblem` in
   `src/lib/social/store.ts`): the spec still exactly what its rows make;
   Google's names read under 30 days ago (`NAME_DAYS`, from the carousel's
@@ -511,30 +529,52 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   the carousel goes (redrawn without a changed event, as before). The
   caption's tags are asked again as the carousel's are (one that changed
   drops); the video's words never change.
-- **The shape:** the hook (3 s): the kicker and the weekend's dates on a
-  taped tab ("Park pairings · Dec 18–20", or "Rainy-day pairings"), the
-  theme's doodle + what the kids get (a playground, indoor play, the
-  rain), the carousel's headline (`mashupCopy`, broken by hand so "a",
-  "an", "the" and "+" stay with the next word: "4 cafes near / a
-  playground") with the yellow highlighter swiping under its word, and
-  the towns. Then one screen per pair (5 s each), on the list reel's
-  paper panel under its header tab: "2 of 4", the theme's doodle and the
-  place's name (Gochi, 96 px, down to 60 px to stay on two lines) and its
-  town, a crayon "+" and the walk or drive chip ("6-minute walk",
-  "Short drive"), the anchor's doodle, its label ("At the park", "At the
-  library", "This weekend", "If it clears up") and name (88 px down to
-  56), and the anchor's own line on a tinted card. Each pair takes its
-  own crayon (red, blue, green, purple, orange) and leaves with a crayon
-  wipe. Then the list reel's end card: "Save this for the weekend.",
-  "Send it to a friend.", "New pairings every other Wednesday." and the
-  arrow to the save button. 22.5 s for 3 pairs to 32.5 s for 5. All ink
-  in x 96 to 904, y 262 to 1556, checked on every overlay frame.
-- **B-roll:** the list reel's library and rules, one clip for the whole
-  reel, but the clip half the approved list away from that week's list
-  reel's, so the two reels in a week never share one.
+- **The shape** (about 23 s for 4 pairs): the hook (2 s) leads with the
+  payoff in two short lines, what the grown-ups get and what the kids get
+  (`pairingHook`: "Coffee for you." or, in winter, "A warm cup for
+  you."; "Food trucks for you."; "A brewery stop for you."; "A treat for
+  you."; then "A playground", "Indoor play", "Something fun" or "Room to
+  play" "for them.", as the pairs allow), the yellow highlighter swiping
+  under the kids' word from 0.4 s, the kicker and the weekend's dates on
+  a taped tab ("Park pairings · Dec 18–20", or "Rainy-day pairings"),
+  and a pill with where ("4 spots in Bend"). The theme's doodle stamps on
+  at 0 s, the "+" at 0.25 s and the kids' doodle at 0.45 s (scale 0.6 to
+  1 with a small overshoot). Then one card per pair, dealt on top of the
+  last (dropped 40 px and turned 2 degrees over 0.28 s, settling on its
+  own tilt: -1.5, +1, -0.5 degrees in turn), never an empty card between
+  them, under a "Park pairings" tab. Each holds 3.4 s plus 0.09 s a word
+  on it (4 to 6.5 s). A card: "2 of 4"; the theme's doodle, the place's
+  name and its town; a dashed crayon path down to the anchor with the
+  chip on it (sneaker prints and "6-minute walk", or the car and "Quick
+  drive": our data has no drive minutes); the anchor's doodle, its label
+  (none for a park, whose name says it; "At the library", "If it clears
+  up", or an event's "Sat 10:30 am" and its place on the next line) and
+  its name; and its line on a tinted card (an event's line without the
+  day and place the label has). Both names share one size per card, the
+  largest from 92 px down to 64 that keeps each to as few lines as it
+  can take at 64 (an event's long title may take three lines, down to
+  52); "Park" never sits alone on a line. The place's name drops a
+  business suffix on screen ("Megaphone Coffee Company and Roastery" is
+  "Megaphone Coffee"; "Company", "and Roastery", "Roasters", "Co.",
+  "Coffee House" is "Coffee") while two words are left; the caption keeps
+  the whole name. The card is sized to what it holds and centered under
+  the tab. Each pair takes its own crayon (red, blue, green, purple,
+  orange). Then the list reel's end card (3 s): "Save this for the
+  weekend.", "Send it to a friend.", "New pairings every other
+  Wednesday." and the arrow to the save button; it fades out over its
+  last 0.3 s, so the replay's cut back to the hook is soft. All ink in x
+  96 to 904, y 262 to 1556, checked on every overlay frame. A place, a
+  brand or an anchor is never in two pairs (the carousel picks them that
+  way, `pickPairs`, and the spec is refused otherwise).
+- **B-roll:** the list reel's library, cut on each card's deal: the hook
+  on the week's pairing clip (half the approved list away from that
+  week's list reel's), each card on the next approved clip in turn, and
+  the end card back on the hook's clip, so the replay lands on the same
+  scene (`brollCuts`).
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
   the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
-  - the kids' doodle, and the dates in a chip.
+  - the kids' doodle, a pill with what it is ("4 cafes + playgrounds",
+    never the dates, so it doesn't look stale on the grid) and the towns.
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
   the carousel says "Comment PARK..." (a reel has no keyword DMs): the
   opener, the headline, the intro, each pair ("1. Thump Coffee + Farewell
@@ -550,9 +590,6 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   published reel's pairs as it would be from the carousel's slides, its
   names counted from the carousel's make. The rotation and the cooldown
   count the reel (and a queued carousel with its reel once).
-- **Not on the /social grid:** the grid shows feed posts; a pairing week
-  that goes out as a reel adds no grid tile (its pairing page names "our
-  Dec 16 post" without a link).
 
 Draft and render:
 

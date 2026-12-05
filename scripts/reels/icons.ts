@@ -18,7 +18,7 @@ export function iconNames(spec: ReelSpec): string[] {
   const names = new Set(["crown", "pin", "crayon"]);
   if (spec.kind === "pairing")
     for (const n of [
-      "near_me",
+      "footprints",
       "car",
       "playground",
       "home",

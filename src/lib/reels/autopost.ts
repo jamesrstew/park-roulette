@@ -4,6 +4,7 @@ import { weekendDataProblems } from "./events";
 import { listProblems } from "./list-format";
 import type { ReelAudio } from "./music";
 import { parseSpec } from "./spec";
+import { SLOTS } from "@/lib/social/model";
 
 /**
  * The automatic reels as Instagram posts (docs/reels.md, "Posting"): a
@@ -30,7 +31,13 @@ export const REEL_SLOTS: Record<
   { day: number; hh: number; mm: number }
 > = {
   list: { day: 3, hh: 19, mm: 45 },
-  pairing: { day: 2, hh: 19, mm: 45 },
+  // The park pairings carousel's slot (lib/social/model.ts SLOTS.mashup):
+  // the reel goes in its place, so moving that one line moves both.
+  pairing: {
+    day: SLOTS.mashup.weekday - 1,
+    hh: SLOTS.mashup.hh,
+    mm: SLOTS.mashup.mm,
+  },
 };
 /** The list reel's time (Thursday, 7:45 pm Pacific). */
 export const REEL_SLOT = { hh: REEL_SLOTS.list.hh, mm: REEL_SLOTS.list.mm };

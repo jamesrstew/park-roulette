@@ -247,15 +247,13 @@ fail() {
 }
 trap 'fail "unexpected error at line $LINENO"' ERR
 
-# A second weekly or pairing start (the backup) does nothing once one
-# finished today: checked now, and again once this run holds the lock (the
-# first may have finished while this one waited for it).
-finished_today() {
-  { [ "$MODE" = weekly ] || [ "$MODE" = pairing ]; } && [ "$DRY" = 0 ] &&
-    [ -f "$DATA/status-$MODE.json" ] &&
-    node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.day===process.argv[2]&&s.status==="ok"?0:1)' \
-      "$DATA/status-$MODE.json" "$TODAY" 2>/dev/null
-}
+# The clock and "done today?" rules (too_late, pairing_too_late,
+# finished_today, pairing_status): scripts/reels/runlib.sh, beside this
+# script in the same clone. A second weekly or pairing start (the backup)
+# does nothing once one finished today: checked now, and again once this
+# run holds the lock (the first may have finished while this one waited).
+# shellcheck source=scripts/reels/runlib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/runlib.sh"
 if finished_today; then
   echo "This week's run already finished today; nothing to do."
   exit 0
@@ -457,14 +455,6 @@ json_field() {
 
 # --- The weekly list reel: no Claude, every step the runner's --------------
 
-# too_late: past this week's last chance (9:45 pm Thursday, the
-# publisher's last run, or Friday and later; the Mac is on Pacific time).
-too_late() {
-  local day hhmm
-  day="$(date +%u)"
-  hhmm="$(date +%H%M)"
-  [ "$day" -ge 5 ] || { [ "$day" = 4 ] && [ "$((10#$hhmm))" -ge 2145 ]; }
-}
 
 # post_state: this week's reel post into POST and HAS (env open). Every
 # command substitution says when it fails: under set -e a failure inside
@@ -583,15 +573,6 @@ list_reel() {
 
 # --- The pairing reel: no Claude, every step the runner's -------------------
 
-# pairing_too_late: past this week's pairing reel (6 pm Wednesday, when the
-# server decides the carousel goes, or Thursday and later; the Mac is on
-# Pacific time).
-pairing_too_late() {
-  local day hhmm
-  day="$(date +%u)"
-  hhmm="$(date +%H%M)"
-  [ "$day" -ge 4 ] || { [ "$day" = 3 ] && [ "$((10#$hhmm))" -ge 1800 ]; }
-}
 
 # pairing_state: this week's pairing reel post and its carousel into POST,
 # HAS, SAME and CAROUSEL (env open).
@@ -620,7 +601,7 @@ pairing_reel() {
   pairing_state
   if [ "$CAROUSEL" != queued ]; then
     PAIRING_RESULT="no queued park pairings carousel this week ($CAROUSEL); nothing to do"
-    [ "$CAROUSEL" = null ] && PAIRING_STATUS=waiting
+    PAIRING_STATUS="$(pairing_status "$CAROUSEL")"
     echo "$PAIRING_RESULT"
     return 0
   fi

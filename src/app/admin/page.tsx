@@ -55,19 +55,22 @@ async function Admin() {
         social={{
           ...social,
           // A reel row's chip says what James's reels page says.
-          posts: social.posts.map(({ body, report, publishAt, ...p }) => ({
-            ...p,
-            chip:
-              p.kind === "reel"
-                ? reelChip({
-                    reelStatus: null,
-                    post: { ...p, body, report, publishAt },
-                    mode: social.reels.effective,
-                    slotDate: p.slotDate,
-                    now,
-                  })
-                : null,
-          })),
+          posts: social.posts.map(
+            ({ body, report, publishAt, reelKind, ...p }) => ({
+              ...p,
+              chip:
+                p.kind === "reel"
+                  ? reelChip({
+                      reelStatus: null,
+                      post: { ...p, body, report, publishAt },
+                      mode: social.reels.effective,
+                      slotDate: p.slotDate,
+                      now,
+                      kind: reelKind === "pairing" ? "pairing" : "list",
+                    })
+                  : null,
+            }),
+          ),
         }}
         reels={reels}
       />
