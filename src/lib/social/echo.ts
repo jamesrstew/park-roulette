@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { socialPhotoChecks, socialPosts } from "@/db/schema";
+import { socialPosts } from "@/db/schema";
 import { alertLater } from "@/lib/alerts";
 import { SITE_URL } from "@/lib/site";
 import {
@@ -12,11 +12,13 @@ import {
   publishContainer,
   publishingQuota,
 } from "./graph";
-import { photoClear, type PhotoVerdicts } from "./links";
+import { photoClear, type PhotoVerdicts, verdictsOf } from "./links";
+import { verdictRows } from "./public";
 import { envKilled, getSocialSettings } from "./settings";
 import {
   DAILY_PUBLISH_LIMIT,
   ECHO_MAX_AGE_MIN,
+  PHOTO_CHECK_CUTOVER,
   type PhotoRef,
   type PostSpec,
 } from "./model";
@@ -152,21 +154,15 @@ export function framePhoto(
   return ref && photoClear(ref, verdicts) ? ref : null;
 }
 
-/** The vision check's verdicts on these photos (never the whole table). */
+/**
+ * The vision check's verdicts on these photos (never the whole table), as
+ * for drawing one now: a clear counts only from the full-size look on.
+ */
 export async function verdictsFor(srcs: string[]): Promise<PhotoVerdicts> {
-  const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
-  if (!srcs.length) return v;
-  for (const c of await db
-    .select({
-      src: socialPhotoChecks.src,
-      sha256: socialPhotoChecks.sha256,
-      verdict: socialPhotoChecks.verdict,
-    })
-    .from(socialPhotoChecks)
-    .where(inArray(socialPhotoChecks.src, [...new Set(srcs)])))
-    if (c.verdict === "clear") v.clear.add(`${c.src} ${c.sha256}`);
-    else v.flagged.add(c.src);
-  return v;
+  return verdictsOf(await verdictRows(srcs), {
+    draw: true,
+    cutover: PHOTO_CHECK_CUTOVER,
+  });
 }
 
 /** Would this frame show a photo that isn't clear now? */

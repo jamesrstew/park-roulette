@@ -75,6 +75,19 @@ export type SlotKind = Exclude<PostKind, "park_post">;
  * rows are history and still read, draw and echo.
  */
 export const PARK_POST_RETIRED = "2026-12-07";
+/** Why a park post is refused, skipped or not redrawn. */
+export const PARK_POST_RETIRED_WHY =
+  "The Monday park post is retired: the Wheel Pick (Thursday's teaser and Friday's Story) is the week's one park feature.";
+
+/**
+ * People checks count as clear only from this instant on: the Sunday
+ * routine's full-size, four-quarter look (one park a week). A clear from
+ * before it was a look at a smaller copy, made when someone still looked
+ * at the rendered slide after, so it's ignored and the photo is offered
+ * again. Flags from before it still count. If this lands after Sunday,
+ * December 13, 2026, move it to the merge.
+ */
+export const PHOTO_CHECK_CUTOVER = new Date("2026-12-07T12:00:00Z");
 
 /** Pacific weekday (0 = Sunday) and wall time of each post type. */
 export const SLOTS: Record<
@@ -496,6 +509,55 @@ export const WeekDraft = z.strictObject({
   posts: z.array(PostDraft).min(1).max(2),
 });
 export type WeekDraft = z.infer<typeof WeekDraft>;
+
+/** A hand-in entry refused before validation (a retired kind). */
+export type RefusedEntry = {
+  type: string;
+  ok: false;
+  stored: false;
+  errors: string[];
+  warnings: string[];
+  cut: string[];
+};
+
+/**
+ * A hand-in, with any Monday park post (a routine still on the old
+ * instructions) taken out and reported on its own, so the carousels
+ * beside it still go in.
+ */
+export function parseWeekDraft(
+  body: unknown,
+):
+  | { ok: true; draft: WeekDraft | null; refused: RefusedEntry[] }
+  | { ok: false; error: z.ZodError; refused: RefusedEntry[] } {
+  const posts =
+    body &&
+    typeof body === "object" &&
+    Array.isArray((body as { posts?: unknown }).posts)
+      ? (body as { posts: unknown[] }).posts
+      : null;
+  const old = (p: unknown) =>
+    !!p &&
+    typeof p === "object" &&
+    (p as { type?: unknown }).type === "park_post";
+  const refused: RefusedEntry[] = (posts ?? []).filter(old).map(() => ({
+    type: "park_post",
+    ok: false,
+    stored: false,
+    errors: [PARK_POST_RETIRED_WHY],
+    warnings: [],
+    cut: [],
+  }));
+  const rest = posts ? posts.filter((p) => !old(p)) : null;
+  if (refused.length && rest && !rest.length)
+    return { ok: true, draft: null, refused };
+  const parsed = WeekDraft.safeParse(
+    rest ? { ...(body as object), posts: rest } : body,
+  );
+  return parsed.success
+    ? { ok: true, draft: parsed.data, refused }
+    : { ok: false, error: parsed.error, refused };
+}
 
 /** The vision check's verdicts, as the routine reports them. */
 export const PhotoCheckInput = z.strictObject({

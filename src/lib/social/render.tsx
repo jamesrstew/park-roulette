@@ -98,6 +98,18 @@ export async function loadPhoto(
   }
 }
 
+/**
+ * The sha256 of what a photo URL serves now, or null when it doesn't load
+ * (to tell a swapped file from a hiccup when loadPhoto says no).
+ */
+export async function photoHash(
+  src: string,
+  fetcher: PhotoFetcher = fetchPhoto,
+): Promise<string | null> {
+  const got = await fetcher(src).catch(() => null);
+  return got ? sha256(got.bytes) : null;
+}
+
 /** Slide `i`'s photo, cut for the box that slide (or its Story frame) draws. */
 export async function loadSlidePhoto(
   slides: SlideSpec[],

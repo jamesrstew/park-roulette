@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { socialPhotoChecks, socialPosts } from "@/db/schema";
+import { photoUrls } from "@/lib/news/catalog";
 import {
   GRID_KINDS,
   type GridTile,
@@ -11,6 +12,8 @@ import {
   type PublicRow,
   publicMedia,
   type StoredMedia,
+  type VerdictRow,
+  verdictsOf,
 } from "./links";
 import type { PostSpec } from "./model";
 import { withPressTiles } from "./press";
@@ -48,20 +51,29 @@ const COLUMNS = {
   body: socialPosts.body,
 };
 
-/** Every photo verdict, as the public filter reads them. */
-export async function readVerdicts(): Promise<PhotoVerdicts> {
-  const rows = await db
+/**
+ * The people check's rows, newest first: every row, or the rows on these
+ * photos at any size (a flag on the email's copy flags the full size).
+ */
+export async function verdictRows(srcs?: string[]): Promise<VerdictRow[]> {
+  const all = srcs && [...new Set(srcs.flatMap(photoUrls))];
+  if (all && !all.length) return [];
+  return db
     .select({
       src: socialPhotoChecks.src,
       sha256: socialPhotoChecks.sha256,
       verdict: socialPhotoChecks.verdict,
+      checkedAt: socialPhotoChecks.checkedAt,
+      staleAt: socialPhotoChecks.staleAt,
     })
-    .from(socialPhotoChecks);
-  const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
-  for (const r of rows)
-    if (r.verdict === "clear") v.clear.add(`${r.src} ${r.sha256}`);
-    else v.flagged.add(r.src);
-  return v;
+    .from(socialPhotoChecks)
+    .where(all ? inArray(socialPhotoChecks.src, all) : undefined)
+    .orderBy(desc(socialPhotoChecks.checkedAt));
+}
+
+/** Every photo verdict, as the public filter reads them (slides already out). */
+export async function readVerdicts(): Promise<PhotoVerdicts> {
+  return verdictsOf(await verdictRows());
 }
 
 /** Published feed posts, newest first (the filter runs after). */

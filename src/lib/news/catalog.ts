@@ -400,6 +400,20 @@ export type SeasonThemes = z.infer<typeof SeasonThemes>;
 
 export const CATALOG: Catalog = CatalogSchema.parse(raw);
 
+/** Every URL of each catalog picture, by any one of them (src, full). */
+const PICTURES = new Map<string, string[]>(
+  CATALOG.parks.flatMap((p) => {
+    if (!p.photo) return [];
+    const urls = [...new Set([p.photo.src, socialPhoto(p.photo).src])];
+    return urls.map((u) => [u, urls] as const);
+  }),
+);
+
+/** Every size of the catalog picture at this URL (just the URL otherwise). */
+export function photoUrls(src: string): string[] {
+  return PICTURES.get(src) ?? [src];
+}
+
 /** Parks closed for now (construction, a renovation): never in a post or a pick. */
 export const isClosedPark = (slug: string, catalog: Catalog = CATALOG) =>
   catalog.parks.some((p) => p.slug === slug && p.closed);

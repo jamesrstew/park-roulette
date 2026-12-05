@@ -1,3 +1,4 @@
+import { photoUrls } from "@/lib/news/catalog";
 import {
   type PhotoRef,
   type PostKind,
@@ -189,6 +190,40 @@ export function igRedirectPath(search: URLSearchParams): string {
 
 /** Photo verdicts: "src sha256" pairs looked at and clear; srcs ever flagged. */
 export type PhotoVerdicts = { clear: Set<string>; flagged: Set<string> };
+
+/** One social_photo_checks row, as the verdicts read it. */
+export type VerdictRow = {
+  src: string;
+  sha256: string;
+  verdict: string;
+  checkedAt: Date;
+  staleAt?: Date | null;
+};
+
+/**
+ * The people check's rows as verdicts, one way everywhere. A flag (people
+ * or unsure) on any size of a catalog picture flags every size of it: a
+ * person in the email's copy is in the full-size file too. `draw`: for
+ * drawing a photo now (a new post, a Story frame), a clear counts only
+ * from the full-size look on (PHOTO_CHECK_CUTOVER) and only while its
+ * bytes still load (not stale). Without it (serving slides that already
+ * went out), any clear on those exact bytes counts.
+ */
+export function verdictsOf(
+  rows: readonly VerdictRow[],
+  { draw, cutover }: { draw?: boolean; cutover?: Date } = {},
+): PhotoVerdicts {
+  const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
+  for (const r of rows) {
+    if (r.verdict !== "clear") {
+      for (const src of photoUrls(r.src)) v.flagged.add(src);
+      continue;
+    }
+    if (draw && (r.staleAt || (cutover && r.checkedAt < cutover))) continue;
+    v.clear.add(`${r.src} ${r.sha256}`);
+  }
+  return v;
+}
 
 /** A photo looked at and clear on these exact bytes, and never flagged since. */
 export function photoClear(

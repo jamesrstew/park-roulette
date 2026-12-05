@@ -28,6 +28,7 @@ import {
   COPY,
   igSource,
   mondayOf,
+  parseWeekDraft,
   photoCredit,
   SLOTS,
   slotFor,
@@ -990,6 +991,24 @@ describe("the draft shape", () => {
         posts: [{ ...unpack(), caption: "x" }],
       }).success,
     ).toBe(false);
+  });
+  it("a stale routine's park post is refused on its own; the carousels beside it go in", () => {
+    const old = { type: "park_post", park: "larkspur-park-bend" };
+    const mixed = parseWeekDraft({ week_of: WEEK, posts: [old, unpack()] });
+    expect(mixed.ok).toBe(true);
+    if (mixed.ok) {
+      expect(mixed.draft?.posts.map((p) => p.type)).toEqual(["unpack"]);
+      expect(mixed.refused).toHaveLength(1);
+      expect(mixed.refused[0]).toMatchObject({
+        type: "park_post",
+        stored: false,
+      });
+      expect(mixed.refused[0].errors[0]).toMatch(/retired/);
+    }
+    const alone = parseWeekDraft({ week_of: WEEK, posts: [old] });
+    expect(alone).toMatchObject({ ok: true, draft: null });
+    expect(parseWeekDraft({ week_of: WEEK, posts: [] }).ok).toBe(false);
+    expect(parseWeekDraft("x").ok).toBe(false);
   });
   it("refuses a Monday park post: the routine writes the carousels only", () => {
     const old = {

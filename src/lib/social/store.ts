@@ -21,6 +21,7 @@ import {
   type Catalog,
   type CatalogPhoto,
   isClosedPark,
+  photoUrls,
   socialPhoto,
 } from "@/lib/news/catalog";
 import { fetchPage } from "@/lib/news/fetcher";
@@ -108,9 +109,10 @@ import {
   fbCaptionFor,
   photoClear,
   type PhotoVerdicts,
+  verdictsOf,
   withPostLink,
 } from "./links";
-import { expireSocial } from "./public";
+import { expireSocial, verdictRows } from "./public";
 import {
   COPY,
   CREATE_LEAD_MIN,
@@ -128,6 +130,8 @@ import {
   OVERLAP_POSTS,
   PARK_COOLDOWN_WEEKS,
   PARK_POST_RETIRED,
+  PARK_POST_RETIRED_WHY,
+  PHOTO_CHECK_CUTOVER,
   PHOTO_CHECKS_PER_PLAN,
   SENTENCE_MAX_WORDS,
   photoCredit,
@@ -175,13 +179,8 @@ const render = () => import("./render");
 
 const LIVE = ["queued", "creating", "publishing", "published", "dry_run"];
 
-/**
- * One park a week (James, December 2026): the newsletter's Wheel Pick,
- * as Thursday's teaser and Friday's Story, is the week's only park
- * feature. The Monday park post is retired; its old rows stay readable.
- */
-const RETIRED =
-  "The Monday park post is retired: the Wheel Pick (Thursday's teaser and Friday's Story) is the week's one park feature.";
+/** One park a week: the Monday park post is retired (model.ts). */
+const RETIRED = PARK_POST_RETIRED_WHY;
 
 async function parkInfos(): Promise<Map<string, ParkInfo>> {
   const rows = await db
@@ -255,9 +254,11 @@ async function coolingParks(
 }
 
 /**
- * Parks the carousels steer clear of: on Instagram in the cooldown (the
- * teaser's and Story's park among them), and the last sent issue's Wheel
- * Pick even if its teaser never went out.
+ * Parks the carousels steer clear of: on Instagram in the cooldown (past
+ * teasers' and Stories' parks among them), and the last sent issue's
+ * Wheel Pick even if its teaser never went out. This week's Wheel Pick
+ * is chosen Thursday, after the carousels, so it's the pick that steers
+ * clear of them (news/cooldowns.ts wheelPick, onInstagram).
  */
 async function instagramCooling(
   day: string,
@@ -297,33 +298,23 @@ async function recentIdeas(
     });
 }
 
-type Verdicts = Map<
-  string,
-  { clearSha: string | null; flagged: boolean; checked: boolean }
->;
-
 /**
- * Per photo URL: the sha256 of its latest "clear" look, and whether any
- * look ever said people or unsure. A flagged photo is never used again,
- * whatever a later look says (decision 13).
+ * The people check, for drawing a photo now: the verdicts (a flag at any
+ * size, decision 13: never used again, whatever a later look says) and,
+ * per URL, the sha256 of its newest clear look that still counts (from
+ * the full-size look on, its bytes still loading).
  */
+type Verdicts = { draw: PhotoVerdicts; clearSha: Map<string, string> };
+
 async function photoVerdicts(): Promise<Verdicts> {
-  const rows = await db
-    .select()
-    .from(socialPhotoChecks)
-    .orderBy(desc(socialPhotoChecks.checkedAt));
-  const out: Verdicts = new Map();
-  for (const r of rows) {
-    const v = out.get(r.src) ?? {
-      clearSha: null,
-      flagged: false,
-      checked: true,
-    };
-    if (r.verdict === "clear") v.clearSha ??= r.sha256;
-    else v.flagged = true;
-    out.set(r.src, v);
-  }
-  return out;
+  const rows = await verdictRows();
+  const draw = verdictsOf(rows, { draw: true, cutover: PHOTO_CHECK_CUTOVER });
+  const clearSha = new Map<string, string>();
+  // Newest first: the first counting clear per URL is its newest.
+  for (const r of rows)
+    if (draw.clear.has(`${r.src} ${r.sha256}`) && !clearSha.has(r.src))
+      clearSha.set(r.src, r.sha256);
+  return { draw, clearSha };
 }
 
 const catalogPhoto = (catalog: Catalog, slug: string) =>
@@ -334,9 +325,7 @@ const catalogPhoto = (catalog: Catalog, slug: string) =>
  * in the full-size file too (and the other way round).
  */
 function photoFlagged(verdicts: Verdicts, photo: CatalogPhoto): boolean {
-  return [photo.src, socialPhoto(photo).src].some(
-    (src) => verdicts.get(src)?.flagged,
-  );
+  return verdicts.draw.flagged.has(socialPhoto(photo).src);
 }
 
 /**
@@ -347,9 +336,40 @@ function clearedFor(verdicts: Verdicts, slug: string): PhotoRef | null {
   const photo = catalogPhoto(CATALOG, slug);
   if (!photo || photoFlagged(verdicts, photo)) return null;
   const { src } = socialPhoto(photo);
-  const v = verdicts.get(src);
-  if (!v?.clearSha) return null;
-  return { src, sha256: v.clearSha, credit: photoCredit(photo) };
+  const sha = verdicts.clearSha.get(src);
+  if (!sha) return null;
+  return { src, sha256: sha, credit: photoCredit(photo) };
+}
+
+/**
+ * Did the file behind a cleared photo change (BPRD replaced it)? Then its
+ * clear look is marked stale, so it never draws again and the Sunday plan
+ * offers the URL for a fresh look, and James hears once. A file that
+ * just didn't load is a hiccup: nothing is marked.
+ */
+async function photoSwapped(
+  ref: PhotoRef,
+  hash: (src: string) => Promise<string | null>,
+  park: string,
+): Promise<boolean> {
+  const now = await hash(ref.src).catch(() => null);
+  if (!now || now === ref.sha256) return false;
+  await db
+    .update(socialPhotoChecks)
+    .set({ staleAt: sql`now()` })
+    .where(
+      and(
+        eq(socialPhotoChecks.src, ref.src),
+        eq(socialPhotoChecks.sha256, ref.sha256),
+      ),
+    );
+  alertLater({
+    key: `social:photo-changed:${ref.src}`,
+    subject: `${park}'s photo changed on its site`,
+    text: `The file at ${ref.src} isn't the one the people check looked at, so this week's teaser and Story use the crayon card. The Sunday routine will look at the new file.`,
+    everyMinutes: 30 * 24 * 60,
+  });
+  return true;
 }
 
 /** A park's checked photo now (the teaser's and Story's), or null. */
@@ -699,7 +719,7 @@ function photosToCheck(
     .flatMap((p) =>
       p.photo &&
       !photoFlagged(verdicts, p.photo) &&
-      !verdicts.has(socialPhoto(p.photo).src)
+      !verdicts.clearSha.has(socialPhoto(p.photo).src)
         ? [
             {
               park: p.slug,
@@ -893,17 +913,12 @@ export async function savePhotoChecks(
           verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' then excluded.verdict else ${socialPhotoChecks.verdict} end`,
           note: c.note ?? null,
           checkedAt: sql`now()`,
+          // Those bytes loaded for this look.
+          staleAt: null,
         },
       });
-    if (c.verdict !== "clear") {
-      const v = verdicts.get(c.src) ?? {
-        clearSha: null,
-        flagged: false,
-        checked: true,
-      };
-      v.flagged = true;
-      verdicts.set(c.src, v);
-    }
+    if (c.verdict !== "clear")
+      for (const u of photoUrls(c.src)) verdicts.draw.flagged.add(u);
     saved++;
   }
   // A new verdict can take a published post off /social.
@@ -1037,13 +1052,18 @@ export async function ensureCodePost(
   const R = await render();
   let photos = await R.photosFor(spec);
   const warnings: string[] = [];
-  if (spec.slides.some((s, i) => "photo" in s && s.photo && !photos[i])) {
+  if (
+    photo &&
+    spec.slides.some((s, i) => "photo" in s && s.photo && !photos[i])
+  ) {
     // Not the bytes the check saw (or it didn't load): the crayon card,
     // and no credit.
     spec = compose(null);
     photos = [];
     warnings.push(
-      "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
+      (await photoSwapped(photo, R.photoHash, park.name))
+        ? "The park's photo changed on its site since the people check: the crayon card is used, and the new file is offered to the Sunday check."
+        : "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
     );
   }
   const media = await R.storeMedia(await R.renderPost(spec, photos));
@@ -1749,12 +1769,16 @@ export async function runSocial(
       if (reelOnly) continue;
       const lateBy = now.getTime() - post.publishAt.getTime();
       if (
-        post.status === "queued" &&
         post.kind === "park_post" &&
-        post.slotDate >= PARK_POST_RETIRED
+        post.slotDate >= PARK_POST_RETIRED &&
+        (post.status === "queued" ||
+          (post.status === "creating" &&
+            !post.containerId &&
+            !post.childIds?.length))
       ) {
         // One park a week: a Monday park post queued (by the old routine)
-        // for a retired Monday never goes out.
+        // for a retired Monday never goes out, nor one claimed with no
+        // container made yet (this shipping mid-run).
         await setPost(post.id, { status: "skipped", reason: RETIRED });
         notes.push(`${post.id}: skipped (the Monday park post is retired)`);
         continue;
@@ -2794,18 +2818,8 @@ export async function mediaAllowed(sha: string, ext: string): Promise<boolean> {
       ]),
     ),
   ];
-  const verdicts: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
-  if (srcs.length)
-    for (const c of await db
-      .select({
-        src: socialPhotoChecks.src,
-        sha256: socialPhotoChecks.sha256,
-        verdict: socialPhotoChecks.verdict,
-      })
-      .from(socialPhotoChecks)
-      .where(inArray(socialPhotoChecks.src, srcs)))
-      if (c.verdict === "clear") verdicts.clear.add(`${c.src} ${c.sha256}`);
-      else verdicts.flagged.add(c.src);
+  // Slides already drawn: any clear on their exact bytes, no flag at any size.
+  const verdicts = verdictsOf(await verdictRows(srcs));
   for (const r of rows) {
     // A Story echo frame: photo-free is always fine; else its own photo
     // must still be clear on its exact bytes, as the echo itself judges.

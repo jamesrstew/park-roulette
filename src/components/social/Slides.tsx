@@ -568,13 +568,16 @@ export function CrayonParkArt({
   );
 }
 
-/** A photo (cover-cropped), or the crayon card when there's none. */
 /**
  * A checked photo, ready to draw: a data: URL already cut to its box
  * (render.tsx loadPhoto, by fit.ts photoFit), with its pixel size.
  */
 export type SlidePhoto = { src: string; width: number; height: number };
 
+/**
+ * A photo filling its box, a small one as a print, or the crayon card
+ * when there's none.
+ */
 function Picture({
   photo,
   width,
@@ -1903,7 +1906,9 @@ function ParkSlide({
 /**
  * The retired Monday park post (its old rows still draw, and echo): the
  * checked photo (or the crayon park card) full bleed, a taped crayon
- * label, and the credit only when the photo itself is drawn.
+ * label, and the credit only when the photo itself is drawn. A preview of
+ * an old one redrawn now shows its 1024 px photo as a print (its stored
+ * slides are untouched).
  */
 function ParkCardSlide({
   s,

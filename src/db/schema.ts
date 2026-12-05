@@ -1228,6 +1228,11 @@ export const socialPhotoChecks = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * A clear look whose bytes no longer load from its URL (BPRD swapped
+     * the file): it can't draw any more, and the URL is offered again.
+     */
+    staleAt: timestamp("stale_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.src, t.sha256] }),

@@ -337,10 +337,36 @@ export function skateLed(
  * within that ring when it can (shade or a splash pad when hot, cleared
  * paths when snowy, trees when windy); when nothing in the ring fits, the
  * ring stays un-narrowed rather than the pick leaving town for the
- * weather. Then a seeded spin picks a town in the ring, weighted toward
+ * weather. One park a week (James, December 2026): a park already on
+ * Instagram this past week (a park pairing, a reel) gives way to another
+ * in the same ring, but never pushes the pick out of town. Then a seeded spin picks a town in the ring, weighted toward
  * bigger towns but not swamped by them (square root of park count), then
  * a park in it: the same pick every time for the same issue date.
  */
+/**
+ * The parks Instagram featured in these posts (social_posts rows): a
+ * post's facts.parks, or a reel's park items. For the Wheel Pick's
+ * one-park-a-week rule.
+ */
+export function instagramParks(
+  rows: readonly { kind: string; spec: unknown }[],
+): Set<string> {
+  const out = new Set<string>();
+  for (const r of rows) {
+    const spec = (r.spec ?? {}) as {
+      facts?: { parks?: unknown };
+      items?: { kind?: unknown; slug?: unknown }[];
+    };
+    if (r.kind === "reel") {
+      for (const it of Array.isArray(spec.items) ? spec.items : [])
+        if ((it.kind ?? "park") === "park" && typeof it.slug === "string")
+          out.add(it.slug);
+    } else if (Array.isArray(spec.facts?.parks))
+      for (const s of spec.facts.parks) if (typeof s === "string") out.add(s);
+  }
+  return out;
+}
+
 export function wheelPick(
   parks: readonly PickPark[],
   history: readonly SentIssue[],
@@ -351,6 +377,8 @@ export function wheelPick(
     exclude?: ReadonlySet<string>;
     /** Signature traits by slug (lib/park-profiles.ts PROFILES). */
     profiles?: ReadonlyMap<string, Pick<ParkProfile, "traits" | "one_liner">>;
+    /** Parks on Instagram in the last 7 days (instagramParks): soft. */
+    onInstagram?: ReadonlySet<string>;
   } = {},
 ): {
   park: PickPark;
@@ -387,6 +415,8 @@ export function wheelPick(
   if (ring > 0)
     reasons.push(RING_REASONS[Math.min(ring, RING_REASONS.length) - 1]);
   let pool = eligible.filter((p) => townRing(p.city) === ring);
+  const fresh = pool.filter((p) => !o.onInstagram?.has(p.slug));
+  if (fresh.length) pool = fresh;
   const narrow = (why: string, test: (p: PickPark) => boolean) => {
     const fit = pool.filter(test);
     if (fit.length) {
