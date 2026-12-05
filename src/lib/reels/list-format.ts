@@ -498,40 +498,46 @@ export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
 /**
  * The reel's one B-roll clip (the hook, every page and the end card),
  * turning over by ISO week across the approved clips, so reels vary
- * week to week and the replay's cut lands on the same scene. `shift`
- * moves along the list: the pairing reel takes the clip half the list
- * away from the same week's list reel, so the two never share one when
- * there are two or more.
+ * week to week and the replay's cut lands on the same scene.
  */
-export function brollClip(
-  clips: readonly string[],
-  week: string,
-  shift = 0,
-): string {
+export function brollClip(clips: readonly string[], week: string): string {
   const ids = [...clips].sort();
-  return ids[(isoWeek(listWeekend(week).from) + shift) % ids.length];
+  return ids[isoWeek(listWeekend(week).from) % ids.length];
 }
 
 /**
  * The pairing reel's backdrop: one clip a beat (the hook, each card, the
- * end card), each cut landing with a card's deal, turning over through
- * the approved clips from the week's pairing clip (half the list away
- * from the list reel's, as brollClip's shift), and the end card back on
- * the hook's clip, so the replay's cut lands on the same scene. `beats`:
- * each beat's frames, in order.
+ * end card), each cut landing on a card's deal. The hook takes the clip
+ * half the approved list away from that week's list reel's, and the end
+ * card the same clip again, so the replay's cut lands on the same scene;
+ * the cards turn over through the other clips, and when there are more
+ * cards than clips, a clip comes back from a later point (`copy`: how
+ * many times it was used before; the renderer starts that far in).
+ * `beats`: each beat's frames, in order.
  */
 export function brollCuts(
   clips: readonly string[],
   week: string,
   beats: readonly number[],
-): { clip: string; frames: number }[] {
+): { clip: string; frames: number; copy: number }[] {
   const ids = [...clips].sort();
-  const first =
-    (isoWeek(listWeekend(week).from) + Math.floor(ids.length / 2)) % ids.length;
-  return beats.map((frames, i) => ({
-    frames,
-    clip: ids[(first + (i === beats.length - 1 ? 0 : i)) % ids.length],
-  }));
+  const hook =
+    ids[
+      (isoWeek(listWeekend(week).from) + Math.floor(ids.length / 2)) %
+        ids.length
+    ];
+  const at = ids.indexOf(hook);
+  const others = [...ids.slice(at + 1), ...ids.slice(0, at)];
+  const pool = others.length ? others : [hook];
+  const used = new Map<string, number>([[hook, 1]]);
+  return beats.map((frames, i) => {
+    if (i === 0 || i === beats.length - 1)
+      return { clip: hook, frames, copy: 0 };
+    const clip = pool[(i - 1) % pool.length];
+    const copy = used.get(clip) ?? 0;
+    used.set(clip, copy + 1);
+    return { clip, frames, copy };
+  });
 }
 
 /**

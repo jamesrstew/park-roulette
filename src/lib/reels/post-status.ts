@@ -131,11 +131,15 @@ export function reelChip(o: {
 
 /**
  * Queued: "Don't post this one". Going up: too late to stop. Didn't go
- * out (surely), with its reel, before 9:45 pm on its Thursday: "Try
- * again". A publish that never answered: check Instagram, no button.
+ * out (surely), with its reel, before the publisher's last run that
+ * evening: "Try again" (never a pairing reel: its carousel goes). A publish that never answered: check Instagram, no button.
  * Any other miss: next week's will come.
  */
-export function reelAction(post: ReelPostView | null, now: Date): ReelAction {
+export function reelAction(
+  post: ReelPostView | null,
+  now: Date,
+  kind: AutoKind = "list",
+): ReelAction {
   if (!post) return { kind: "none" };
   if (post.status === "queued") return { kind: "stop" };
   if (post.status === "creating" || post.status === "publishing")
@@ -146,11 +150,22 @@ export function reelAction(post: ReelPostView | null, now: Date): ReelAction {
     return { kind: "none" };
   if (!hasReel(post.body) || reelReport(post.report).why === "james")
     return { kind: "none" };
-  const lastRun = pacificInstant(post.slotDate, 21, 45);
+  // A pairing reel isn't sent again: when it can't go, its carousel goes
+  // in its place (or nothing should).
+  if (kind === "pairing") return { kind: "next-week" };
+  const lastRun = lastRunAfter(post.slotDate);
   return neverWentOut(post) && now < lastRun
     ? { kind: "retry" }
     : { kind: "next-week" };
 }
+
+/**
+ * The publisher's last evening run after a day: the cron's evening window
+ * ends at 05:45 UTC the next day (vercel.json): 9:45 pm Pacific in
+ * winter, 10:45 pm in summer.
+ */
+export const lastRunAfter = (day: string) =>
+  new Date(`${addDays(day, 1)}T05:45:00Z`);
 
 /**
  * This week's Monday (Pacific): its reel goes Thursday and is about the

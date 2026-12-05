@@ -21,6 +21,7 @@ import {
   pairingSeconds,
   pairingSource,
   pairingSpec,
+  pairingHook,
   pairingView,
   pairSlides,
   shortPlace,
@@ -77,7 +78,7 @@ describe("the pairing reel's spec, from its carousel", () => {
       title: "Park pairings",
       sub: "Dec 18–20",
       // The payoff first: what the grown-ups get, then the kids.
-      hook: "A warm cup for you.\nA playground\nfor them.",
+      hook: "Warm cups for you.\nPlaygrounds\nfor them.",
       end: "Save this for the weekend.",
       source: "pairings",
       topic: "coffee",
@@ -91,7 +92,7 @@ describe("the pairing reel's spec, from its carousel", () => {
       [1, "Thump Coffee", "cup", "playground"],
       [2, "Megaphone Coffee", "cup", "playground"],
       [3, "Lone Pine Coffee", "cup", "playground"],
-      [4, "Sparrow Bakery Northwest Crossing", "cup", "playground"],
+      [4, "Sparrow Bakery", "cup", "playground"],
     ]);
     expect(spec.caption).toContain("Megaphone Coffee Company and Roastery");
   });
@@ -207,6 +208,17 @@ describe("the words on a card", () => {
     );
     expect(shortPlace("Roasters")).toBe("Roasters");
     expect(shortPlace("Thump Coffee")).toBe("Thump Coffee");
+    // A branch's part of town goes too.
+    expect(shortPlace("Sparrow Bakery Northwest Crossing")).toBe(
+      "Sparrow Bakery",
+    );
+    expect(shortPlace("Thump Coffee NWX")).toBe("Thump Coffee");
+    expect(shortPlace("Bend Burger Company Old Mill")).toBe("Bend Burger");
+    expect(shortPlace("Thump Coffee The Box Factory")).toBe("Thump Coffee");
+    // One word left would be too few: the whole name stays.
+    expect(shortPlace("Kebaba The Box Factory")).toBe("Kebaba The Box Factory");
+    expect(shortPlace("Spoken Moto Bend")).toBe("Spoken Moto");
+    expect(shortPlace("Downtown")).toBe("Downtown");
   });
 
   it("names an event's day, time and place, and keeps its line short", () => {
@@ -249,6 +261,34 @@ describe("the words on a card", () => {
   });
 });
 
+describe("the hook", () => {
+  it("is 8 words at most, for every theme, season and set", () => {
+    const facts = [
+      { allParks: true, anyEvent: false, allSheltered: false },
+      { allParks: false, anyEvent: true, allSheltered: false },
+      { allParks: false, anyEvent: false, allSheltered: true },
+      { allParks: false, anyEvent: false, allSheltered: false },
+    ];
+    for (const theme of [
+      "coffee",
+      "food_trucks",
+      "breweries",
+      "treats",
+    ] as const)
+      for (const month of [1, 7])
+        for (const f of facts) {
+          const { hook, highlight } = pairingHook(
+            theme,
+            { count: 4, walks: 0, weather: null, shops: null, ...f },
+            month,
+          );
+          expect(hook.split(/\s+/).length).toBeLessThanOrEqual(8);
+          expect(hook.toLowerCase()).toContain(highlight);
+          expect(hook).not.toMatch(/\b(beers?|pints?|drinks?|ales?)\b/i);
+        }
+  });
+});
+
 describe("the pairing reel's music", () => {
   it("is a holiday search in December (never the list reel's), else a cafe sound", () => {
     expect(pairingMusicKeyword("2026-12-14")).toBe("holiday instrumental");
@@ -264,26 +304,47 @@ describe("the pairing reel's music", () => {
 });
 
 describe("the pairing reel's timeline", () => {
-  it("holds a card 3.4 s plus 0.09 s a word, 4 to 6.5 s", () => {
+  it("holds a card 3 s plus 0.09 s a word, 4 to 6.5 s", () => {
     expect(cardSeconds(5)).toBe(4);
-    expect(cardSeconds(14)).toBe(4.7);
+    expect(cardSeconds(14)).toBe(4.3);
     expect(cardSeconds(60)).toBe(6.5);
+  });
+
+  it("squeezes five wordy cards to keep the reel within 26 s, never below 3.6 s", () => {
+    const rows = [
+      ...fixtureRows(),
+      {
+        ...fixtureRows()[0],
+        place: "Bend Big Sky Bagels",
+        placeId: "ChIJfixturePlace0005",
+        parkSlug: "juniper-park-bend",
+        park: "Juniper Park",
+      },
+    ].map((r) => ({
+      ...r,
+      trait:
+        "A long line about the climbing net, the slides, the swings and the shade trees by the creek",
+    }));
+    const spec = drafted(rows);
+    const holds = pairHolds(spec);
+    expect(holds.every((h) => h >= 3.6)).toBe(true);
+    expect(pairingSeconds(spec)).toBeLessThanOrEqual(26);
   });
 
   it("is a 2 s hook, each card's hold and a 3 s end card", () => {
     const spec = drafted();
     const holds = pairHolds(spec);
-    expect(holds).toEqual([4.9, 4.9, 4.9, 5.3]);
+    expect(holds).toEqual([4.5, 4.5, 4.5, 4.7]);
     expect(plan(spec).map((b) => `${b.kind}:${b.s}`)).toEqual([
       "hook:2",
       ...holds.map((s) => `pair:${s}`),
       "end:3",
     ]);
     expect(reelSeconds(spec)).toBe(pairingSeconds(spec));
-    expect(pairingSeconds(spec)).toBe(25);
-    expect(frames(spec)).toHaveLength(750);
+    expect(pairingSeconds(spec)).toBe(23.2);
+    expect(frames(spec)).toHaveLength(696);
     expect(settled(spec).map((s) => s.frame)).toEqual([
-      58, 205, 352, 499, 658, 739,
+      58, 193, 328, 463, 604, 685,
     ]);
     expect(beatMarks(spec).beats.map((b) => b.label)).toEqual([
       null,
@@ -297,9 +358,12 @@ describe("the pairing reel's timeline", () => {
 
   it("deals each card on top of the last, holds it, and fades the end card out", () => {
     const f = frames(drafted());
-    const pair2 = f.slice(207, 354);
+    const pair2 = f.slice(195, 330);
     expect(pair2[0]).toMatchObject({ screen: "ppair", n: 2, t: 0, deal: 0 });
-    expect(pair2[8]).toMatchObject({ deal: 1 });
+    // It lands on its 9th frame; its shadow thuds for two frames.
+    expect(pair2[8]).toMatchObject({ deal: 1, thud: true });
+    expect(pair2[9]).toMatchObject({ thud: true });
+    expect(pair2[10]).toMatchObject({ thud: false });
     expect(
       new Set(pair2.slice(40).map((x) => JSON.stringify({ ...x, seed: 0 })))
         .size,
@@ -309,15 +373,21 @@ describe("the pairing reel's timeline", () => {
     expect(f.at(-12)).toMatchObject({ screen: "pend", fade: 0 });
   });
 
-  it("cuts the B-roll on each card, the end card back on the hook's clip", () => {
-    const cuts = brollCuts(
-      ["a", "b", "c", "d"],
-      PAIRING_WEEK,
-      [60, 147, 147, 159, 90],
-    );
-    expect(cuts.map((c) => c.frames)).toEqual([60, 147, 147, 159, 90]);
-    expect(new Set(cuts.slice(0, 4).map((c) => c.clip)).size).toBe(4);
-    expect(cuts.at(-1)!.clip).toBe(cuts[0].clip);
+  it("cuts the B-roll on each card, never the hook's clip, the end card back on it", () => {
+    const beats = [60, 135, 135, 135, 141, 90];
+    const cuts = brollCuts(["a", "b", "c", "d"], PAIRING_WEEK, beats);
+    expect(cuts.map((c) => c.frames)).toEqual(beats);
+    const hook = cuts[0].clip;
+    expect(cuts.at(-1)).toMatchObject({ clip: hook, copy: 0 });
+    const cards = cuts.slice(1, -1);
+    expect(cards.some((c) => c.clip === hook)).toBe(false);
+    // Three other clips, four cards: the first comes back from later in.
+    expect(cards.map((c) => c.copy)).toEqual([0, 0, 0, 1]);
+    expect(cards[3].clip).toBe(cards[0].clip);
+    // One clip: the cards take it from later and later points.
+    expect(brollCuts(["a"], PAIRING_WEEK, beats).map((c) => c.copy)).toEqual([
+      0, 1, 2, 3, 4, 0,
+    ]);
   });
 });
 
@@ -340,11 +410,15 @@ describe("what the template draws", () => {
     expect(v).toMatchObject({
       title: "Park pairings",
       dates: "Dec 18–20",
-      highlight: "playground",
+      highlight: "playgrounds",
       spots: "4 spots in Bend",
       icon: "cup",
       anchor: "playground",
-      cover: { word: "Coffee", pill: "4 cafes + playgrounds", towns: "Bend" },
+      cover: {
+        word: "Coffee",
+        pill: "4 coffee stops + playgrounds",
+        towns: "Bend",
+      },
     });
   });
 
@@ -370,7 +444,7 @@ describe("what the template draws", () => {
       CLEARS_UP,
     ]);
     expect(view).toMatchObject({ title: "Rainy-day pairings", anchor: "rain" });
-    expect(wet.hook).toBe("A warm cup for you.\nRoom to play\nfor them.");
+    expect(wet.hook).toBe("Warm cups for you.\nPlay spots\nfor them.");
   });
 });
 

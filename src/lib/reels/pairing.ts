@@ -58,12 +58,18 @@ import type { ReelItem, ReelPair, ReelSpec, ReelSpecInput } from "./spec";
 export const PAIRING = {
   /** The hook: the payoff, the two doodles stamping on, where and when. */
   hookSeconds: 2,
-  /** A pair holds 3.4 s plus 0.09 s for each word on its card... */
-  pairBase: 3.4,
+  /** A pair holds 3 s plus 0.09 s for each word on its card... */
+  pairBase: 3,
   pairPerWord: 0.09,
   /** ...between 4 and 6.5 s. */
   pairMin: 4,
   pairMax: 6.5,
+  /**
+   * The whole reel stays within 26 s: longer, every hold is squeezed by
+   * the same share, never below 3.6 s.
+   */
+  maxSeconds: 26,
+  squeezeMin: 3.6,
   /** The next card is dealt on top of the last over this long. */
   dealSeconds: 0.28,
   /** The end card (people screenshot it); its card fades in the last 0.3 s. */
@@ -97,12 +103,14 @@ export type ReelPairingMeta = NonNullable<ReelSpec["pairing"]>;
 /**
  * A place's name for the screen: Google's name (as the carousel prints
  * it) without a business suffix ("Company", "and Roastery", "Roasters",
- * "Co.", "Coffee House" is "Coffee"), so long as two words are left. The
- * caption keeps the whole name.
+ * "Co.", "Coffee House" is "Coffee") or a branch's part of town
+ * ("Northwest Crossing", "NWX", "Old Mill", "Downtown", "Eastside",
+ * "Westside", "Midtown", "The Box Factory", a last "Bend"), so long as
+ * two words are left. The caption keeps the whole name.
  */
 export function shortPlace(name: string): string {
   const SUFFIX =
-    /\s+(?:(?:and|&)\s+roastery|roastery|roasters|roasting(?:\s+(?:co\.?|company))?|company|co\.?)$/i;
+    /\s+(?:(?:and|&)\s+roastery|roastery|roasters|roasting(?:\s+(?:co\.?|company))?|company|co\.?|northwest\s+crossing|nwx|old\s+mill|downtown|eastside|westside|midtown|(?:the\s+)?box\s+factory|bend)$/i;
   const words = (s: string) => s.trim().split(/\s+/).length;
   let n = name.trim();
   while (SUFFIX.test(n) && words(n.replace(SUFFIX, "")) >= 2)
@@ -113,22 +121,23 @@ export function shortPlace(name: string): string {
 }
 
 /**
- * What the kids get, as the pairs allow (mashupCopy's own rule): "a
- * playground" only when every anchor is a park, "indoor play" only when
- * every one is indoors, "something fun" when one is an event.
+ * What the kids get, as the pairs allow (mashupCopy's own rule):
+ * "playgrounds" only when every anchor is a park, "indoor play" only when
+ * every one is indoors, "fun stuff" when one is an event.
  */
 function kidsSpot(f: CopyFacts): { spot: string; word: string } {
-  if (f.allParks) return { spot: "A playground", word: "playground" };
-  if (f.anyEvent) return { spot: "Something fun", word: "fun" };
+  if (f.allParks) return { spot: "Playgrounds", word: "playgrounds" };
+  if (f.anyEvent) return { spot: "Fun stuff", word: "fun" };
   if (f.allSheltered) return { spot: "Indoor play", word: "play" };
-  return { spot: "Room to play", word: "play" };
+  return { spot: "Play spots", word: "play" };
 }
 
 /**
- * The hook leads with the payoff, in two short lines of our words: what
- * the grown-ups get, then what the kids get ("Coffee for you. / A
- * playground for them."). Never drinks: a brewery is "a brewery stop".
- * The highlighter goes under the kids' word.
+ * The hook leads with the payoff, in two short lines of our words (8
+ * words at most, as every Instagram hook: docs/voice.md): what the
+ * grown-ups get, then what the kids get ("Coffee for you. / Playgrounds
+ * for them."). Never drinks: a brewery is "brewery lunch". The
+ * highlighter goes under the kids' word.
  */
 export function pairingHook(
   theme: ReelPairingMeta["theme"],
@@ -138,15 +147,16 @@ export function pairingHook(
   const you =
     theme === "coffee"
       ? WINTER_MONTHS.has(month)
-        ? "A warm cup for you."
+        ? "Warm cups for you."
         : "Coffee for you."
       : theme === "food_trucks"
         ? "Food trucks for you."
         : theme === "breweries"
-          ? "A brewery stop for you."
-          : "A treat for you.";
+          ? "Brewery lunch for you."
+          : "Treats for you.";
   const { spot, word } = kidsSpot(f);
   return {
+    // The kids' line breaks by hand, so the card keeps its big type.
     hook: [you, ...wrapLine(`${spot} for them.`, 16)].join("\n"),
     highlight: word,
   };
@@ -272,14 +282,24 @@ export function cardSeconds(words: number): number {
   return +Math.min(PAIRING.pairMax, Math.max(PAIRING.pairMin, s)).toFixed(1);
 }
 
-/** Each pair's hold, in order, from a spec's rows. */
+/**
+ * Each pair's hold, in order, from a spec's rows: by its words, and
+ * squeezed by one share when the reel would run past 26 s (never below
+ * 3.6 s a card).
+ */
 export function pairHolds(spec: Pick<ReelSpec, "items" | "pairing">): number[] {
   const rows = pairingRows(spec);
   const f = rowFacts(rows, {
     weather: spec.pairing?.weather ?? null,
     shops: spec.pairing?.shops ?? null,
   });
-  return rows.map((r) => cardSeconds(cardWords(pairCard(r, f.weather))));
+  const holds = rows.map((r) => cardSeconds(cardWords(pairCard(r, f.weather))));
+  const room = PAIRING.maxSeconds - PAIRING.hookSeconds - PAIRING.endSeconds;
+  const total = holds.reduce((a, b) => a + b, 0);
+  if (total <= room) return holds;
+  return holds.map((h) =>
+    Math.max(PAIRING.squeezeMin, Math.floor((h * room * 10) / total) / 10),
+  );
 }
 
 /** The reel's length: the hook, each pair's hold and the end card. */
@@ -571,7 +591,11 @@ const COVER_WORD: Record<ReelPairingMeta["theme"], string> = {
   treats: "Treats",
 };
 
-/** The cover's pill: "4 cafes + playgrounds" (no dates: it stays fresh). */
+/**
+ * The cover's pill: "4 coffee stops + playgrounds" (no dates: it stays
+ * fresh on the grid). A coffee set may mix cafes, tea houses and bakery
+ * cafes (Google's types), so it's "coffee stops".
+ */
 function coverPill(
   theme: ReelPairingMeta["theme"],
   f: CopyFacts,
@@ -579,7 +603,7 @@ function coverPill(
 ): string {
   const places =
     theme === "coffee"
-      ? "cafes"
+      ? "coffee stops"
       : theme === "food_trucks"
         ? "food truck lots"
         : theme === "breweries"
@@ -589,7 +613,7 @@ function coverPill(
     ? "playgrounds"
     : f.allSheltered
       ? "indoor play"
-      : "kid stops";
+      : "fun stuff";
   return `${n} ${places} + ${kids}`;
 }
 

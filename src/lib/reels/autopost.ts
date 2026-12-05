@@ -32,7 +32,13 @@ export const REEL_SLOTS: Record<
 > = {
   list: { day: 3, hh: 19, mm: 45 },
   // The park pairings carousel's slot (lib/social/model.ts SLOTS.mashup):
-  // the reel goes in its place, so moving that one line moves both.
+  // the reel goes in its place. That line sets the day and time in code
+  // (this slot, pairingDay, ensureMashup's day and the 6 pm week check);
+  // moving the day also means: the launchd plist's Weekday
+  // (launchd/quest.parkroulette.reels-pairing.plist), pairing_too_late in
+  // scripts/reels/runlib.sh, the morning cron window in vercel.json, the
+  // "10:37 am" last Mac run in store.ts's 6 pm alert, the wording
+  // ("every other Wednesday": PAIRING_FOLLOW, admin labels) and the docs.
   pairing: {
     day: SLOTS.mashup.weekday - 1,
     hh: SLOTS.mashup.hh,

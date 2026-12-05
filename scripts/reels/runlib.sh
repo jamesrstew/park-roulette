@@ -38,9 +38,10 @@ finished_today() {
 }
 
 # pairing_status <carousel status>: how a pairing run that made no reel
-# ends: "waiting" when there's no carousel yet (the server makes it from
-# 5 am; the backup looks again), else "ok" (an Unpack week, or a carousel
-# that's already decided).
+# ends: "waiting" when there's no carousel this week (not made yet: the
+# server makes it from 5 am; or an Unpack week, which has none: the backup
+# just looks again and finds nothing), else "ok" (a carousel that's
+# already decided: skipped, going or out).
 pairing_status() {
   if [ "$1" = null ]; then printf waiting; else printf ok; fi
 }

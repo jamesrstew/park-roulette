@@ -108,6 +108,7 @@ export function ReelThisWeek({
   action,
   showLink = true,
   label = "This week:",
+  kind = "list",
 }: {
   chip: Chip;
   reelId: string | null;
@@ -115,6 +116,7 @@ export function ReelThisWeek({
   action: ReelAction;
   showLink?: boolean;
   label?: string;
+  kind?: "list" | "pairing";
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -131,7 +133,7 @@ export function ReelThisWeek({
         ) : null}
       </p>
       {postId != null ? (
-        <ReelPostActions postId={postId} action={action} />
+        <ReelPostActions postId={postId} action={action} kind={kind} />
       ) : null}
     </div>
   );
@@ -156,8 +158,9 @@ export function ReelsThisWeek({
   list: WeekReel;
   pairing: WeekReel | null;
 }) {
-  const row = (r: WeekReel, label: string) => (
+  const row = (r: WeekReel, label: string, kind?: "pairing") => (
     <ReelThisWeek
+      kind={kind}
       label={label}
       chip={r.chip}
       reelId={r.reelId}
@@ -168,7 +171,7 @@ export function ReelsThisWeek({
   if (!pairing) return row(list, "This week:");
   return (
     <>
-      {row(pairing, "Wednesday's pairings:")}
+      {row(pairing, "Wednesday's pairings:", "pairing")}
       {row(list, "Thursday's list:")}
     </>
   );
@@ -178,9 +181,12 @@ export function ReelsThisWeek({
 export function ReelPostActions({
   postId,
   action,
+  kind = "list",
 }: {
   postId: number;
   action: ReelAction;
+  /** The pairing reel's stop keeps its carousel home too. */
+  kind?: "list" | "pairing";
 }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -225,7 +231,9 @@ export function ReelPostActions({
         "Don't post this one",
         "bg-crayon-red",
         () => stopReelPostAction(postId),
-        "OK, this week's reel stays home.",
+        kind === "pairing"
+          ? "OK, this week's pairings stay home (the reel and the carousel)."
+          : "OK, this week's reel stays home.",
       );
     case "retry":
       return button(

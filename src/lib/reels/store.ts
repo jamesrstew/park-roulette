@@ -361,6 +361,7 @@ export async function rescheduleReel(
   now = new Date(),
   kind: AutoKind = "list",
 ): Promise<number> {
+  noPairingResend(kind);
   return db.transaction(async (tx) => {
     const post = await reelPostRow(tx, week, true, kind);
     if (!post) throw new ReelPostError("there's no reel post this week");
@@ -444,6 +445,14 @@ export async function retryReelPost(postId: number, now = new Date()) {
   if (!reel) throw new ReelPostError("its reel is gone");
   const kind = specOf(reel)?.kind;
   return rescheduleReel(reel.week, now, isAutoKind(kind) ? kind : "list");
+}
+
+/** A pairing reel is never sent again: its carousel goes in its place. */
+function noPairingResend(kind: AutoKind) {
+  if (kind === "pairing")
+    throw new ReelPostError(
+      "a pairing reel isn't sent again: when it can't go, its carousel goes in its place",
+    );
 }
 
 /**

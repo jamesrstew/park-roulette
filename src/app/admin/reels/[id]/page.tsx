@@ -179,7 +179,11 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         </p>
         {auto.song ? <p className="text-base">{auto.song}</p> : null}
         {autoPost ? (
-          <ReelPostActions postId={autoPost.id} action={auto.action} />
+          <ReelPostActions
+            postId={autoPost.id}
+            action={auto.action}
+            kind={spec.kind === "pairing" ? "pairing" : "list"}
+          />
         ) : null}
         {row.igPermalink ? (
           <a

@@ -335,6 +335,46 @@ describe.skipIf(!local)(
       expect(
         alerts.find((a) => /pairing reel failed/.test(a.subject))?.text,
       ).toMatch(/carousel goes out in its place/);
+      // Never sent again from /admin: its carousel went.
+      await expect(reels.retryReelPost((await reelPost()).id)).rejects.toThrow(
+        /isn't sent again/,
+      );
+    });
+
+    it("reels leave Live while it's going up: unconfirmed (it may be up), and the carousel stays home", async () => {
+      await queueReel();
+      await run(T1930);
+      // Its publish was claimed, and then reels went to Practice.
+      await q(
+        `update social_posts set status = 'publishing' where kind = 'reel'`,
+      );
+      await settings.setReelsMode("stage");
+      await run(T1945);
+      const p = await reelPost();
+      expect(p.status).toBe("failed");
+      expect(p.report.unconfirmed).toBe(true);
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
+      // It may be up: the rotation and the cooldown count it.
+      expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
+      expect(await social.coolingParks("2026-12-30")).toContain(
+        "compass-park-bend",
+      );
+    });
+
+    it("at the give-up time, a container that went out after all is settled as out, and the carousel stays home", async () => {
+      await queueReel();
+      await run(T1930);
+      const id = (await reelPost()).container_id;
+      state.set(id, "IN_PROGRESS");
+      await run(T1945);
+      // Its publish's answer was lost: Meta says it's out.
+      state.set(id, "PUBLISHED");
+      await settings.setReelsMode("off");
+      await run(new Date("2026-12-17T04:30:00Z"));
+      expect((await reelPost()).status).toBe("published");
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
     });
 
     it("a publish that never answered may be up: the carousel never goes", async () => {
@@ -361,6 +401,10 @@ describe.skipIf(!local)(
       expect(p.status).toBe("skipped");
       expect(p.report.why).toBe("carousel");
       expect(reelCreates()).toHaveLength(0);
+      // James hears the carousel went, not that the week has no pairings.
+      const told = alerts.find((a) => /pairing reel skipped/.test(a.subject));
+      expect(told?.text).toMatch(/carousel went \(or is going\) out/);
+      expect(told?.text).not.toMatch(/no pairings/);
     });
 
     it("James's Don't post this one on the reel keeps the carousel home too", async () => {

@@ -248,7 +248,16 @@ export async function coolingParks(
     .from(socialPosts)
     .where(
       and(
-        inArray(socialPosts.status, LIVE),
+        // A pairing reel whose publish never answered may be up: its
+        // parks count (its carousel was skipped for it).
+        or(
+          inArray(socialPosts.status, LIVE),
+          and(
+            eq(socialPosts.kind, "reel"),
+            eq(socialPosts.status, "failed"),
+            sql`${socialPosts.report} ->> 'unconfirmed' = 'true'`,
+          ),
+        ),
         gte(socialPosts.slotDate, addDays(day, -7 * PARK_COOLDOWN_WEEKS)),
       ),
     );
@@ -2276,7 +2285,7 @@ export const PAIRING_GIVE_UP_MIN = 40;
 async function carouselGoes(
   slotDate: string,
   now: Date,
-): Promise<{ goes: true } | { goes: false; why: string }> {
+): Promise<{ goes: true; already?: boolean } | { goes: false; why: string }> {
   const [c] = await db
     .select()
     .from(socialPosts)
@@ -2288,6 +2297,9 @@ async function carouselGoes(
       ),
     );
   if (!c) return { goes: false, why: "there's no carousel this week" };
+  // Being made, going up or out: it went in the reel's place already.
+  if (["creating", "publishing", "published"].includes(c.status))
+    return { goes: true, already: true };
   if (c.status !== "queued")
     return { goes: false, why: `the carousel is ${c.status}` };
   if (tooLate(c, now))
@@ -2323,9 +2335,11 @@ async function tellReel(
     post,
     `pairing reel ${what}`,
     `${text}\n\n${
-      c.goes
-        ? "The park pairings carousel goes out in its place (at 7:45 pm, or at the next run if that's past), so the week still has its pairings."
-        : `The park pairings carousel won't go in its place (${c.why}), so there are no pairings on Instagram this week.`
+      c.goes && c.already
+        ? "The park pairings carousel went (or is going) out in its place, so the week has its pairings."
+        : c.goes
+          ? "The park pairings carousel goes out in its place (at 7:45 pm, or at the next run if that's past), so the week still has its pairings."
+          : `The park pairings carousel won't go in its place (${c.why}), so there are no pairings on Instagram this week.`
     }`,
   );
 }
@@ -2342,6 +2356,25 @@ async function skipReel(post: PostRow, why: SkipWhy, reason: string) {
     reason: reason.slice(0, 300),
     report: { ...reelReport(post.report), why },
   });
+}
+
+/**
+ * Did this post's current container or an earlier one go out (a publish
+ * whose answer was lost)? "unknown": one couldn't be read.
+ */
+async function reelWentOut(
+  post: PostRow,
+  o: GraphOpts,
+): Promise<"published" | "unknown" | "no"> {
+  if (post.containerId) {
+    try {
+      if ((await containerStatus(post.containerId, o)).code === "PUBLISHED")
+        return "published";
+    } catch {
+      return "unknown";
+    }
+  }
+  return earlierWentOut(post, o);
 }
 
 /**
@@ -2405,14 +2438,18 @@ async function reelStep(
       await reelPosted(post, null, o, notes);
       return;
     }
+    // Its publish was claimed, so a call may be in flight: it may still
+    // go up. Unconfirmed: never sent again, and (a pairing reel) its
+    // carousel stays home.
     await setPost(post.id, {
       status: "failed",
-      reason: `Reels mode turned ${mode} before it went out (Meta: ${status.code}). Not published.`,
+      reason: `Reels mode turned ${mode} while it was going up (Meta: ${status.code}). Not published by us.`,
+      report: { ...reelReport(post.report), unconfirmed: true },
     });
     await tellReel(
       post,
       "not sent",
-      `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Nothing went out.`,
+      `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Check @park_roulette: if it isn't up, nothing went out. Don't resend.`,
     );
     return;
   }
@@ -2427,6 +2464,40 @@ async function reelStep(
     const late =
       now.getTime() - post.publishAt.getTime() > PAIRING_GIVE_UP_MIN * 60_000;
     const off = mode === "off" && (post.status === "creating" || late);
+    if ((late || off) && post.status === "creating" && o) {
+      // Its containers first: one that went out (a publish whose answer
+      // was lost) is settled as out, which keeps the carousel home; one
+      // that can't be read waits (until 2 hours late: then it may be up).
+      const went = await reelWentOut(post, o);
+      if (went === "published") {
+        await setPost(post.id, {
+          status: "published",
+          publishedAt: new Date(),
+          reason: "Its container had gone out.",
+        });
+        await reelPosted(post, null, o, notes);
+        notes.push(`${post.id}: had gone out`);
+        return;
+      }
+      if (went === "unknown") {
+        if (!tooLate(post, now)) {
+          notes.push(`${post.id}: container unreadable; next run`);
+          return;
+        }
+        await setPost(post.id, {
+          status: "failed",
+          reason: "Its container's status still can't be read 2 hours later.",
+          report: { ...reelReport(post.report), unconfirmed: true },
+        });
+        await tellReel(
+          post,
+          "unconfirmed",
+          "The pairing reel's container status still can't be read 2 hours after its time. It may be up: check @park_roulette first. Don't resend.",
+          { now },
+        );
+        return;
+      }
+    }
     if (late || off) {
       const reason = off
         ? "Reels mode was off."
@@ -3135,7 +3206,11 @@ async function pairingWeekCheck(now: Date, notes: string[]) {
     alertLater({
       key: `social:pairing-reel-stuck:${today}`,
       subject: "Instagram pairing reel: not out yet at 9:30 pm",
-      text: `The pairing reel post (${reel.id}) is still ${reel.status} at 9:30 pm, and the publisher's last run tonight is ${lastRunTonight(today)}. Its publish hasn't answered: check @park_roulette first. Don't resend. The carousel waits while it may be up.`,
+      text: `The pairing reel post (${reel.id}) is still ${reel.status} at 9:30 pm, and the publisher's last run tonight is ${lastRunTonight(today)}. ${
+        reel.status === "publishing"
+          ? "Its publish hasn't answered: check @park_roulette first. Don't resend. The carousel waits while it may be up."
+          : "Its container's status can't be read, so it isn't given up yet (it may have gone out): check @park_roulette. The carousel waits until it's settled."
+      }`,
       everyMinutes: 24 * 60,
     });
   }

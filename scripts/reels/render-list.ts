@@ -287,14 +287,20 @@ export async function renderList(spec: ReelSpec, out: string) {
         SEAM,
       );
   const backdrop = cuts
-    ? cuts.flatMap((c) => [
-        // A clip shorter than its card loops (none is, today).
-        ...(seconds(fileOf(c.clip)) < c.frames / FPS
-          ? ["-stream_loop", "-1"]
-          : []),
-        "-i",
-        fileOf(c.clip),
-      ])
+    ? cuts.flatMap((c) => {
+        const len = seconds(fileOf(c.clip));
+        const need = c.frames / FPS;
+        // A clip used again starts later in (one card's length on, while
+        // it has room), so the same frames never come back.
+        const start = Math.max(0, Math.min(c.copy * need, len - need - 0.1));
+        return [
+          // A clip shorter than its card loops (none is, today).
+          ...(len < need ? ["-stream_loop", "-1"] : []),
+          ...(start > 0 ? ["-ss", start.toFixed(3)] : []),
+          "-i",
+          fileOf(c.clip),
+        ];
+      })
     : ["-i", clipFile];
   const nb = cuts ? cuts.length : 1;
   const inputs = [

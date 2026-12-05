@@ -60,7 +60,7 @@ export function postPanel(o: {
     action:
       o.reelStatus === "posted"
         ? ({ kind: "none" } as const)
-        : reelAction(o.post, o.now),
+        : reelAction(o.post, o.now, o.kind),
     ...details,
   };
 }

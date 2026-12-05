@@ -128,12 +128,27 @@ describe("the pairing reel's chip", () => {
     ).toEqual({ label: "Skipped: the pairs changed", color: "#e5432f" });
   });
 
-  it("can be tried again until 9:45 pm on its Wednesday", () => {
-    const failed = pairing({ status: "failed" });
-    expect(reelAction(failed, at("2026-12-17T05:30:00Z"))).toEqual({
+  it("is never offered Try again: its carousel goes in its place", () => {
+    for (const status of ["failed", "skipped", "dry_run"])
+      expect(
+        reelAction(pairing({ status }), at("2026-12-17T03:30:00Z"), "pairing"),
+      ).toEqual({ kind: "next-week" });
+    // Queued: still "Don't post this one".
+    expect(
+      reelAction(pairing(), at("2026-12-17T03:00:00Z"), "pairing"),
+    ).toEqual({ kind: "stop" });
+  });
+
+  it("a list reel's Try again lasts until the publisher's last run, 10:45 pm in summer", () => {
+    const failed = view({
+      status: "failed",
+      slotDate: "2027-06-10",
+      publishAt: at("2027-06-11T02:45:00Z"),
+    });
+    expect(reelAction(failed, at("2027-06-11T05:30:00Z"))).toEqual({
       kind: "retry",
     });
-    expect(reelAction(failed, at("2026-12-17T05:46:00Z"))).toEqual({
+    expect(reelAction(failed, at("2027-06-11T05:46:00Z"))).toEqual({
       kind: "next-week",
     });
   });

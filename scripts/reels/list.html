@@ -594,13 +594,23 @@
         transform: rotate(-1.5deg);
       }
       .pchip svg {
-        width: 60px;
-        height: 60px;
+        width: 56px;
+        height: 56px;
         display: block;
+      }
+      .pchip.walk svg {
+        width: 40px;
+        height: 40px;
+      }
+      /* the two frames after a card lands: its shadow thuds */
+      .pcard.thud .fill {
+        box-shadow: 3px 4px 0 #2b2a3355;
       }
       .ptrait {
         position: relative;
         z-index: 0;
+        /* no one word alone on the last line */
+        text-wrap: pretty;
         padding: 16px 24px 20px;
         font-weight: 600;
         font-size: 44px;
@@ -918,18 +928,20 @@
       // One pair's card. `deal` 0..1: dealt on top of the stack (dropped
       // a little and turned, settling on its own tilt), whole: never a
       // card that's still filling in.
-      function pcard(p, t, deal) {
-        const k = ease(deal);
-        const rot = p.tilt + 2 * (1 - k);
-        const move = `transform:translateY(${(-40 * (1 - k)).toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${(1 + 0.02 * (1 - k)).toFixed(3)})`;
+      function pcard(p, t, deal, thud = false) {
+        // Thrown from 160 px up, turned 9 degrees past its tilt and a
+        // little big, landing with a small overshoot.
+        const k = back(deal);
+        const rot = p.tilt + 9 * (1 - k);
+        const move = `transform:translateY(${(-160 * (1 - k)).toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${(1 + 0.05 * (1 - k)).toFixed(3)})`;
         const name = (s, cls) =>
           `<div class="pname ${cls}" data-lines="2">${named(s)}</div>`;
-        return `<div class="pcard" style="--pc:${p.color};${move}"><div class="fill"></div><div class="edge wob"></div>
+        return `<div class="pcard${thud ? " thud" : ""}" style="--pc:${p.color};${move}"><div class="fill"></div><div class="edge wob"></div>
           <div class="tape" style="right:40px;top:-22px;transform:rotate(${(p.tilt * -4).toFixed(1)}deg)"></div>
           <div class="pin">
             <div class="pnum">${p.n} of ${p.of}</div>
             <div class="pside"><div class="ic" style="transform:rotate(-6deg)">${icon(V.icon)}</div><div>${name(p.place, "place")}<div class="ptown">${esc(p.town)}</div></div></div>
-            <div class="ppath">${way(p.color)}<div class="pchip">${icon(p.walk ? "footprints" : "car")}<span>${esc(p.chip)}</span></div></div>
+            <div class="ppath">${way(p.color)}<div class="pchip ${p.walk ? "walk" : "drive"}">${icon(p.walk ? "footprints" : "car")}<span>${esc(p.chip)}</span></div></div>
             <div class="pside"><div class="ic" style="transform:rotate(5deg)">${icon(p.anchorIcon)}</div><div>${p.label ? `<div class="plabel">${esc(p.label).replace(" · ", "<br/>")}</div>` : ""}${name(p.park, "anchor")}</div></div>
             <div class="ptrait"><div class="fit" data-max="44" data-min="36" data-lines="3" data-more="4" data-lh="1.28">${named(p.line)}</div></div>
           </div></div>`;
@@ -941,7 +953,10 @@
         const p = V.pairs[P.n - 1];
         const prev = P.n > 1 && P.deal < 1 ? V.pairs[P.n - 2] : null;
         const enter = P.n === 1 ? clamp(P.t / 0.2) : 1;
-        return `<div class="dim"></div>${ptab(enter)}${prev ? pcard(prev, null, 1) : ""}${pcard(p, P.t, P.deal)}`;
+        // While it flies in it's clipped to the safe zone (a card thrown
+        // from above never draws under Instagram's header or buttons).
+        const card = pcard(p, P.t, P.deal, P.thud);
+        return `<div class="dim"></div>${ptab(enter)}${prev ? pcard(prev, null, 1) : ""}${P.deal < 1 ? `<div class="layer" style="clip-path:inset(262px 176px 364px 96px)">${card}</div>` : card}`;
       }
 
       // The end card, its card fading out in its last 0.3 s, so the

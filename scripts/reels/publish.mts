@@ -42,7 +42,7 @@
  *       that never went out (skipped, failed, a dry run, staged).
  *   publish.mts --auto --skip "<reason>" [--week <Monday>]
  *       no reel this week (a thin week): a skipped reel post says so.
- *   publish.mts --auto --at now [--week <Monday>] [--kind list|pairing]
+ *   publish.mts --auto --at now [--week <Monday>]
  *       the runbook: this week's reel post that never went out goes again
  *       at the next cron run, as it is.
  *
@@ -117,8 +117,12 @@ async function autoWithoutRender(args: string[]) {
   const kind = valueOf(args, "--kind") ?? "list";
   if (kind !== "list" && kind !== "pairing")
     fail('--kind is "list" or "pairing"');
-  if (kind === "pairing" && skip !== undefined)
-    fail("a pairing week with no reel needs no skip: its carousel goes");
+  // A pairing reel is never skipped or sent again by hand: when it can't
+  // go, its carousel goes in its place.
+  if (kind === "pairing")
+    fail(
+      "a pairing reel isn't skipped or sent again: when it can't go, its carousel goes in its place",
+    );
   const week =
     valueOf(args, "--week") ?? weekOfWeekend(comingWeekend(new Date()).from);
   if (!isMonday(week)) fail("--week is a Monday, YYYY-MM-DD");

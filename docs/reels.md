@@ -216,12 +216,15 @@ publish.mts --auto --at now` sends the same post at the next cron run
 - **Nothing for this week:** check `~/park-roulette-data/reels/status-*.json`
   and the logs on the Mac, then run `launchctl kickstart
 gui/$(id -u)/quest.parkroulette.reels-redraft`.
-- **The pairing reel** (Wednesday): there's nothing to rescue. If it
-  didn't go, the carousel did (or does at the next run). To send a
-  pairing reel that never went out while its carousel is still queued,
-  before 9:45 pm: **Try again**, or `bash scripts/reels/prod.sh
-publish.mts --auto --at now --kind pairing`. None made: `launchctl
-kickstart gui/$(id -u)/quest.parkroulette.reels-pairing` before 6 pm.
+- **The pairing reel** (Wednesday): there's nothing to rescue, and it's
+  never sent again (no Try again, and `--at now` refuses it): if it
+  didn't go, the carousel did (or does at the next run), unless the same
+  problem stops both. None made: `launchctl kickstart
+gui/$(id -u)/quest.parkroulette.reels-pairing` before 6 pm.
+- **A deploy on a Wednesday** that changes anything a pairing reel says
+  (`src/lib/reels/pairing.ts`, the carousel's caption or copy) makes that
+  week's queued reel differ from what its rows now make: it's skipped at
+  7:15 pm and the carousel goes. Deploy such changes another day.
 - **Stop reels now:** Off on /admin/reels (or `REELS_MODE=off` in
   Vercel, then redeploy), or **Don't post this one** for just this week.
   The Instagram kill switch stops everything.
@@ -527,23 +530,29 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   is out of date); every park still open on the map; every event still
   on, at the same time, place and title. Any problem skips the reel and
   the carousel goes (redrawn without a changed event, as before). The
-  caption's tags are asked again as the carousel's are (one that changed
-  drops); the video's words never change.
-- **The shape** (about 23 s for 4 pairs): the hook (2 s) leads with the
-  payoff in two short lines, what the grown-ups get and what the kids get
-  (`pairingHook`: "Coffee for you." or, in winter, "A warm cup for
-  you."; "Food trucks for you."; "A brewery stop for you."; "A treat for
-  you."; then "A playground", "Indoor play", "Something fun" or "Room to
-  play" "for them.", as the pairs allow), the yellow highlighter swiping
+  caption's tags are asked again as the carousel's are: one that changed,
+  or that Business Discovery couldn't answer just then, drops, and the
+  caption goes without it (only an unexpected error retries the tag
+  check at the next run); the video's words never change.
+- **The shape** (about 22 s for 4 pairs, never over 26 s): the hook
+  (2 s) leads with the payoff in two short lines of 8 words at most, what
+  the grown-ups get and what the kids get (`pairingHook`: "Coffee for
+  you." or, in winter, "Warm cups for you."; "Food trucks for you.";
+  "Brewery lunch for you."; "Treats for you."; then "Playgrounds",
+  "Indoor play", "Fun stuff" or "Play spots" "for them.", as the pairs
+  allow), the yellow highlighter swiping
   under the kids' word from 0.4 s, the kicker and the weekend's dates on
   a taped tab ("Park pairings · Dec 18–20", or "Rainy-day pairings"),
   and a pill with where ("4 spots in Bend"). The theme's doodle stamps on
   at 0 s, the "+" at 0.25 s and the kids' doodle at 0.45 s (scale 0.6 to
-  1 with a small overshoot). Then one card per pair, dealt on top of the
-  last (dropped 40 px and turned 2 degrees over 0.28 s, settling on its
-  own tilt: -1.5, +1, -0.5 degrees in turn), never an empty card between
-  them, under a "Park pairings" tab. Each holds 3.4 s plus 0.09 s a word
-  on it (4 to 6.5 s). A card: "2 of 4"; the theme's doodle, the place's
+  1 with a small overshoot). Then one card per pair, thrown on top of the
+  last (from 160 px up, turned 9 degrees past its tilt and 5% big,
+  landing over 0.28 s with a small overshoot and a two-frame shadow
+  "thud"; clipped to the safe zone while it flies; settling on its own
+  tilt: -1.5, +1, -0.5 degrees in turn), never an empty card between
+  them, under a "Park pairings" tab. Each holds 3 s plus 0.09 s a word on
+  it (4 to 6.5 s; past 26 s in all, every hold is squeezed by one share,
+  never below 3.6 s). A card: "2 of 4"; the theme's doodle, the place's
   name and its town; a dashed crayon path down to the anchor with the
   chip on it (sneaker prints and "6-minute walk", or the car and "Quick
   drive": our data has no drive minutes); the anchor's doodle, its label
@@ -556,8 +565,11 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   52); "Park" never sits alone on a line. The place's name drops a
   business suffix on screen ("Megaphone Coffee Company and Roastery" is
   "Megaphone Coffee"; "Company", "and Roastery", "Roasters", "Co.",
-  "Coffee House" is "Coffee") while two words are left; the caption keeps
-  the whole name. The card is sized to what it holds and centered under
+  "Coffee House" is "Coffee") and a branch's part of town ("Northwest
+  Crossing", "NWX", "Old Mill", "Downtown", "Eastside", "Westside",
+  "Midtown", "The Box Factory", a last "Bend") while two words are left;
+  the caption keeps the whole name. The line on its tinted card never
+  leaves one word alone on its last line. The card is sized to what it holds and centered under
   the tab. Each pair takes its own crayon (red, blue, green, purple,
   orange). Then the list reel's end card (3 s): "Save this for the
   weekend.", "Send it to a friend.", "New pairings every other
@@ -568,13 +580,15 @@ Claude step makes it (`src/lib/reels/pairing.ts`).
   way, `pickPairs`, and the spec is refused otherwise).
 - **B-roll:** the list reel's library, cut on each card's deal: the hook
   on the week's pairing clip (half the approved list away from that
-  week's list reel's), each card on the next approved clip in turn, and
-  the end card back on the hook's clip, so the replay lands on the same
-  scene (`brollCuts`).
+  week's list reel's), each card on the other approved clips in turn
+  (never the hook's, which the end card takes again, so the replay lands
+  on the same scene; a clip that comes back starts a card's length
+  later), `brollCuts`.
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
   the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
-  - the kids' doodle, a pill with what it is ("4 cafes + playgrounds",
-    never the dates, so it doesn't look stale on the grid) and the towns.
+  and the kids' doodle with a plus between them, a pill with what it is
+  ("4 coffee stops + playgrounds", "fun stuff" when an event is in it,
+  never the dates, so it doesn't look stale on the grid) and the towns.
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
   the carousel says "Comment PARK..." (a reel has no keyword DMs): the
   opener, the headline, the intro, each pair ("1. Thump Coffee + Farewell

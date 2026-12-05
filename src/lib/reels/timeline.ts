@@ -19,11 +19,11 @@ import type { ReelSpec } from "./spec";
  * List ("This weekend with kids"): the hook 3.0 s, each page 1.6 s plus
  * 1.5 s per event (5 s to 9.1 s), and the end card 4.5 s, at most 45 s.
  *
- * Pairing (the park pairings): the hook 2 s, each pair 3.4 s plus 0.09 s
- * a word on its card (4 to 6.5 s; the next card is dealt on top of the
- * last over its first 0.28 s), and the end card 3 s (its card fades in
- * the last 0.3 s, so the replay's cut to the hook is soft): about 23 s
- * for 4 pairs.
+ * Pairing (the park pairings): the hook 2 s, each pair 3 s plus 0.09 s
+ * a word on its card (4 to 6.5 s, squeezed to keep the reel within 26 s;
+ * the next card is dealt on top of the last over its first 0.28 s), and
+ * the end card 3 s (its card fades in the last 0.3 s, so the replay's
+ * cut to the hook is soft): about 22 s for 4 pairs.
  */
 
 export const FPS = 30;
@@ -118,7 +118,7 @@ export type FrameState =
    * and the cover.
    */
   | { screen: "phook"; t: number }
-  | { screen: "ppair"; n: number; t: number; deal: number }
+  | { screen: "ppair"; n: number; t: number; deal: number; thud: boolean }
   | { screen: "pend"; t: number; fade: number }
   | { screen: "pcover" };
 
@@ -206,6 +206,8 @@ function pairingState(beat: Beat, i: number): FrameState {
       n: beat.n,
       t,
       deal: +ramp(i, 0, sec(PAIRING.dealSeconds)).toFixed(3),
+      // The two frames after it lands: its shadow thuds.
+      thud: i >= sec(PAIRING.dealSeconds) && i < sec(PAIRING.dealSeconds) + 2,
     };
   if (beat.kind === "end")
     return {
