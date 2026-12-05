@@ -5,7 +5,7 @@ import raw from "../../data/park-profiles.json";
  * Signature traits per park (data/park-profiles.json): the 2 to 5 things
  * that make a parent pick this playground over the one down the street
  * (a pirate ship, a creek, an all-abilities design, a sledding hill).
- * Social park posts and the newsletter lead with them instead of a
+ * Social posts and the newsletter lead with them instead of a
  * generic feature list. Pure: no server imports.
  *
  * Every trait is our own words, with 1 to 4 curated `keys`: the
@@ -44,7 +44,7 @@ export const TRAIT_SOURCES = [
   "google_places",
 ] as const;
 
-/** Kinds that never count toward a park post, and never back a claim. */
+/** Kinds that never count toward featuring a park, and never back a claim. */
 export const CONTEXT_KINDS: ReadonlySet<TraitKind> = new Set([
   "nearby",
   "history",
@@ -144,7 +144,7 @@ export const ProfilesFile = z.record(
 const parsed = ProfilesFile.safeParse(raw);
 /**
  * Why the bundled profiles didn't parse, or null. At runtime a bad file
- * means no profiles (no park posts) and an alert, never a crash; CI's
+ * means no profiles (no park pairings) and an alert, never a crash; CI's
  * strict parse test is the real gate.
  */
 export const PROFILES_ERROR: string | null = parsed.success
@@ -158,7 +158,7 @@ export const PROFILES: ReadonlyMap<string, ParkProfile> = new Map(
   parsed.success ? Object.entries(parsed.data) : [],
 );
 
-/** A park post needs traits of this many distinct kinds (context kinds aside). */
+/** A featured park needs traits of this many distinct kinds (context kinds aside). */
 export const MIN_POST_TRAITS = 2;
 /** A google_places trait counts this long after it was verified. */
 export const GOOGLE_TRAIT_MONTHS = 12;

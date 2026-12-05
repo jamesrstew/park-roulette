@@ -1,6 +1,7 @@
 import "server-only";
 import { put } from "@vercel/blob";
 import { STORY, mediaPath, type SlideSpec } from "./model";
+import type { SlidePhoto } from "@/components/social/Slides";
 import { sha256, slidePng, toJpeg } from "./render";
 
 /**
@@ -19,13 +20,14 @@ export type FrameFile = {
 };
 
 /**
- * Slide `i` as a Story frame JPEG. `photo` is the checked photo's data:
- * URL, or null for the crayon card (no photo, no credit).
+ * Slide `i` as a Story frame JPEG. `photo` is the checked photo, cut for
+ * the Story frame's box (render.tsx loadSlidePhoto), or null for the
+ * crayon card (no photo, no credit).
  */
 export async function renderFrame(
   slides: SlideSpec[],
   i: number,
-  photo: string | null,
+  photo: SlidePhoto | null,
 ): Promise<{ bytes: Buffer; file: FrameFile }> {
   const bytes = await toJpeg(await slidePng(slides, i, photo, "story"));
   return { bytes, file: { sha: sha256(bytes), ext: "jpg", ...STORY } };

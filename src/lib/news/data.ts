@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   newsIssues,
@@ -9,11 +9,12 @@ import {
   newsSettings,
   parkChanges,
   parks,
+  socialPosts,
 } from "@/db/schema";
 import { fixLine } from "@/lib/fix-words";
 import { CATALOG } from "./catalog";
 import { shownSubject } from "./template";
-import type { PickPark, SentIssue } from "./cooldowns";
+import { instagramParks, type PickPark, type SentIssue } from "./cooldowns";
 import { IssueSchema } from "./issue";
 import type { Plan } from "./plan-types";
 import { SITE_URL } from "@/lib/site";
@@ -84,6 +85,34 @@ export async function loadHistory(before: string): Promise<SentIssue[]> {
     const body = IssueSchema.safeParse(r.body);
     return body.success ? [{ issueDate: r.issueDate, body: body.data }] : [];
   });
+}
+
+/**
+ * Parks in Instagram posts and reels slotted in the 7 days before this
+ * issue, queued or out (cooldowns.ts instagramParks): last week's teaser
+ * and Story, the park pairings, Unpack park items and the reels' parks.
+ * The Wheel Pick gives way to them (softly, within its ring).
+ */
+export async function recentInstagramParks(
+  issueDate: string,
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ kind: socialPosts.kind, spec: socialPosts.spec })
+    .from(socialPosts)
+    .where(
+      and(
+        inArray(socialPosts.status, [
+          "queued",
+          "creating",
+          "publishing",
+          "published",
+          "dry_run",
+        ]),
+        gte(socialPosts.slotDate, addDays(issueDate, -7)),
+        lt(socialPosts.slotDate, issueDate),
+      ),
+    );
+  return instagramParks(rows);
 }
 
 /** When the last issue went out (deltas start there). */

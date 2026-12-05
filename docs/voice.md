@@ -72,7 +72,7 @@ Use town names, not "the area": Bend, Redmond, Sisters, Madras, Prineville, La P
 
 Our readers live here. Don't introduce a place they already know, and do introduce the ones they haven't found yet.
 
-The plans for the Thursday email and the Instagram park post carry a familiarity tier for each place they offer: how well known it is to a Bend reader (`staple`, `known`, `discovery`, or null for unknown). Code reads it from Google when the plan is made, with a regional bar (a big Redmond park is as well known as a big Bend one; Sisters and Sunriver need more, since visitors review them), and nudges it toward staple when lots of our own families have stamped the park. A few civic staples Google under-reviews (the Central Library, Juniper Swim & Fitness) are marked by hand. It's never stored and never shown: it only chooses our words.
+The plan for the Thursday email carries a familiarity tier for each place they offer: how well known it is to a Bend reader (`staple`, `known`, `discovery`, or null for unknown). Code reads it from Google when the plan is made, with a regional bar (a big Redmond park is as well known as a big Bend one; Sisters and Sunriver need more, since visitors review them), and nudges it toward staple when lots of our own families have stamped the park. A few civic staples Google under-reviews (the Central Library, Juniper Swim & Fitness) are marked by hand. It's never stored and never shown: it only chooses our words.
 
 | Tier      | What to do                                                                                                                                            | Do                                                                                      | Don't                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -85,12 +85,12 @@ The plans for the Thursday email and the Instagram park post carry a familiarity
 
 **Never at any tier** (telling instead of showing): "you know Pine Nursery," "needs no introduction," "an old favorite," "a classic," "everyone's been." The checkers warn on these.
 
-The email checker fails a full check or a draft that introduces a staple, quoting the sentence and the fix; the Instagram checker refuses it on a staple's park post. Neither checks a place whose tier is unknown, and the 7 am send never checks it, so a missing tier never stops a send.
+The email checker fails a full check or a draft that introduces a staple, quoting the sentence and the fix. It doesn't check a place whose tier is unknown, and the 7 am send never checks it, so a missing tier never stops a send.
 
 By channel:
 
 - **Thursday email:** staples get this weekend's reason or one detail from the plan (a change only when the plan or Heads up has it).
-- **Instagram park post:** a staple leads with the trait that fits this season; a discovery says where it is (its neighborhood trait) and what it has. The park post refuses events, days and superlatives, so never "this weekend," "what changed" or "worth the drive."
+- **Instagram:** one park a week (December 2026). The Wheel Pick is the week's only single-park feature, as Thursday's teaser and Friday's Story, made by code from the sent email's words, so its familiarity rules are the email's. There is no Monday park post.
 - **Friday text:** assembled by code and never introduces a place ("we'd head to" or "we'd try"), so it needs no tiers. Carousel items only use words from each place's own record, so they can't introduce anything either.
 
 ## Weather talk

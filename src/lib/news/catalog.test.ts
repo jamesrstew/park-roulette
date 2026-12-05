@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { allowedLink, CATALOG, seasonalDefault } from "./catalog";
+import {
+  allowedLink,
+  CATALOG,
+  emailPhoto,
+  seasonalDefault,
+  socialPhoto,
+} from "./catalog";
+import { PhotoSchema } from "./issue";
 
 describe("news catalog", () => {
   it("parses, with unique ids and allowlisted links", () => {
@@ -31,6 +38,51 @@ describe("news catalog", () => {
       seasonalDefault("The splash pad is off for the season", 7, d),
     ).toBeNull();
     expect(seasonalDefault("New swings went in", 11, d)).toBeNull();
+  });
+});
+
+describe("park photos: a light copy for the email, the full size for Instagram", () => {
+  const photos = CATALOG.parks.flatMap((p) =>
+    p.photo ? [{ slug: p.slug, photo: p.photo }] : [],
+  );
+  it("keeps the email on copies 1920 px wide at most", () => {
+    for (const { slug, photo } of photos)
+      expect(photo.width, slug).toBeLessThanOrEqual(1920);
+  });
+  it("gives Instagram the same picture, bigger, from the same site", () => {
+    for (const { slug, photo } of photos) {
+      const full = photo.full;
+      if (!full) continue;
+      expect(new URL(full.src).hostname, slug).toBe(
+        new URL(photo.src).hostname,
+      );
+      expect(full.width, slug).toBeGreaterThan(photo.width);
+      // The same picture: the same shape, give or take WordPress's rounding.
+      expect(
+        Math.abs(full.width / full.height - photo.width / photo.height),
+        slug,
+      ).toBeLessThan(0.01);
+    }
+    // Most photos have a full-size file now; the genuinely small ones
+    // (Ponderosa, Farewell Bend) and the 1920 px ones don't.
+    expect(photos.filter((p) => p.photo.full).length).toBeGreaterThanOrEqual(
+      35,
+    );
+    const ponderosa = photos.find((p) => p.slug === "ponderosa-park-bend")!;
+    expect(socialPhoto(ponderosa.photo)).toEqual({
+      src: ponderosa.photo.src,
+      width: 640,
+      height: 429,
+    });
+  });
+  it("hands the issue the email's copy only (its photo shape is strict)", () => {
+    const larkspur = photos.find((p) => p.slug === "larkspur-park-bend")!;
+    const e = emailPhoto(larkspur.photo)!;
+    expect(e).not.toHaveProperty("full");
+    expect(e.src).toMatch(/-1024x685\.jpg$/);
+    expect(PhotoSchema.safeParse(e).success).toBe(true);
+    expect(socialPhoto(larkspur.photo).src).toMatch(/Larkspur-2\.jpg$/);
+    expect(emailPhoto(undefined)).toBeNull();
   });
 });
 

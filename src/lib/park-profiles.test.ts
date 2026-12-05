@@ -26,7 +26,6 @@ import {
   traitIn,
   words,
 } from "./park-profiles";
-import { postCandidates } from "./social/candidates";
 import { unbackedClaims } from "./social/validate";
 
 const ALL = parks as {
@@ -124,7 +123,7 @@ describe("data/park-profiles.json", () => {
       for (const t of p.traits)
         if (t.source === "google_places") expect(t.evidence).toEqual([]);
   });
-  it("has enough parks for a park post in summer and in winter", () => {
+  it("has enough parks for a park pairing in summer and in winter", () => {
     for (const month of [1, 7]) {
       const ready = [...PROFILES.values()].filter(
         (p) => postKinds(p, month) >= MIN_POST_TRAITS,
@@ -676,18 +675,8 @@ describe("which traits count", () => {
   });
 });
 
-describe("park-post candidates", () => {
-  const info = (slug: string) => ({
-    slug,
-    name: slug,
-    city: "Bend",
-    address: null,
-    status: "active",
-    approved: true,
-    play: "playground",
-    features: ["swings"],
-  });
-  it("only picks parks with 2 or more distinct in-season kinds (fixture data)", () => {
+describe("parks with enough traits to feature", () => {
+  it("count 2 or more distinct in-season kinds (fixture data)", () => {
     const creek = trait({ text: "A creek", keys: ["creek"], kind: "water" });
     const profiles = new Map<string, ParkProfile>([
       ["two-kinds", profile([trait(), creek])],
@@ -715,17 +704,11 @@ describe("park-post candidates", () => {
         ]),
       ],
     ]);
-    const all = new Map([...profiles.keys(), "none"].map((s) => [s, info(s)]));
     const pick = (month: number) =>
-      postCandidates(
-        all,
-        new Set(),
-        new Set(),
-        () => false,
-        "2026-11-23",
-        profiles,
-        month,
-      ).sort();
+      [...profiles]
+        .filter(([, p]) => postKinds(p, month) >= MIN_POST_TRAITS)
+        .map(([slug]) => slug)
+        .sort();
     expect(pick(11)).toEqual(["two-kinds"]);
     expect(pick(7)).toEqual(["summer", "two-kinds"]);
   });

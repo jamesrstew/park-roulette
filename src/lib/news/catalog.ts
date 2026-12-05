@@ -209,6 +209,43 @@ const Break = z.object({
   verified: z.boolean(),
 });
 
+/**
+ * A catalog park photo. `src` is the copy the email shows (about 1024 px
+ * wide: an email never loads a multi-MB original). `full` is the same
+ * picture at full size, for Instagram, which draws it into 1080 px slides;
+ * without it Instagram uses `src`. The people check looks at the file
+ * Instagram draws (socialPhoto).
+ */
+const CatalogPhoto = PhotoSchema.extend({
+  full: z
+    .strictObject({
+      src: Url,
+      width: z.number().int().min(200).max(8000),
+      height: z.number().int().min(100).max(8000),
+    })
+    .optional(),
+});
+export type CatalogPhoto = z.infer<typeof CatalogPhoto>;
+
+/** The file Instagram draws for a catalog photo: its full size, else `src`. */
+export function socialPhoto(p: CatalogPhoto): {
+  src: string;
+  width: number;
+  height: number;
+} {
+  return p.full ?? { src: p.src, width: p.width, height: p.height };
+}
+
+/** The photo as the issue carries it: the email's copy, no `full`. */
+export function emailPhoto(
+  p: CatalogPhoto | undefined,
+): z.infer<typeof PhotoSchema> | null {
+  if (!p) return null;
+  const out = { ...p };
+  delete out.full;
+  return out;
+}
+
 const ParkHint = z.object({
   slug: z.string(),
   /** Paths get cleared after snow (a good Wheel Pick on a snowy week). */
@@ -225,7 +262,7 @@ const ParkHint = z.object({
    * A photo the plan can offer for this park (bendparksandrec.org's own
    * image for the park, or Wikimedia Commons). Checked again at send time.
    */
-  photo: PhotoSchema.optional(),
+  photo: CatalogPhoto.optional(),
 });
 
 export const CatalogSchema = z.object({
@@ -362,6 +399,20 @@ export type SeasonMonth = z.infer<typeof SeasonMonth>;
 export type SeasonThemes = z.infer<typeof SeasonThemes>;
 
 export const CATALOG: Catalog = CatalogSchema.parse(raw);
+
+/** Every URL of each catalog picture, by any one of them (src, full). */
+const PICTURES = new Map<string, string[]>(
+  CATALOG.parks.flatMap((p) => {
+    if (!p.photo) return [];
+    const urls = [...new Set([p.photo.src, socialPhoto(p.photo).src])];
+    return urls.map((u) => [u, urls] as const);
+  }),
+);
+
+/** Every size of the catalog picture at this URL (just the URL otherwise). */
+export function photoUrls(src: string): string[] {
+  return PICTURES.get(src) ?? [src];
+}
 
 /** Parks closed for now (construction, a renovation): never in a post or a pick. */
 export const isClosedPark = (slug: string, catalog: Catalog = CATALOG) =>

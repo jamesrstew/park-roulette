@@ -833,7 +833,8 @@ export function pairScore(
   // Winter: short outings first (a walk, not a drive).
   if (winter && a.walk) s += 0.5;
   s += park.kinds * 0.25;
-  // A park on Instagram lately (a park post, or a recent pairing) gives way.
+  // A park on Instagram lately (a past Wheel Pick's teaser, or a recent
+  // pairing) gives way.
   if (park.cooling) s -= 0.9;
   // Winter: shade and splash are no draw; a trait that works in the cold is.
   if (winter && park.traitKind === "shade") s -= 0.3;

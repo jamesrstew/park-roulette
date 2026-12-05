@@ -4,6 +4,7 @@ import { PROFILES } from "@/lib/park-profiles";
 import type { Catalog } from "./catalog";
 import { CATALOG } from "./catalog";
 import {
+  instagramParks,
   type PickPark,
   RING_REASONS,
   type SentIssue,
@@ -140,6 +141,43 @@ describe("the Wheel Pick, Bend first", () => {
     expect(wheelPick(parks, all, "2026-12-03", [], noHints)?.park.slug).toBe(
       "far-madras",
     );
+  });
+
+  it("one park a week: skips a park Instagram just featured, but never leaves Bend for it", () => {
+    const two = [park("a-bend", "Bend"), park("b-bend", "Bend")];
+    for (const date of DATES) {
+      const r = wheelPick(two, [], date, [], noHints, {
+        onInstagram: new Set(["a-bend"]),
+      });
+      expect(r?.park.slug).toBe("b-bend");
+    }
+    // The only Bend park left was on Instagram: still Bend, not Redmond.
+    const one = [park("a-bend", "Bend"), park("x-redmond", "Redmond")];
+    expect(
+      wheelPick(one, [], "2026-12-10", [], noHints, {
+        onInstagram: new Set(["a-bend"]),
+      })?.park.slug,
+    ).toBe("a-bend");
+    // What Instagram featured: a post's parks, a reel's park items.
+    expect(
+      [
+        ...instagramParks([
+          { kind: "mashup", spec: { facts: { parks: ["a-bend"] } } },
+          {
+            kind: "reel",
+            spec: {
+              items: [
+                { kind: "park", slug: "b-bend" },
+                { kind: "venue", slug: "museum" },
+                { slug: "c-bend" },
+              ],
+            },
+          },
+          { kind: "at_home", spec: { facts: { parks: [] } } },
+          { kind: "reel", spec: null },
+        ]),
+      ].sort(),
+    ).toEqual(["a-bend", "b-bend", "c-bend"]);
   });
 
   it("never leaves Bend for the weather", () => {

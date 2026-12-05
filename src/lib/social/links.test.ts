@@ -8,7 +8,9 @@ import {
   PENDING_POST_LINK,
   type PhotoVerdicts,
   type PublicRow,
+  photoClear,
   publicMedia,
+  verdictsOf,
   withPostLink,
 } from "./links";
 import type { PostSpec } from "./model";
@@ -72,6 +74,57 @@ const cleared: PhotoVerdicts = {
   clear: new Set([`${PHOTO.src} ${PHOTO.sha256}`]),
   flagged: new Set(),
 };
+
+describe("the people check's verdicts, read one way", () => {
+  const FULL =
+    "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2.jpg";
+  const EMAIL =
+    "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2-1024x685.jpg";
+  const row = (o: {
+    src: string;
+    verdict: string;
+    at: string;
+    stale?: boolean;
+    method?: string | null;
+  }) => ({
+    src: o.src,
+    sha256: "d".repeat(64),
+    verdict: o.verdict,
+    checkedAt: new Date(o.at),
+    staleAt: o.stale ? new Date(o.at) : null,
+    method: o.method === undefined ? "full" : o.method,
+  });
+  const ref = { src: FULL, sha256: "d".repeat(64) };
+  it("a flag on either size flags both", () => {
+    const v = verdictsOf([
+      row({ src: FULL, verdict: "clear", at: "2026-12-08" }),
+      row({ src: EMAIL, verdict: "people", at: "2026-11-20" }),
+    ]);
+    expect(v.flagged.has(FULL)).toBe(true);
+    expect(photoClear(ref, v)).toBe(false);
+  });
+  it("to draw, a clear counts only from a full-size look, and while its bytes load", () => {
+    const old = [
+      row({ src: FULL, verdict: "clear", at: "2026-12-01", method: null }),
+    ];
+    // Slides already out keep their clear; a new drawing doesn't.
+    expect(photoClear(ref, verdictsOf(old))).toBe(true);
+    expect(photoClear(ref, verdictsOf(old, { draw: true }))).toBe(false);
+    // The full-size look counts at once, whatever the date.
+    const fresh = [row({ src: FULL, verdict: "clear", at: "2026-12-06" })];
+    expect(photoClear(ref, verdictsOf(fresh, { draw: true }))).toBe(true);
+    const swapped = [
+      row({ src: FULL, verdict: "clear", at: "2026-12-06", stale: true }),
+    ];
+    expect(photoClear(ref, verdictsOf(swapped, { draw: true }))).toBe(false);
+    // A flag from an older look still counts.
+    const flaggedOld = [
+      ...fresh,
+      row({ src: EMAIL, verdict: "unsure", at: "2026-11-01", method: null }),
+    ];
+    expect(photoClear(ref, verdictsOf(flaggedOld, { draw: true }))).toBe(false);
+  });
+});
 
 describe("where a post leads", () => {
   it("goes straight to the one place, else the post's own page", () => {

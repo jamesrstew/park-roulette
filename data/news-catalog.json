@@ -689,11 +689,16 @@
     {
       "slug": "awbrey-village-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Awbrey_Village_park-5-e1650929239677.jpg",
-        "width": 3872,
-        "height": 2119,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Awbrey_Village_park-5-e1650929239677-1024x560.jpg",
+        "width": 1024,
+        "height": 560,
         "alt": "Awbrey Village Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/awbrey-village-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/awbrey-village-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Awbrey_Village_park-5-e1650929239677.jpg",
+          "width": 3872,
+          "height": 2119
+        }
       }
     },
     {
@@ -703,7 +708,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Blakely Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/blakely-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/blakely-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Blakely-Park-091814-00106-1.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -713,7 +723,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Boyd Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/boyd-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/boyd-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Boyd-Acres-Park-091814-12.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -723,7 +738,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Canal Row Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/canal-row-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/canal-row-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Canal-Row-Park-in-Bend-Oregon.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -736,27 +756,42 @@
         "width": 1024,
         "height": 685,
         "alt": "Columbia Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/columbia-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/columbia-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Columbia-Park-Ship-051211-10.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "compass-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Compass-Park-42.jpg",
-        "width": 3872,
-        "height": 2592,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Compass-Park-42-1024x685.jpg",
+        "width": 1024,
+        "height": 685,
         "alt": "Compass Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/compass-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/compass-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Compass-Park-42.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "drake-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2022/11/Drake-Park-052521-06.jpg",
-        "width": 3968,
-        "height": 2976,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2022/11/Drake-Park-052521-06-1024x768.jpg",
+        "width": 1024,
+        "height": 768,
         "alt": "Drake Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/drake-park-and-mirror-pond/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/drake-park-and-mirror-pond/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2022/11/Drake-Park-052521-06.jpg",
+          "width": 3968,
+          "height": 2976
+        }
       }
     },
     {
@@ -766,7 +801,12 @@
         "width": 1024,
         "height": 683,
         "alt": "Empire Crossing Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/empire-crossing-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/empire-crossing-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2020/11/Empire-Crossing-Park-090220-63.jpg",
+          "width": 5472,
+          "height": 3648
+        }
       }
     },
     {
@@ -788,7 +828,12 @@
         "width": 1024,
         "height": 685,
         "alt": "First Street Rapids Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/first-street-rapids-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/first-street-rapids-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/First-Street-Rapids.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -798,17 +843,27 @@
         "width": 1024,
         "height": 685,
         "alt": "Foxborough Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/foxborough-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/foxborough-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Foxborough-park-3.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "gardenside-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Gardenside-Park-Fall-101223-26.jpg",
-        "width": 5184,
-        "height": 3456,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Gardenside-Park-Fall-101223-26-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Gardenside Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/gardenside-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/gardenside-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Gardenside-Park-Fall-101223-26.jpg",
+          "width": 5184,
+          "height": 3456
+        }
       }
     },
     {
@@ -818,17 +873,27 @@
         "width": 450,
         "height": 300,
         "alt": "Goodrich Pasture Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/goodrich-pasture-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/goodrich-pasture-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2021/06/Goodrich-Park-062521-63-scaled.jpg",
+          "width": 2560,
+          "height": 1707
+        }
       }
     },
     {
       "slug": "harmon-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harmon-Park-101623-2.jpg",
-        "width": 5184,
-        "height": 3456,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harmon-Park-101623-2-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Harmon Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/harmon-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/harmon-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harmon-Park-101623-2.jpg",
+          "width": 5184,
+          "height": 3456
+        }
       }
     },
     {
@@ -838,7 +903,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Harvest Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/harvest-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/harvest-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harvest-Park-11.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -848,37 +918,57 @@
         "width": 1024,
         "height": 685,
         "alt": "Hollygrape Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/hollygrape-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/hollygrape-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Hollygrape-Park-091814-00132.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "jaycee-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Jaycee-Park-091814-11.jpg",
-        "width": 5184,
-        "height": 3456,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Jaycee-Park-091814-11-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Jaycee Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/jaycee-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/jaycee-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Jaycee-Park-091814-11.jpg",
+          "width": 5184,
+          "height": 3456
+        }
       }
     },
     {
       "slug": "juniper-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Juniper-Park-062222-04-e1657563618265.jpg",
-        "width": 4032,
-        "height": 2691,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Juniper-Park-062222-04-e1657563618265-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Juniper Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/juniper-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/juniper-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Juniper-Park-062222-04-e1657563618265.jpg",
+          "width": 4032,
+          "height": 2691
+        }
       }
     },
     {
       "slug": "kiwanis-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Kiwanis-Park-_-92314-14.jpg",
-        "width": 3872,
-        "height": 2592,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Kiwanis-Park-_-92314-14-1024x685.jpg",
+        "width": 1024,
+        "height": 685,
         "alt": "Kiwanis Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/kiwanis-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/kiwanis-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Kiwanis-Park-_-92314-14.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -888,7 +978,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Larkspur Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/larkspur-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/larkspur-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -918,27 +1013,42 @@
         "width": 1024,
         "height": 685,
         "alt": "Mountain View Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/mountain-view-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/mountain-view-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Mountain-View-Park-_-92314-27.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "northpointe-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2019/04/Northpointe-Park-063022-24.jpg",
-        "width": 5472,
-        "height": 3648,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2019/04/Northpointe-Park-063022-24-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Northpointe Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/northpointe-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/northpointe-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2019/04/Northpointe-Park-063022-24.jpg",
+          "width": 5472,
+          "height": 3648
+        }
       }
     },
     {
       "slug": "orchard-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/IMG_4970.jpg",
-        "width": 5184,
-        "height": 3456,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/IMG_4970-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Orchard Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/orchard-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/orchard-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/IMG_4970.jpg",
+          "width": 5184,
+          "height": 3456
+        }
       }
     },
     {
@@ -948,7 +1058,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Overturf Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/overturf-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/overturf-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Overturf-Park-92.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -958,7 +1073,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Pilot Butte Neighborhood Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/pilot-butte-neighborhood-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/pilot-butte-neighborhood-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Pilot-Butte-Community-Park_92314-5.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -966,21 +1086,31 @@
       "snow_ok": true,
       "note": "Bend Park and Rec clears the paved loop after 2 inches or more of snow.",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/PN2-e1710191877764.jpg",
-        "width": 2560,
-        "height": 1659,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/PN2-e1710191877764-1024x664.jpg",
+        "width": 1024,
+        "height": 664,
         "alt": "Pine Nursery Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/pine-nursery-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/pine-nursery-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/PN2-e1710191877764.jpg",
+          "width": 2560,
+          "height": 1659
+        }
       }
     },
     {
       "slug": "pine-ridge-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Pine-Ridge-_-92314-3.jpg",
-        "width": 3872,
-        "height": 2592,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Pine-Ridge-_-92314-3-1024x685.jpg",
+        "width": 1024,
+        "height": 685,
         "alt": "Pine Ridge Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/pine-ridge-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/pine-ridge-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Pine-Ridge-_-92314-3.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1000,7 +1130,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Providence Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/providence-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/providence-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Providence-Park-_-92314-1.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1010,7 +1145,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Quail Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/quail-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/quail-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Quail-Park-40.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1020,17 +1160,27 @@
         "width": 1024,
         "height": 685,
         "alt": "Rockridge Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/rockridge-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/rockridge-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Rockridge-Community-Park-1.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "sawyer-uplands-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sawyer-Upland.jpg",
-        "width": 3072,
-        "height": 2048,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sawyer-Upland-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Sawyer Uplands Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/sawyer-uplands-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/sawyer-uplands-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sawyer-Upland.jpg",
+          "width": 3072,
+          "height": 2048
+        }
       }
     },
     {
@@ -1040,7 +1190,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Skyline Sports Complex in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/skyline-sports-complex/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/skyline-sports-complex/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2017/06/Skyline-Sport.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1050,7 +1205,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Stover Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/stover-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/stover-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Stover-Park.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1060,7 +1220,12 @@
         "width": 1024,
         "height": 685,
         "alt": "Sun Meadow Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/sun-meadow-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/sun-meadow-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sun-Meadow-Park-091814-12.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
@@ -1069,11 +1234,16 @@
       "closed": true,
       "note": "Playground closed for renovation until late spring 2027 (Bend Park and Rec).",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sylvan-Park-1-e1712683247297.jpg",
-        "width": 3872,
-        "height": 2560,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sylvan-Park-1-e1712683247297-1024x677.jpg",
+        "width": 1024,
+        "height": 677,
         "alt": "Sylvan Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/sylvan-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/sylvan-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Sylvan-Park-1-e1712683247297.jpg",
+          "width": 3872,
+          "height": 2560
+        }
       }
     },
     {
@@ -1083,27 +1253,42 @@
         "width": 1024,
         "height": 685,
         "alt": "Three Pines Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/three-pines-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/three-pines-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Three-Pines-Park-in-Bend-Oregon.jpg",
+          "width": 3872,
+          "height": 2592
+        }
       }
     },
     {
       "slug": "wildflower-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Wildflower-Park-090623-06-e1713894529268.jpg",
-        "width": 4032,
-        "height": 2688,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Wildflower-Park-090623-06-e1713894529268-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Wildflower Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/wildflower-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/wildflower-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Wildflower-Park-090623-06-e1713894529268.jpg",
+          "width": 4032,
+          "height": 2688
+        }
       }
     },
     {
       "slug": "woodriver-park-bend",
       "photo": {
-        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Woodriver-Park-091323-13.jpg",
-        "width": 5184,
-        "height": 3456,
+        "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Woodriver-Park-091323-13-1024x683.jpg",
+        "width": 1024,
+        "height": 683,
         "alt": "Woodriver Park in Bend",
-        "sourceUrl": "https://www.bendparksandrec.org/park/woodriver-park/"
+        "sourceUrl": "https://www.bendparksandrec.org/park/woodriver-park/",
+        "full": {
+          "src": "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Woodriver-Park-091323-13.jpg",
+          "width": 5184,
+          "height": 3456
+        }
       }
     }
   ],

@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PhotoRef, PostSpec, SlideSpec } from "./model";
 
 /**
  * The Instagram publisher, drafts, the code posts and keyword DMs against a
@@ -15,23 +16,34 @@ vi.mock("@/lib/alerts", () => ({
     alerts.push(a),
   sendAlert: async () => {},
 }));
-/** What the stub renderer was asked to draw (photos per slide). */
+/** What the stub renderer was asked to draw (each slide's photo src). */
 const drawn: (string | null)[][] = [];
 let photoLoads = true;
+/** The stub photo, cut for its box, as render.tsx loadPhoto returns it. */
+const PHOTO = { src: "data:image/jpeg;base64,AA", width: 890, height: 560 };
+/** The photo the stubs hand back (a test can make it small). */
+let stubPhoto = PHOTO;
+/** The URLs photoHash was asked about, in order. */
+const hashed: string[] = [];
+/** What a photo URL serves now (render.tsx photoHash); null: no answer. */
+let servedSha: string | null = null;
 /** Runs inside the stub storeMedia (null: nothing). */
 let onStore: (() => Promise<void>) | null = null;
 vi.mock("./render", () => ({
-  loadPhoto: async (ref: unknown) =>
-    ref && photoLoads ? "data:image/jpeg;base64,AA" : null,
+  loadPhoto: async (ref: unknown) => (ref && photoLoads ? stubPhoto : null),
+  loadSlidePhoto: async (_s: unknown, _i: number, _f: string, ref: unknown) =>
+    ref && photoLoads ? stubPhoto : null,
   photosFor: async (spec: { slides: { photo?: unknown }[] }) =>
-    spec.slides.map((s) =>
-      s.photo && photoLoads ? "data:image/jpeg;base64,AA" : null,
-    ),
+    spec.slides.map((s) => (s.photo && photoLoads ? stubPhoto : null)),
+  photoHash: async (src: string) => {
+    hashed.push(src);
+    return servedSha;
+  },
   renderPost: async (
     spec: { slides: unknown[] },
-    photos: (string | null)[] = [],
+    photos: ({ src: string } | null)[] = [],
   ) => {
-    drawn.push(spec.slides.map((_, i) => photos[i] ?? null));
+    drawn.push(spec.slides.map((_, i) => photos[i]?.src ?? null));
     return spec.slides.map((_, i) => ({
       bytes: Buffer.from(String(i)),
       file: {
@@ -271,10 +283,14 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
 const WEEK = "2026-11-23";
 /** Sunday, November 22, 2026, 6 pm Pacific (the routine). */
 const SUNDAY = new Date("2026-11-23T02:00:00Z");
-/** Monday 11:50 am Pacific: 25 minutes before the park post. */
+/** Monday 11:50 am Pacific: 25 minutes before the (old) park post. */
 const MON_1150 = new Date("2026-11-23T19:50:00Z");
 const MON_1215 = new Date("2026-11-23T20:15:00Z");
+/** Larkspur's photo as Instagram draws it: the full-size original. */
 const LARKSPUR_PHOTO =
+  "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2.jpg";
+/** The same picture as the email shows it (WordPress's 1024 copy). */
+const LARKSPUR_EMAIL =
   "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2-1024x685.jpg";
 
 describe.skipIf(!local)("Instagram, against Postgres", () => {
@@ -316,6 +332,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     echoes.length = 0;
     echoBreaks = false;
     photoLoads = true;
+    servedSha = null;
+    hashed.length = 0;
+    stubPhoto = PHOTO;
     onStore = null;
     containerState = "FINISHED";
     afterPublish = null;
@@ -345,27 +364,99 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(`insert into news_settings (id) values (1)`);
   });
 
-  const postDraft = () => ({
-    week_of: WEEK,
-    posts: [
-      {
-        type: "park_post",
-        park: "larkspur-park-bend",
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones, plus picnic tables.",
-        who: "Universal-design play for every ability.",
-        bring: "Mittens and a snack.",
-      },
-    ],
-  });
+  /**
+   * A Monday park post queued before the post was retired (one park a
+   * week): the single-image feed post these tests publish, as the routine
+   * stored them (its checked photo with the credit, else the crayon card;
+   * the park's operator tagged). Rows like it must still go out, draw and
+   * echo.
+   */
+  /** The routine's full-size looks (savePhotoChecks stamps method "full"). */
+  const saveChecks = (checks: Parameters<typeof store.savePhotoChecks>[0]) =>
+    store.savePhotoChecks(checks, "full-quarters");
 
-  async function draftPost() {
-    const { WeekDraft } = await import("./model");
-    const r = await store.handleDrafts(WeekDraft.parse(postDraft()), SUNDAY, {
-      store: true,
+  async function draftPost(): Promise<number> {
+    const { parkTag, mentionLines, withoutMentions } =
+      await import("./handles");
+    const { slideAlt } = await import("./compose");
+    const R = await import("./render");
+    const op = parkTag("larkspur-park-bend");
+    const tags = op ? [op] : [];
+    const make = (photo: PhotoRef | null): PostSpec => {
+      const slide: SlideSpec = {
+        t: "parkcard",
+        park: "Larkspur Park",
+        town: "Bend",
+        photo,
+      };
+      const caption = [
+        "This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones, plus picnic tables.",
+        "",
+        "Best for: universal-design play for every ability",
+        "Bring: mittens and a snack",
+        "Where: 1600 SE Reed Market Rd, Bend, OR 97701",
+        "",
+        ...(photo?.credit ? [photo.credit] : []),
+        ...mentionLines("park_post", tags),
+        "Have a good time out there. Every Thursday we send one weekend plan, free.",
+        "Link in bio.",
+        "",
+        "#BendOregon #CentralOregon #BendKids",
+      ].join("\n");
+      return {
+        kind: "park_post",
+        size: "feed",
+        slides: [slide],
+        alts: [slideAlt(slide)],
+        caption,
+        fbCaption: withoutMentions(caption).replace(
+          "Link in bio.",
+          "Details and links: https://parkroulette.quest/parks/larkspur-park-bend",
+        ),
+        headline: "This week we're featuring Larkspur Park.",
+        modelText: "Larkspur Park, a Bend playground for all abilities.",
+        facts: {
+          parks: ["larkspur-park-bend"],
+          events: [],
+          venues: [],
+          issue: null,
+        },
+        ...(tags.length ? { tags } : {}),
+      };
+    };
+    const photo = await store.checkedPhoto("larkspur-park-bend");
+    let spec = make(photo);
+    let photos = await R.photosFor(spec);
+    if (photo && !photos[0]) {
+      spec = make(null);
+      photos = [];
+    }
+    const media = await R.storeMedia(await R.renderPost(spec, photos));
+    const id = await store.upsertPost({
+      kind: "park_post",
+      slotDate: WEEK,
+      publishAt: MON_1215,
+      origin: "writer",
+      body: { type: "park_post", park: "larkspur-park-bend" },
+      spec,
+      media,
+      report: { errors: [], warnings: [], cut: [] },
     });
+    expect(id).not.toBeNull();
+    return id!;
+  }
+
+  /** A queued writer post (Saturday's at home), for redraws. */
+  async function draftWriterPost(): Promise<number> {
+    const { WeekDraft } = await import("./model");
+    const r = await store.handleDrafts(
+      WeekDraft.parse(
+        atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+      ),
+      SUNDAY,
+      { store: true },
+    );
     expect(r[0].errors).toEqual([]);
-    expect(r[0].error).toBeUndefined();
     expect(r[0].stored).toBe(true);
     return r[0].id!;
   }
@@ -686,8 +777,8 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("a re-draft replaces the queued post; a published slot refuses it", async () => {
-    const first = await draftPost();
-    const second = await draftPost();
+    const first = await draftWriterPost();
+    const second = await draftWriterPost();
     expect(second).not.toBe(first);
     const rows = await q(`select status from social_posts order by id`);
     expect(rows.map((r) => r.status)).toEqual(["replaced", "queued"]);
@@ -695,14 +786,85 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       `update social_posts set status = 'published' where id = ${second}`,
     );
     const { WeekDraft } = await import("./model");
-    const r = await store.handleDrafts(WeekDraft.parse(postDraft()), SUNDAY, {
-      store: true,
-    });
+    const r = await store.handleDrafts(
+      WeekDraft.parse(
+        atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+      ),
+      SUNDAY,
+      { store: true },
+    );
     expect(r[0].stored).toBe(false);
   });
 
+  it("a retired park post whose container Meta says went out is recorded as published, else skipped", async () => {
+    await settings.setSocialSettings({ dryRun: false });
+    for (const [state, want] of [
+      ["PUBLISHED", "published"],
+      ["FINISHED", "skipped"],
+    ] as const) {
+      await q("truncate social_posts restart identity cascade");
+      calls.length = 0;
+      containerState = state;
+      const id = await draftPost();
+      await q(
+        `update social_posts set status = 'creating', container_id = 'C7', slot_date = '2026-12-07', publish_at = '2026-12-07T20:15:00Z' where id = ${id}`,
+      );
+      await store.runSocial(new Date("2026-12-07T20:16:00Z"), { fetchImpl });
+      const [row] = await q(`select status from social_posts where id = ${id}`);
+      expect(row.status, state).toBe(want);
+      expect(calls.filter((c) => c.path.endsWith("/media_publish"))).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("never publishes a park post claimed for a retired Monday, whatever containers it has", async () => {
+    for (const made of [
+      "",
+      ", container_id = 'C1'",
+      ", child_ids = '{C2,C3}', container_id = 'C4'",
+    ]) {
+      await q("truncate social_posts restart identity cascade");
+      calls.length = 0;
+      const id = await draftPost();
+      await q(
+        `update social_posts set status = 'creating', slot_date = '2026-12-07', publish_at = '2026-12-07T20:15:00Z'${made} where id = ${id}`,
+      );
+      const r = await store.runSocial(new Date("2026-12-07T20:16:00Z"), {
+        fetchImpl,
+      });
+      expect(r.notes, made).toContain(
+        `${id}: skipped (the Monday park post is retired)`,
+      );
+      expect(calls.filter((c) => c.path.endsWith("/media_publish"))).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("never publishes a park post queued for a retired Monday; older rows still go out", async () => {
+    const id = await draftPost();
+    // The old routine queued one for the first retired Monday.
+    await q(
+      `update social_posts set slot_date = '2026-12-07', publish_at = '2026-12-07T20:15:00Z' where id = ${id}`,
+    );
+    const r = await store.runSocial(new Date("2026-12-07T19:50:00Z"), {
+      fetchImpl,
+    });
+    expect(r.notes).toContain(
+      `${id}: skipped (the Monday park post is retired)`,
+    );
+    const [row] = await q(
+      `select status, reason from social_posts where id = ${id}`,
+    );
+    expect(row.status).toBe("skipped");
+    expect(String(row.reason)).toMatch(/one park feature/);
+    expect(calls).toEqual([]);
+    expect((await store.redrawQueued(id, { apply: false })).ok).toBe(false);
+  });
+
   it("a verdict is never upgraded to clear, and only catalog photos are taken", async () => {
-    const r = await store.savePhotoChecks([
+    const r = await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "people" },
       {
         src: "https://example.com/x.jpg",
@@ -712,35 +874,64 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ]);
     expect(r.saved).toBe(1);
     expect(r.refused.map((x) => x.src)).toEqual(["https://example.com/x.jpg"]);
-    const again = await store.savePhotoChecks([
+    const again = await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "c".repeat(64), verdict: "clear" },
       { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "clear" },
     ]);
     expect(again.saved).toBe(0);
-    expect(
-      (await store.socialCtx(WEEK, SUNDAY)).photoFor("larkspur-park-bend"),
-    ).toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
     const plan = await store.socialPlan(SUNDAY, WEEK);
     expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
       LARKSPUR_PHOTO,
     );
-    expect(plan.post_parks[0].photo?.check).toBe("people");
-    // Familiarity rides along live; with no key it's unknown, and the
-    // guidance is in the rules.
-    expect(plan.post_parks[0].familiarity).toBeNull();
-    expect(["ok", "no_key"]).toContain(plan.familiarity_status);
-    expect(plan.rules.familiarity.staple).toMatch(
-      /trait that fits this season/,
+    // One park a week: the plan offers no Monday post.
+    expect(plan.slots).not.toHaveProperty("park_post");
+    expect(plan.openers).not.toHaveProperty("park_post");
+    expect(plan).not.toHaveProperty("post_parks");
+  });
+
+  it("checks the file Instagram draws: the full size, a batch a week, never one flagged at any size", async () => {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    const full = CATALOG.parks.flatMap((p) =>
+      p.photo ? [socialPhoto(p.photo).src] : [],
     );
+    let plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check).toHaveLength(12);
+    expect(plan.photos_unchecked).toBe(full.length);
+    for (const p of plan.photos_to_check) expect(full).toContain(p.src);
+    // Larkspur is on the map (a Wheel Pick could land there): it goes first.
+    expect(plan.photos_to_check[0].src).toBe(LARKSPUR_PHOTO);
+    // The email's copy is no catalog photo for Instagram.
+    expect(
+      (
+        await saveChecks([
+          { src: LARKSPUR_EMAIL, sha256: "a".repeat(64), verdict: "clear" },
+        ])
+      ).saved,
+    ).toBe(0);
+    // A person once seen in the email's copy (checked before full-size
+    // files): the full size stays out too, and isn't asked about again.
+    await q(`insert into social_photo_checks (src, sha256, verdict)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people')`);
+    plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
+      LARKSPUR_PHOTO,
+    );
+    expect(plan.photos_unchecked).toBe(full.length - 1);
+    const refused = await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "c".repeat(64), verdict: "clear" },
+    ]);
+    expect(refused.saved).toBe(0);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
   });
 
   it("a clear photo is drawn with its credit; one that doesn't load falls back to the card", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
-    const ctx = await store.socialCtx(WEEK, SUNDAY);
-    expect(ctx.photoFor("larkspur-park-bend")).toMatchObject({
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
       src: LARKSPUR_PHOTO,
+      sha256: "d".repeat(64),
       credit: "Photo: Bend Park & Recreation District",
     });
     let id = await draftPost();
@@ -759,7 +950,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("a person seen in the rendered slide flags the photo and redraws the crayon card", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
@@ -771,19 +962,16 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(row.photo).toBeNull();
     expect(String(row.caption)).not.toContain("Photo:");
     expect(drawn.at(-1)).toEqual([null]);
-    expect(
-      (await store.socialCtx(WEEK, SUNDAY)).photoFor("larkspur-park-bend"),
-    ).toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
     await q(`update social_posts set status = 'published' where id = ${id}`);
     expect((await store.downgradeToCrayon(id, undefined)).ok).toBe(false);
   });
 
   it("a redraw keeps the downgrade mark (the post never shows on /social)", async () => {
-    await store.savePhotoChecks([
-      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
-    ]);
-    const id = await draftPost();
-    expect((await store.downgradeToCrayon(id, "a person")).ok).toBe(true);
+    const id = await draftWriterPost();
+    await q(
+      `update social_posts set report = report || '{"downgraded": "a person"}'::jsonb where id = ${id}`,
+    );
     // Far from its slot, so the redraw may apply.
     await q(
       `update social_posts set publish_at = now() + interval '3 days' where id = ${id}`,
@@ -803,7 +991,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("stops serving a published post's slides once its photo is flagged", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
@@ -815,14 +1003,14 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     );
     expect(row.src).toBe(LARKSPUR_PHOTO);
     expect(await store.mediaAllowed(String(row.sha), "jpg")).toBe(true);
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     expect(await store.mediaAllowed(String(row.sha), "jpg")).toBe(false);
   });
 
   it("keeps serving a photo-free Story echo after the photo is flagged", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
@@ -831,7 +1019,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(
       `update social_posts set status = 'published', published_at = now(), echo_status = 'published', echo_media = '${echo("e".repeat(64), true)}' where id = ${id}`,
     );
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     // The crayon echo shows no photo: still served.
@@ -844,7 +1032,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("refuses slides whose photo was never cleared on those exact bytes", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
@@ -886,12 +1074,12 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(await store.evidenceSeen(url, quote, page(404, quote))).toBe(false);
   });
 
-  it("makes Thursday's teaser from the sent issue once, on the crayon card", async () => {
+  it("makes Thursday's teaser from the sent issue once, with the park's checked photo", async () => {
     const thu = new Date("2026-11-26T15:30:00Z");
     expect(await store.ensureCodePost("teaser", thu)).toBe(
       "waiting for the issue",
     );
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const issue = {
@@ -912,7 +1100,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     };
     await q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
       values ('2026-11-26', 'sent', '{}', '${JSON.stringify(issue).replace(/'/g, "''")}'::jsonb, now(), now())`);
-    expect(await store.ensureCodePost("teaser", thu)).toBe("made");
+    expect(await store.ensureCodePost("teaser", thu)).toBe(
+      "made (with the park's photo)",
+    );
     expect(await store.ensureCodePost("teaser", thu)).toBe("already made");
     const [row] = await q(
       `select caption, origin, status from social_posts where kind = 'teaser'`,
@@ -932,13 +1122,294 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       "Happy Thanksgiving! The weekend plan is ready when you are.",
     );
     expect(String(row.caption)).toContain("Link in bio.");
-    expect(drawn.at(-1)!.every((p) => p === null)).toBe(true);
+    // The week's one park feature: the Wheel Pick's photo, clear on its
+    // bytes, on the park slide, with the credit.
+    expect(String(row.caption)).toContain(
+      "\nPhoto: Bend Park & Recreation District\n",
+    );
+    const [teaser] = await q(
+      `select spec->'slides' as slides from social_posts where kind = 'teaser'`,
+    );
+    const slides = teaser.slides as { t: string; photo?: unknown }[];
+    expect(slides.find((s) => s.t === "park")?.photo).toMatchObject({
+      src: LARKSPUR_PHOTO,
+      sha256: "d".repeat(64),
+    });
+    expect(drawn.at(-1)!.filter(Boolean)).toHaveLength(1);
     const fri = new Date("2026-11-28T00:40:00Z");
-    expect(await store.ensureCodePost("story", fri)).toBe("made");
+    expect(await store.ensureCodePost("story", fri)).toBe(
+      "made (with the park's photo)",
+    );
+    const [story] = await q(
+      `select spec->'slides'->0->'photo'->>'src' as src from social_posts where kind = 'story'`,
+    );
+    expect(story.src).toBe(LARKSPUR_PHOTO);
     expect(
       await store.ensureCodePost("teaser", new Date("2026-12-03T18:00:00Z")),
     ).toMatch(/No issue/);
     expect(alerts.some((a) => /teaser skipped/.test(a.subject))).toBe(true);
+  });
+
+  /** The week's sent issue, Larkspur the Wheel Pick (Thursday, Nov 26). */
+  async function sendIssue() {
+    const issue = {
+      issue_date: "2026-11-26",
+      subject: "A cold, sunny weekend",
+      preview: "Bundle up: Saturday is clear and crisp.",
+      hello: { text: "A short one this week, back to the leftovers now." },
+      wheel_pick: {
+        park: "larkspur-park-bend",
+        why_now: "Three play zones, side by side.",
+        who_for: "All",
+        bring: "Mittens",
+      },
+      passport: { challenge_id: "c", text: "Stamp it." },
+      signoff: { text: "Hit reply." },
+    };
+    await q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
+      values ('2026-11-26', 'sent', '{}', '${JSON.stringify(issue).replace(/'/g, "''")}'::jsonb, now(), now())`);
+  }
+  const THU = new Date("2026-11-26T15:30:00Z");
+  const teaserRow = async () =>
+    (
+      await q(
+        `select caption, report, spec->'slides' as slides from social_posts where kind = 'teaser'`,
+      )
+    )[0] as {
+      caption: string;
+      report: { warnings: string[] };
+      slides: { t: string; photo?: unknown }[];
+    };
+
+  it("a teaser whose photo doesn't load is the crayon card, with no credit, and says so", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    await sendIssue();
+    photoLoads = false;
+    servedSha = null; // a hiccup: nothing answered
+    expect(await store.ensureCodePost("teaser", THU)).toBe("made");
+    const row = await teaserRow();
+    expect(row.caption).not.toContain("Photo:");
+    expect(row.slides.find((s) => s.t === "park")?.photo).toBeNull();
+    expect(row.report.warnings.join(" ")).toMatch(/didn't load/);
+    expect(drawn.at(-1)!.every((p) => p === null)).toBe(true);
+    // A hiccup marks nothing: the photo is still cleared for next time.
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    expect(alerts.some((a) => /photo changed/.test(a.subject))).toBe(false);
+  });
+
+  it("a photo swapped on BPRD's site: the crayon card, James hears once, and the URL is offered again", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    await sendIssue();
+    photoLoads = false;
+    servedSha = "e".repeat(64); // new bytes behind the same URL
+    expect(await store.ensureCodePost("teaser", THU)).toBe("made");
+    const row = await teaserRow();
+    expect(row.caption).not.toContain("Photo:");
+    expect(row.report.warnings.join(" ")).toMatch(/changed on its site/);
+    const swapAlerts = alerts.filter((a) => /photo changed/.test(a.subject));
+    expect(swapAlerts).toHaveLength(1);
+    expect(swapAlerts[0].text).toMatch(/Thursday's teaser for 2026-11-26/);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).toContain(LARKSPUR_PHOTO);
+    // A look at the new bytes clears it again.
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "e".repeat(64), verdict: "clear" },
+    ]);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
+      sha256: "e".repeat(64),
+    });
+  });
+
+  it("a clear from before the full-size look never draws, and its photo is offered again; an old flag still counts", async () => {
+    const before = "2026-11-20T12:00:00Z";
+    // A look by the old routine (no method): it doesn't draw.
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_PHOTO}', '${"d".repeat(64)}', 'clear', '${before}')`);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    let plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).toContain(LARKSPUR_PHOTO);
+    await sendIssue();
+    expect(await store.ensureCodePost("teaser", THU)).toBe("made");
+    expect(drawn.at(-1)!.every((p) => p === null)).toBe(true);
+    // An old "people" on the email's copy still keeps every size out.
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people', '${before}')`);
+    plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
+      LARKSPUR_PHOTO,
+    );
+    const { verdictsFor } = await import("./echo");
+    expect(
+      (await verdictsFor([LARKSPUR_PHOTO])).flagged.has(LARKSPUR_PHOTO),
+    ).toBe(true);
+  });
+
+  it("photo checks need the full-size look: an old routine's hand-in is refused", async () => {
+    process.env.SOCIAL_TOKEN = "test-social-token-0123456789";
+    const { POST } = await import("@/app/api/social/photo-checks/route");
+    const post = (body: unknown) =>
+      POST(
+        new Request("http://x/api/social/photo-checks", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${process.env.SOCIAL_TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const checks = [
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ];
+    expect((await post({ checks })).status).toBe(400);
+    expect(await q(`select 1 from social_photo_checks`)).toHaveLength(0);
+    const ok = await post({ look: "full-quarters", checks });
+    expect(ok.status).toBe(200);
+    const [row] = await q(`select method from social_photo_checks`);
+    expect(row.method).toBe("full");
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    // Without the look (a direct call), a clear never counts to draw.
+    await q("truncate social_photo_checks");
+    await store.savePhotoChecks(checks);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+  });
+
+  /** Nine more parks on the map, each with a full-size clear. */
+  async function clearedParks(): Promise<string[]> {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    const slugs = [
+      "alpenglow-park-bend",
+      "awbrey-village-park-bend",
+      "blakely-park-bend",
+      "boyd-park-bend",
+      "canal-row-park-bend",
+      "compass-park-bend",
+      "drake-park-bend",
+      "empire-crossing-park-bend",
+      "farewell-bend-park-bend",
+    ];
+    for (const s of slugs)
+      await q(`insert into parks (slug, name, city, lat, lng, approved_at, features)
+        values ('${s}', '${s}', 'Bend', 44.05, -121.3, now(), '{}')`);
+    const srcs = ["larkspur-park-bend", ...slugs].map(
+      (s) => socialPhoto(CATALOG.parks.find((p) => p.slug === s)!.photo!).src,
+    );
+    await saveChecks(
+      srcs.map((src, i) => ({
+        src,
+        sha256: String(i).repeat(64),
+        verdict: "clear",
+      })),
+    );
+    return srcs;
+  }
+
+  it("Sunday re-fetches rotate: two weeks check different cleared photos", async () => {
+    const srcs = await clearedParks();
+    await store.socialPlan(SUNDAY, WEEK);
+    const first = new Set(hashed);
+    hashed.length = 0;
+    await store.socialPlan(new Date("2026-11-30T02:00:00Z"), "2026-11-30");
+    const second = new Set(hashed);
+    expect(first.size).toBe(6);
+    expect(second.size).toBe(6);
+    expect([...second].sort()).not.toEqual([...first].sort());
+    const both = new Set([...first, ...second]);
+    expect(both.size).toBeGreaterThan(6);
+    for (const s of both) expect(srcs).toContain(s);
+  });
+
+  it("a stale photo goes first, even ahead of the parks that can be a Wheel Pick", async () => {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    // Compass isn't on this map (it can't be picked); its clear went stale.
+    const compass = socialPhoto(
+      CATALOG.parks.find((p) => p.slug === "compass-park-bend")!.photo!,
+    ).src;
+    await saveChecks([
+      { src: compass, sha256: "c".repeat(64), verdict: "clear" },
+    ]);
+    await q(`update social_photo_checks set stale_at = now()`);
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check[0].src).toBe(compass);
+    // Larkspur (on the map, never checked) comes right after.
+    expect(plan.photos_to_check[1].src).toBe(LARKSPUR_PHOTO);
+  });
+
+  it("the full-size look of the same bytes counts at once", async () => {
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_PHOTO}', '${"d".repeat(64)}', 'clear', '2026-11-20T12:00:00Z')`);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
+      sha256: "d".repeat(64),
+    });
+  });
+
+  it("the newest clear that still loads wins", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "1".repeat(64), verdict: "clear" },
+      { src: LARKSPUR_PHOTO, sha256: "2".repeat(64), verdict: "clear" },
+      { src: LARKSPUR_PHOTO, sha256: "3".repeat(64), verdict: "clear" },
+    ]);
+    await q(`update social_photo_checks set checked_at = case sha256
+      when '${"1".repeat(64)}' then '2026-12-06T02:00:00Z'::timestamptz
+      when '${"2".repeat(64)}' then '2026-12-13T02:00:00Z'::timestamptz
+      else '2026-12-20T02:00:00Z'::timestamptz end`);
+    expect((await store.checkedPhoto("larkspur-park-bend"))?.sha256).toBe(
+      "3".repeat(64),
+    );
+    // The newest went stale (its file changed): the next newest draws.
+    await q(
+      `update social_photo_checks set stale_at = now() where sha256 = '${"3".repeat(64)}'`,
+    );
+    expect((await store.checkedPhoto("larkspur-park-bend"))?.sha256).toBe(
+      "2".repeat(64),
+    );
+  });
+
+  it("Sunday: a few cleared files are fetched again; a swapped one goes first in line", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    // It still serves those bytes: nothing changes.
+    servedSha = "d".repeat(64);
+    let plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
+      LARKSPUR_PHOTO,
+    );
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    // BPRD swapped the file: stale, James hears, and it's first to check.
+    servedSha = "e".repeat(64);
+    plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check[0].src).toBe(LARKSPUR_PHOTO);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    const alert = alerts.find((a) => /photo changed/.test(a.subject));
+    expect(alert?.text).toMatch(/the Sunday plan for 2026-11-23/);
+  });
+
+  it("a Story whose photo would be a print under half its width is the crayon card, and says so", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    await sendIssue();
+    stubPhoto = { src: PHOTO.src, width: 300, height: 200 };
+    expect(
+      await store.ensureCodePost("story", new Date("2026-11-28T00:40:00Z")),
+    ).toBe("made");
+    const [row] = await q(
+      `select report, spec->'slides'->0->'photo' as photo from social_posts where kind = 'story'`,
+    );
+    expect(row.photo).toBeNull();
+    expect((row.report as { warnings: string[] }).warnings.join(" ")).toMatch(
+      /too small for the Story/,
+    );
   });
 
   it("never opens a code post the way the post before it opened (the history)", async () => {
@@ -1733,7 +2204,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
 
   it("echo: the crayon card when the post drew it, or when its photo was flagged before the Story was made", async () => {
     await settings.setSocialSettings({ dryRun: false });
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     photoLoads = false; // the photo didn't load: the post is the crayon card
@@ -1766,7 +2237,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(
       `update social_posts set status = 'published', published_at = '${MON_1215.toISOString()}' where id = ${id}`,
     );
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "f".repeat(64), verdict: "people" },
     ]);
     await store.runSocial(MON_1230, { fetchImpl });
@@ -1860,12 +2331,12 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   }
 
   it("echo: a photo flagged after the container is made never publishes it", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const { id, container } = await echoCreating();
     expect(echoes.at(-1)).toEqual({ slide: 0, photo: true });
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     await store.runSocial(MON_1230, { fetchImpl });
@@ -1879,7 +2350,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
 
   it("echo: in a carousel, a photo frame flagged after its container is made is skipped; the rest go out", async () => {
     await settings.setSocialSettings({ dryRun: false });
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await publishedCarousel(3);
@@ -1892,7 +2363,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     const first = row.echo_frames[0].containerId;
     expect(first).toBeTruthy();
     expect(storyCreates()).toHaveLength(1);
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     await store.runSocial(MON_1245, { fetchImpl });
@@ -1913,7 +2384,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
 
   it("echo: a photo flagged after a timed-out create is redrawn as the crayon card", async () => {
     await settings.setSocialSettings({ dryRun: false });
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
@@ -1928,7 +2399,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     });
     expect(echoes.at(-1)).toEqual({ slide: 0, photo: true });
     storyCreateFails = false;
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     await store.runSocial(MON_1230, { fetchImpl });
@@ -2167,7 +2638,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
 
   it("echo: a container Meta errors on after its photo is flagged skips only that frame", async () => {
     await settings.setSocialSettings({ dryRun: false });
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await publishedCarousel(3);
@@ -2175,7 +2646,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await store.runSocial(MON_1230, { fetchImpl });
     storyState = null;
     const first = (await echoRow(id)).echo_frames[0].containerId;
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     onStatus = async (c) => {
@@ -2255,7 +2726,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("echo: a photo flagged while a publish is unanswered is never published again, and James is told", async () => {
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const { id, container } = await echoCreating();
@@ -2265,7 +2736,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect((await echoRow(id)).echo_status).toBe("publishing");
     expect(publishesOf(container)).toHaveLength(1);
     publishFails = "no";
-    await store.savePhotoChecks([
+    await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "people" },
     ]);
     await store.runSocial(MON_1245, { fetchImpl });
@@ -2278,6 +2749,57 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     );
     expect(told).toHaveLength(1);
     expect(told[0].key).toBe(`social:echo photo flagged:${id}`);
+  });
+
+  it("echo: a frame whose photo's clear came before the full-size look is skipped as unchecked", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    const { id, container } = await echoCreating();
+    await q(`update social_photo_checks set method = null`);
+    await store.runSocial(MON_1230, { fetchImpl });
+    const row = await echoRow(id);
+    expect((row.echo_frames[0] as { reason?: string }).reason).toMatch(
+      /before the full-size look/,
+    );
+    expect(publishesOf(container)).toHaveLength(0);
+    expect(
+      alerts.filter((a) => /Story echo photo flagged/.test(a.subject)),
+    ).toEqual([]);
+  });
+
+  it("echo: a stale frame whose publish didn't answer, but went out, is recorded as published", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    const { id, container } = await echoCreating();
+    publishFails = "5xx";
+    await store.runSocial(MON_1230, { fetchImpl });
+    publishFails = "no";
+    afterPublish = "PUBLISHED";
+    await q(`update social_photo_checks set stale_at = now()`);
+    await store.runSocial(MON_1245, { fetchImpl });
+    const row = await echoRow(id);
+    expect(row.echo_frames[0].status).toBe("published");
+    expect(publishesOf(container)).toHaveLength(1);
+  });
+
+  it("echo: a photo whose file changed (stale, not flagged) skips the frame without a delete alert", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    const { id, container } = await echoCreating();
+    publishFails = "5xx";
+    await store.runSocial(MON_1230, { fetchImpl });
+    publishFails = "no";
+    await q(`update social_photo_checks set stale_at = now()`);
+    await store.runSocial(MON_1245, { fetchImpl });
+    const row = await echoRow(id);
+    expect(row.echo_status).toBe("skipped");
+    expect(publishesOf(container)).toHaveLength(1);
+    expect(
+      alerts.filter((a) => /Story echo photo flagged/.test(a.subject)),
+    ).toEqual([]);
   });
 
   it("echo: an echo from before frames (one card) finishes as that one Story", async () => {
@@ -2305,7 +2827,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("redrawQueued re-validates a queued writer post and replaces its media in place, never once claimed", async () => {
-    const id = await draftPost();
+    const id = await draftWriterPost();
     const [before] = await q(
       `select media, spec from social_posts where id = ${id}`,
     );
@@ -2341,7 +2863,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("redrawQueued refuses when the publisher claims the post mid-redraw, or it's about to go out", async () => {
-    const id = await draftPost();
+    const id = await draftWriterPost();
     await q(
       `update social_posts set publish_at = now() + interval '2 days' where id = ${id}`,
     );

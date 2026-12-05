@@ -19,6 +19,7 @@ import {
   commonBody,
   CONTENT,
   COVER,
+  type Box,
   coverFit,
   coverLabelWidth,
   coverTopHeight,
@@ -29,7 +30,9 @@ import {
   headlineFit,
   hostSize,
   IDEA,
+  filledBox,
   ideaFit,
+  isPrint,
   ITEM,
   lines,
   itemFit,
@@ -39,15 +42,21 @@ import {
   PAIR,
   pairFit,
   PARK_PICK,
+  PRINT,
+  parkPickBoxes,
   parkPickFit,
+  printHeight,
   SPACE,
   STORY_CONTENT,
   STORY_PAIR,
   STORY_PICK,
   STORY_SAFE,
   STORY_TYPE,
+  storyCondLine,
   storyCondSize,
+  storyPickBoxes,
   storyPickFit,
+  storyShowsPhoto,
   textWidth,
   TOP_ROW,
   venueSize,
@@ -65,6 +74,8 @@ const HOST_GRAY = "#4a4756";
 const DATE_TILE_HEIGHT = 196;
 const MARKER = "rgba(247, 201, 51, 0.8)";
 const TAPE = "rgba(247, 201, 51, 0.55)";
+/** A label's tape: near opaque, so its words read over a photo. */
+const LABEL_TAPE = "rgba(247, 201, 51, 0.85)";
 
 /** A crayon washed into the card color (Satori has no color-mix). */
 export function tint(hex: string, share: number, base = CARD): string {
@@ -496,6 +507,12 @@ export function CrayonParkArt({
   // (and any tape on it) and the sun clear of the swings.
   const z = Math.min(width, height * 1.28);
   const sky = [CRAYONS.blue, CRAYONS.teal, CRAYONS.purple][seed % 3];
+  const grass = tint(CRAYONS.green, 0.45);
+  // The hill: highest mid-picture, dipping toward both edges.
+  const dip = Math.round(height * 0.07);
+  const hill = `M -10 ${g + dip} Q ${width / 2} ${g - dip} ${width + 10} ${g + dip}`;
+  const skyTint = tint(sky, 0.14);
+  const edge = Math.round(((g + dip) / height) * 100);
   return (
     <div
       style={{
@@ -503,24 +520,31 @@ export function CrayonParkArt({
         height,
         display: "flex",
         position: "relative",
-        background: tint(sky, 0.14),
+        // Sky down to where the hill meets the edges, grass below it, so
+        // a tilted frame's edge shows the right color at every corner.
+        background: `linear-gradient(to bottom, ${skyTint} 0%, ${skyTint} ${edge}%, ${grass} ${edge}%, ${grass} 100%)`,
         overflow: "hidden",
       }}
     >
-      {/* grass */}
-      <div
-        style={{
-          position: "absolute",
-          left: -40,
-          right: -40,
-          top: g,
-          height: height - g + 40,
-          background: tint(CRAYONS.green, 0.45),
-          borderRadius: "50% 50% 0 0",
-          borderTop: `7px solid ${INK}`,
-          display: "flex",
-        }}
-      />
+      {/* the hill, with its crayon line */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", left: 0, top: 0 }}
+      >
+        <path
+          d={`${hill} L ${width + 10} ${height + 10} L -10 ${height + 10} Z`}
+          fill={grass}
+        />
+        <path
+          d={hill}
+          fill="none"
+          stroke={INK}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+      </svg>
       <div
         style={{
           position: "absolute",
@@ -565,26 +589,52 @@ export function CrayonParkArt({
   );
 }
 
-/** A photo (cover-cropped), or the crayon card when there's none. */
+/**
+ * A checked photo, ready to draw: a data: URL already cut to its box
+ * (render.tsx loadPhoto, by fit.ts photoFit), with its pixel size.
+ */
+export type SlidePhoto = { src: string; width: number; height: number };
+
+/**
+ * A photo filling its box, or the crayon card when there's none. (A
+ * small photo isn't drawn here as a print: the slides lay a Print on
+ * their paper instead, with no frame.)
+ */
 function Picture({
-  src,
+  photo,
   width,
   height,
   seed,
   ground,
   sunTop,
 }: {
-  src: string | null;
+  photo: SlidePhoto | null;
   width: number;
   height: number;
   seed: number;
   ground?: number;
   sunTop?: number;
 }) {
-  return src ? (
+  if (photo && isPrint(photo, { width, height }))
+    // The retired park post's full bleed only: a print on a crayon board.
+    return (
+      <div
+        style={{
+          width,
+          height,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: tint(CRAYONS.yellow, 0.22),
+        }}
+      >
+        <Print photo={photo} tilt={2} />
+      </div>
+    );
+  return photo ? (
     // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
     <img
-      src={src}
+      src={photo.src}
       width={width}
       height={height}
       style={{ width, height, objectFit: "cover" }}
@@ -597,6 +647,61 @@ function Picture({
       ground={ground}
       sunTop={sunTop}
     />
+  );
+}
+
+/**
+ * A small photo as a print: near its own size (never past fit.ts
+ * PHOTO_MAX_UPSCALE), on a paper mat with an ink edge and a shadow,
+ * tilted, taped at two corners. `children` sit on it (a taped label, a
+ * credit chip), placed against the print's own edges.
+ */
+function Print({
+  photo,
+  tilt,
+  tapes = true,
+  children,
+}: {
+  photo: SlidePhoto;
+  tilt: number;
+  tapes?: boolean;
+  children?: ReactNode;
+}) {
+  const w = photo.width + 2 * (PRINT.mat + PRINT.border);
+  const h = photo.height + 2 * (PRINT.mat + PRINT.border);
+  return (
+    <div
+      style={{
+        display: "flex",
+        position: "relative",
+        flexShrink: 0,
+        transform: `rotate(${tilt}deg)`,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          padding: PRINT.mat,
+          background: CARD,
+          border: `${PRINT.border}px solid ${INK}`,
+          borderRadius: "12px 6px 14px 5px",
+          boxShadow: `10px 12px 0 ${INK}`,
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+        <img
+          src={photo.src}
+          width={photo.width}
+          height={photo.height}
+          style={{ width: photo.width, height: photo.height }}
+        />
+      </div>
+      {tapes ? <Tape left={-34} top={-8} width={110} rotate={-38} /> : null}
+      {tapes ? (
+        <Tape left={w - 76} top={h - 46} width={110} rotate={-38} />
+      ) : null}
+      {children}
+    </div>
   );
 }
 
@@ -1729,6 +1834,43 @@ function WeatherSlide({
   );
 }
 
+/**
+ * The crayon card's sky for a park: the same on Thursday's teaser and
+ * Friday's Story.
+ */
+function parkSeed(park: string): number {
+  let n = 0;
+  for (const ch of park) n = (n * 31 + ch.charCodeAt(0)) % 9973;
+  return n;
+}
+
+/** A photo's credit, small and right-aligned under the picture (feed). */
+function CreditLine({ credit, width }: { credit: string; width: number }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexShrink: 0,
+        width,
+        alignSelf: "center",
+        justifyContent: "flex-end",
+        fontSize: PARK_PICK.credit.size,
+        lineHeight: 1.25,
+        color: SOFT,
+        // Under the picture's shadow (12 px), then a small gap.
+        marginTop: 12 + PARK_PICK.credit.gap,
+      }}
+    >
+      {credit}
+    </div>
+  );
+}
+
+/**
+ * The teaser's park slide: the picture (the checked photo filling its
+ * box, the crayon card, or a small photo laid on the paper as a print),
+ * the credit under it, "This week's pick", the park and town, and why.
+ */
 function ParkSlide({
   s,
   photo,
@@ -1736,53 +1878,78 @@ function ParkSlide({
   story,
 }: Where & {
   s: Extract<SlideSpec, { t: "park" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   const w = PARK_PICK.width;
-  const credit = !!(photo && s.photo?.credit);
+  const credit = photo && s.photo?.credit ? s.photo.credit : null;
+  const boxes = parkPickBoxes(s, !!story);
+  const filled = photo ? filledBox(photo, boxes) : null;
+  const print = photo && !filled ? photo : null;
   // The Story frame's taller card gives the picture the room; long words
-  // take it back (fit.ts parkPickFit), so nothing overprints.
-  const fit = parkPickFit(s, { story: !!story, credit });
+  // take it back (fit.ts parkPickFit), so nothing overprints. A shorter
+  // picture (a smaller photo, a print) gives the words more.
+  const fit = parkPickFit(s, {
+    story: !!story,
+    credit: !!credit,
+    // A print takes only its own height (and its credit under it).
+    picture: filled?.height ?? (print ? printHeight(print) : undefined),
+  });
   const h = fit.picture;
+  // A picture shorter than the tallest leaves room: it's shared above the
+  // picture and under the words (the Story frame always centers).
+  const loose = !!story || h < PARK_PICK.picture.feed;
+  const printW = print ? print.width + 2 * (PRINT.mat + PRINT.border) : w;
   return (
     <Frame page={page} color={CRAYONS.green} story={story}>
       {/* On a Story frame the picture and its words sit centered on the card. */}
-      <div
-        style={{
-          display: "flex",
-          position: "relative",
-          flexShrink: 0,
-          alignSelf: "center",
-          ...(story ? { marginTop: "auto" } : {}),
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            border: `7px solid ${INK}`,
-            borderRadius: "26px 14px 30px 12px",
-            overflow: "hidden",
-            transform: "rotate(-1.5deg)",
-          }}
-        >
-          <Picture src={photo} width={w} height={h} seed={1} />
-        </div>
-        <Tape left={w / 2 - 95} top={-26} />
-      </div>
-      {credit ? (
+      {print ? (
+        // A small photo: no frame, just the print on the card's paper.
         <div
           style={{
             display: "flex",
             flexShrink: 0,
-            fontSize: 34,
-            color: SOFT,
-            marginTop: 14,
+            width: w,
+            height: h,
             alignSelf: "center",
+            alignItems: "center",
+            justifyContent: "center",
+            ...(loose ? { marginTop: "auto" } : {}),
           }}
         >
-          {s.photo?.credit}
+          <Print photo={print} tilt={-3} />
         </div>
-      ) : null}
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            position: "relative",
+            flexShrink: 0,
+            alignSelf: "center",
+            ...(loose ? { marginTop: "auto" } : {}),
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              border: `7px solid ${INK}`,
+              borderRadius: "26px 14px 30px 12px",
+              overflow: "hidden",
+              transform: "rotate(-1.5deg)",
+              boxShadow: `10px 12px 0 ${INK}`,
+            }}
+          >
+            <Picture
+              photo={filled ? photo : null}
+              width={w}
+              height={h}
+              seed={parkSeed(s.park)}
+            />
+          </div>
+          <Tape left={w / 2 - 95} top={-26} />
+        </div>
+      )}
+      {/* Under the picture, right-aligned to its right edge (a print's too). */}
+      {credit ? <CreditLine credit={credit} width={printW} /> : null}
       <div
         style={{
           display: "flex",
@@ -1801,6 +1968,7 @@ function ParkSlide({
           flexShrink: 0,
           fontSize: fit.name,
           lineHeight: 1.04,
+          textWrap: "balance",
         }}
       >
         {`${s.park}, ${s.town}`}
@@ -1812,7 +1980,8 @@ function ParkSlide({
           fontSize: fit.why,
           lineHeight: 1.2,
           marginTop: 12,
-          ...(story ? { marginBottom: "auto" } : {}),
+          textWrap: "balance",
+          ...(loose ? { marginBottom: "auto" } : {}),
         }}
       >
         {s.why}
@@ -1821,12 +1990,14 @@ function ParkSlide({
   );
 }
 
-// --- The park post and the Story ---------------------------------------------
+// --- The retired park post, and the Story ---------------------------------------
 
 /**
- * Monday's park post: the checked photo (or the crayon park card) full
- * bleed, a taped crayon label, and the credit only when the photo itself
- * is drawn.
+ * The retired Monday park post (its old rows still draw, and echo): the
+ * checked photo (or the crayon park card) full bleed, a taped crayon
+ * label, and the credit only when the photo itself is drawn. A preview of
+ * an old one redrawn now shows its 1024 px photo as a print (its stored
+ * slides are untouched).
  */
 function ParkCardSlide({
   s,
@@ -1834,7 +2005,7 @@ function ParkCardSlide({
   story,
 }: {
   s: Extract<SlideSpec, { t: "parkcard" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
   story?: boolean;
 }) {
   if (story) return <ParkCardStory s={s} photo={photo} />;
@@ -1851,7 +2022,7 @@ function ParkCardSlide({
         background: PAPER,
       }}
     >
-      <Picture src={photo} width={FEED.width} height={FEED.height} seed={0} />
+      <Picture photo={photo} width={FEED.width} height={FEED.height} seed={0} />
       {/*
         The label, and the credit SPACE.m under it, as one column on the
         photo's foot. Without a credit the label keeps its place, about
@@ -1960,7 +2131,7 @@ function ParkCardStory({
   photo,
 }: {
   s: Extract<SlideSpec, { t: "parkcard" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   return (
     <div
@@ -1984,7 +2155,7 @@ function ParkCardStory({
         }}
       >
         <Picture
-          src={photo}
+          photo={photo}
           width={STORY.width}
           height={PARKCARD_STORY.picture}
           seed={0}
@@ -2095,7 +2266,7 @@ function DayCard({
   );
 }
 
-/** One day of the Weekend Pick's forecast (fit.ts STORY_PICK.day sizes). */
+/** One day in the Weekend Pick's forecast box (fit.ts STORY_PICK.forecast). */
 function StoryDay({
   d,
   color,
@@ -2103,56 +2274,180 @@ function StoryDay({
 }: {
   d: Extract<SlideSpec, { t: "story" }>["days"][number];
   color: string;
-  /** The row's condition size (fit.ts storyCondSize). */
+  /** The box's condition size (fit.ts storyCondSize). */
   cond: number;
 }) {
-  const D = STORY_PICK.day;
+  const F = STORY_PICK.forecast;
   const ok = !d.missing && d.high != null;
-  const pop = ok && d.precip != null && d.precip >= 20 ? d.precip : null;
+  const line = storyCondLine(d);
   return (
     <div
       style={{
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        width: D.width,
+        width: F.half,
+        lineHeight: F.lineHeight,
+      }}
+    >
+      <div style={{ display: "flex", fontSize: F.label }}>{d.label}</div>
+      <div style={{ display: "flex", marginTop: -10, height: F.scribble }}>
+        <Scribble width={150} color={color} />
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          height: F.glyph,
+          marginTop: F.gap,
+        }}
+      >
+        <WeatherGlyph
+          icon={ok ? (d.icon as WeatherIcon) : "unknown"}
+          size={F.glyph}
+        />
+        {ok ? (
+          <div style={{ display: "flex", fontSize: F.temp }}>
+            {`${d.high}°${d.low != null ? ` / ${d.low}°` : ""}`}
+          </div>
+        ) : null}
+      </div>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "center",
+          textAlign: "center",
+          textWrap: "balance",
+          fontSize: cond,
+          marginTop: F.gap,
+        }}
+      >
+        {line.pop ? `${line.cond}, ` : line.cond}
+        {line.pop ? (
+          <span
+            style={{
+              color: SOFT,
+              fontSize: Math.min(cond, F.pop),
+              marginLeft: 8,
+            }}
+          >
+            {line.pop}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** The weekend in one doodle box: a half per day, a crayon line between. */
+function StoryForecast({
+  days,
+  height,
+}: {
+  days: Extract<SlideSpec, { t: "story" }>["days"];
+  height: number;
+}) {
+  const cond = storyCondSize(days);
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexShrink: 0,
+        width: STORY_PICK.width,
+        height,
+        alignItems: "flex-start",
+        justifyContent: "space-around",
         background: CARD,
         border: `6px solid ${INK}`,
         borderRadius: "34px 18px 38px 16px",
         boxShadow: `6px 8px 0 ${INK}`,
-        padding: "16px 14px 22px",
-        lineHeight: D.lineHeight,
+        padding: "16px 24px",
       }}
     >
-      <div style={{ display: "flex", fontSize: D.label }}>{d.label}</div>
-      <div style={{ display: "flex", marginTop: -8 }}>
-        <Scribble width={150} color={color} />
-      </div>
-      <WeatherGlyph
-        icon={ok ? (d.icon as WeatherIcon) : "unknown"}
-        size={D.glyph}
-      />
-      <div
-        style={{
-          display: "flex",
-          fontSize: cond,
-          textAlign: "center",
-          justifyContent: "center",
-          textWrap: "balance",
-        }}
-      >
-        {ok ? d.condition : "No forecast yet"}
-      </div>
-      {ok ? (
-        <div style={{ display: "flex", fontSize: D.temp }}>
-          {`${d.high}°${d.low != null ? ` / ${d.low}°` : ""}`}
-        </div>
-      ) : null}
-      {pop != null ? (
-        <div style={{ display: "flex", fontSize: D.pop, color: SOFT }}>
-          {`${pop}% ${d.icon === "snow" ? "snow" : "rain"}`}
-        </div>
-      ) : null}
+      {days.map((d, i) => [
+        i ? (
+          // The crayon line between the days.
+          <div
+            key={`line-${d.label}`}
+            style={{
+              display: "flex",
+              alignSelf: "stretch",
+              width: 6,
+              margin: "6px 11px",
+              borderRadius: 4,
+              background: tint(CRAYONS.orange, 0.7),
+              transform: "rotate(1.5deg)",
+            }}
+          />
+        ) : null,
+        <StoryDay
+          key={d.label}
+          d={d}
+          color={i ? CRAYONS.green : CRAYONS.blue}
+          cond={cond}
+        />,
+      ])}
+    </div>
+  );
+}
+
+/**
+ * The "Weekend Pick" label, taped across the picture's corner (on a
+ * print, half off its top edge, so it covers less of a small photo).
+ */
+function PickLabel({ print = false }: { print?: boolean }) {
+  const size = print ? STORY_PICK.printLabel : STORY_PICK.label;
+  // On a print: flush with its left edge, half above its top, so it
+  // covers only a sliver of the photo.
+  const height = size * 1.1 + 16;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: print ? 0 : 22,
+        top: print ? -Math.round(height / 2) : 18,
+        display: "flex",
+        padding: "4px 30px 12px",
+        fontSize: size,
+        lineHeight: 1.1,
+        // Opaque enough to read over a photo; corner tapes stay sheer.
+        background: LABEL_TAPE,
+        transform: "rotate(-3deg)",
+      }}
+    >
+      {COPY.storyKicker}
+    </div>
+  );
+}
+
+/** The credit on a small paper chip over the picture's low right corner. */
+function CreditChip({
+  credit,
+  print = false,
+}: {
+  credit: string;
+  print?: boolean;
+}) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        right: 30,
+        bottom: -20,
+        display: "flex",
+        fontSize: print ? 24 : 26,
+        lineHeight: 1.2,
+        color: SOFT,
+        background: PAPER,
+        border: `3px solid ${INK}`,
+        borderRadius: 10,
+        padding: "2px 12px 4px",
+        transform: "rotate(-2deg)",
+      }}
+    >
+      {credit}
     </div>
   );
 }
@@ -2160,16 +2455,18 @@ function StoryDay({
 /**
  * Friday's Weekend Pick Story, all of it inside STORY_SAFE (clear of
  * Instagram's top bar and reply bar): the picture with "Weekend Pick"
- * taped across its corner, the park, the weekend's forecast, then the
- * invite and the reply button. The picture takes the room the words leave
- * (fit.ts storyPickFit), and the gaps share whatever is left over.
+ * taped on its corner and the credit on a chip, the park, the weekend in
+ * one forecast box, then the invite and the reply button. The picture
+ * takes the room the words leave (fit.ts storyPickFit). A small photo is
+ * laid straight on the paper as a print; one that would be under half
+ * the band's width isn't worth it, and the crayon card goes instead.
  */
 function StorySlide({
   s,
   photo,
 }: {
   s: Extract<SlideSpec, { t: "story" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   const P = STORY_PICK;
   const fit = storyPickFit(s);
@@ -2178,7 +2475,10 @@ function StorySlide({
       `Weekend Pick Story: "${s.park}" and its forecast overflow the safe band`,
     );
   const days = s.days.slice(0, 2);
-  const cond = storyCondSize(days);
+  const box = { width: P.width, height: fit.picture };
+  const fills = photo && !isPrint(photo, box) ? photo : null;
+  const print = photo && !fills && storyShowsPhoto(photo, box) ? photo : null;
+  const credit = (fills || print) && s.photo?.credit ? s.photo.credit : null;
   return (
     <div
       style={{
@@ -2203,62 +2503,53 @@ function StorySlide({
           alignItems: "center",
         }}
       >
-        <Gap />
-        <div
-          style={{
-            display: "flex",
-            position: "relative",
-            flexShrink: 0,
-            marginTop: P.tape,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              border: `7px solid ${INK}`,
-              borderRadius: "26px 14px 30px 12px",
-              overflow: "hidden",
-              transform: "rotate(1.5deg)",
-              boxShadow: `10px 12px 0 ${INK}`,
-            }}
-          >
-            <Picture
-              src={photo}
-              width={P.width}
-              height={fit.picture}
-              seed={2}
-            />
-          </div>
-          {/* "Weekend Pick", taped across the picture's corner. */}
-          <div
-            style={{
-              position: "absolute",
-              left: 28,
-              top: -P.tape + 12,
-              display: "flex",
-              padding: "4px 30px 12px",
-              fontSize: 72,
-              lineHeight: 1.1,
-              background: TAPE,
-              transform: "rotate(-3deg)",
-            }}
-          >
-            {COPY.storyKicker}
-          </div>
-        </div>
-        {photo && s.photo?.credit ? (
+        {print ? (
           <div
             style={{
               display: "flex",
               flexShrink: 0,
-              fontSize: 34,
-              color: SOFT,
-              marginTop: SPACE.s,
+              width: box.width,
+              height: box.height + P.pictureChrome,
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            {s.photo.credit}
+            <Print photo={print} tilt={0} tapes={false}>
+              <PickLabel print />
+              {credit ? <CreditChip credit={credit} print /> : null}
+            </Print>
           </div>
-        ) : null}
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              position: "relative",
+              flexShrink: 0,
+              marginTop: P.tilt,
+              marginBottom: P.pictureChrome - 14 - P.tilt,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                border: `7px solid ${INK}`,
+                borderRadius: "26px 14px 30px 12px",
+                overflow: "hidden",
+                transform: "rotate(1.5deg)",
+                boxShadow: `10px 12px 0 ${INK}`,
+              }}
+            >
+              <Picture
+                photo={fills}
+                width={box.width}
+                height={box.height}
+                seed={parkSeed(s.park)}
+              />
+            </div>
+            <PickLabel />
+            {credit ? <CreditChip credit={credit} /> : null}
+          </div>
+        )}
         <Gap min={SPACE.l} max={SPACE.xl} />
         <div
           style={{
@@ -2288,23 +2579,7 @@ function StorySlide({
         </div>
         {days.length ? <Gap min={SPACE.l} max={SPACE.xl} /> : null}
         {days.length ? (
-          <div
-            style={{
-              display: "flex",
-              flexShrink: 0,
-              alignItems: "stretch",
-              gap: 34,
-            }}
-          >
-            {days.map((d, i) => (
-              <StoryDay
-                key={d.label}
-                d={d}
-                color={i ? CRAYONS.green : CRAYONS.blue}
-                cond={cond}
-              />
-            ))}
-          </div>
+          <StoryForecast days={days} height={fit.forecast} />
         ) : null}
         <Gap min={SPACE.l} max={SPACE.xl} />
         <div
@@ -2355,6 +2630,32 @@ export function slideSize(
 
 /** How a slide is drawn: as the feed post's slide, or as a Story frame. */
 export type SlideFrame = "feed" | "story";
+
+/**
+ * The boxes slide `i`'s photo may fill, in px and tallest first, as the
+ * slide will lay them out, or null for a slide with no picture. The photo
+ * is cut for exactly one of them, or as a print (render.tsx loadPhoto).
+ */
+export function photoBox(
+  slides: SlideSpec[],
+  i: number,
+  frame: SlideFrame = "feed",
+): Box[] | null {
+  const story = frame === "story";
+  const s = story ? storySizes(slides)[i] : slides[i];
+  switch (s?.t) {
+    case "park":
+      return parkPickBoxes(s, story);
+    case "story":
+      return storyPickBoxes(s);
+    case "parkcard":
+      return story
+        ? [{ width: STORY.width, height: PARKCARD_STORY.picture }]
+        : [{ width: FEED.width, height: FEED.height }];
+    default:
+      return null;
+  }
+}
 
 /**
  * A carousel's slides with their Story-frame type sizes: one body (and
@@ -2471,7 +2772,7 @@ export function Slide({
 }: {
   slides: SlideSpec[];
   i: number;
-  photo: string | null;
+  photo: SlidePhoto | null;
   frame?: SlideFrame;
 }) {
   const story = frame === "story";

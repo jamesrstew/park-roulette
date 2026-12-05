@@ -16,20 +16,24 @@ import { toRow } from "@/lib/events/store";
 import { listed } from "@/lib/events/state";
 import { pacificAt, statusOn, upcomingDates } from "@/lib/events/model";
 import { fetchForecast, weekendForecast } from "@/lib/news/weather";
-import { CATALOG, type Catalog, isClosedPark } from "@/lib/news/catalog";
+import {
+  CATALOG,
+  type Catalog,
+  type CatalogPhoto,
+  isClosedPark,
+  photoUrls,
+  socialPhoto,
+} from "@/lib/news/catalog";
 import { fetchPage } from "@/lib/news/fetcher";
 import { UA } from "@/lib/news/ua";
 import { IssueSchema, type Issue } from "@/lib/news/issue";
 import { addDays, pacific } from "@/lib/news/time";
 import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
-import { oneLinerFor, planProfile, postTraits } from "@/lib/park-profiles";
+import { oneLinerFor, postTraits } from "@/lib/park-profiles";
 import { currentProfiles } from "@/lib/park-profiles-check";
-import { SOCIAL_FAMILIARITY_GUIDANCE } from "@/lib/familiarity";
-import { familiarityFor } from "@/lib/familiarity-data";
-import { parkPlace } from "@/lib/news/familiar";
 import { type RecentIdea, themesFor } from "./at-home";
-import { listableParks, postCandidates } from "./candidates";
+import { listableParks } from "./candidates";
 import { composeStory, composeTeaser, type ParkInfo } from "./compose";
 import { type EchoFrame, runEchoes } from "./echo";
 import {
@@ -105,9 +109,11 @@ import {
   fbCaptionFor,
   photoClear,
   type PhotoVerdicts,
+  verdictsOf,
   withPostLink,
 } from "./links";
-import { expireSocial } from "./public";
+import { expireSocial, verdictRows } from "./public";
+import { storyPickBoxes, storyShowsPhoto } from "@/components/social/fit";
 import {
   COPY,
   CREATE_LEAD_MIN,
@@ -124,9 +130,13 @@ import {
   mondayOf,
   OVERLAP_POSTS,
   PARK_COOLDOWN_WEEKS,
+  PARK_POST_RETIRED,
+  PARK_POST_RETIRED_WHY,
+  PHOTO_CHECKS_PER_PLAN,
+  PHOTO_REHASH_PER_PLAN,
   SENTENCE_MAX_WORDS,
-  STORY_LIMITS,
   photoCredit,
+  type PhotoLook,
   type PhotoRef,
   type PostKind,
   type PostSpec,
@@ -170,6 +180,9 @@ const render = () => import("./render");
 // --- Context -------------------------------------------------------------------
 
 const LIVE = ["queued", "creating", "publishing", "published", "dry_run"];
+
+/** One park a week: the Monday park post is retired (model.ts). */
+const RETIRED = PARK_POST_RETIRED_WHY;
 
 async function parkInfos(): Promise<Map<string, ParkInfo>> {
   const rows = await db
@@ -242,6 +255,25 @@ async function coolingParks(
   );
 }
 
+/**
+ * Parks the carousels steer clear of: on Instagram in the cooldown (past
+ * teasers' and Stories' parks among them), and the last sent issue's
+ * Wheel Pick even if its teaser never went out. This week's Wheel Pick
+ * is chosen Thursday, after the carousels, so it's the pick that steers
+ * clear of them (news/cooldowns.ts wheelPick, onInstagram).
+ */
+async function instagramCooling(
+  day: string,
+  except?: { kind: PostKind; slotDate: string },
+): Promise<Set<string>> {
+  const [cooling, featured] = await Promise.all([
+    coolingParks(day, except),
+    lastFeatured(),
+  ]);
+  if (featured) cooling.add(featured);
+  return cooling;
+}
+
 /** "At home" ideas in the 12-week cooldown, not counting one slot (a re-draft). */
 async function recentIdeas(
   day: string,
@@ -268,48 +300,96 @@ async function recentIdeas(
     });
 }
 
-type Verdicts = Map<
-  string,
-  { clearSha: string | null; flagged: boolean; checked: boolean }
->;
-
 /**
- * Per photo URL: the sha256 of its latest "clear" look, and whether any
- * look ever said people or unsure. A flagged photo is never used again,
- * whatever a later look says (decision 13).
+ * The people check, for drawing a photo now: the verdicts (a flag at any
+ * size, decision 13: never used again, whatever a later look says) and,
+ * per URL, the sha256 of its newest clear look that still counts (from
+ * the full-size look on, its bytes still loading).
  */
+type Verdicts = {
+  draw: PhotoVerdicts;
+  clearSha: Map<string, string>;
+  /** URLs whose clear look went stale (the file changed on its site). */
+  stale: Set<string>;
+};
+
 async function photoVerdicts(): Promise<Verdicts> {
-  const rows = await db
-    .select()
-    .from(socialPhotoChecks)
-    .orderBy(desc(socialPhotoChecks.checkedAt));
-  const out: Verdicts = new Map();
+  const rows = await verdictRows();
+  const draw = verdictsOf(rows, { draw: true });
+  const clearSha = new Map<string, string>();
+  const stale = new Set<string>();
+  // Newest first: the first counting clear per URL is its newest.
   for (const r of rows) {
-    const v = out.get(r.src) ?? {
-      clearSha: null,
-      flagged: false,
-      checked: true,
-    };
-    if (r.verdict === "clear") v.clearSha ??= r.sha256;
-    else v.flagged = true;
-    out.set(r.src, v);
+    if (draw.clear.has(`${r.src} ${r.sha256}`) && !clearSha.has(r.src))
+      clearSha.set(r.src, r.sha256);
+    if (r.verdict === "clear" && r.staleAt) stale.add(r.src);
   }
-  return out;
+  return { draw, clearSha, stale };
 }
 
 const catalogPhoto = (catalog: Catalog, slug: string) =>
   catalog.parks.find((p) => p.slug === slug)?.photo;
 
-/** A park's catalog photo, if its look said clear and nothing ever flagged it. */
-function clearedFor(verdicts: Verdicts, slug: string): PhotoRef | null {
-  const photo = catalogPhoto(CATALOG, slug);
-  if (!photo) return null;
-  const v = verdicts.get(photo.src);
-  if (!v || v.flagged || !v.clearSha) return null;
-  return { src: photo.src, sha256: v.clearSha, credit: photoCredit(photo) };
+/**
+ * A flagged photo stays out at any size: a person in the email's copy is
+ * in the full-size file too (and the other way round).
+ */
+function photoFlagged(verdicts: Verdicts, photo: CatalogPhoto): boolean {
+  return verdicts.draw.flagged.has(socialPhoto(photo).src);
 }
 
-/** The last sent issue's featured park (not on Instagram the same week). */
+/**
+ * A park's catalog photo as Instagram draws it (its full-size file), if
+ * the look at those bytes said clear and nothing ever flagged it.
+ */
+function clearedFor(verdicts: Verdicts, slug: string): PhotoRef | null {
+  const photo = catalogPhoto(CATALOG, slug);
+  if (!photo || photoFlagged(verdicts, photo)) return null;
+  const { src } = socialPhoto(photo);
+  const sha = verdicts.clearSha.get(src);
+  if (!sha) return null;
+  return { src, sha256: sha, credit: photoCredit(photo) };
+}
+
+/**
+ * Did the file behind a cleared photo change (BPRD replaced it)? Then its
+ * clear look is marked stale, so it never draws again and the Sunday
+ * plan offers the URL first for a fresh look, and James hears once. A
+ * file that just didn't load is a hiccup: nothing is marked. `what`
+ * names what found it ("Thursday's teaser for 2026-12-10").
+ */
+async function photoSwapped(
+  ref: PhotoRef,
+  hash: (src: string) => Promise<string | null>,
+  park: string,
+  what: string,
+): Promise<boolean> {
+  const now = await hash(ref.src).catch(() => null);
+  if (!now || now === ref.sha256) return false;
+  await db
+    .update(socialPhotoChecks)
+    .set({ staleAt: sql`now()` })
+    .where(
+      and(
+        eq(socialPhotoChecks.src, ref.src),
+        eq(socialPhotoChecks.sha256, ref.sha256),
+      ),
+    );
+  alertLater({
+    key: `social:photo-changed:${ref.src}`,
+    subject: `${park}'s photo changed on its site`,
+    text: `The file at ${ref.src} isn't the one the people check looked at (found by ${what}), so it won't be drawn until a new look clears it: the crayon card goes instead. The Sunday plan offers the new file first in photos_to_check.`,
+    everyMinutes: 30 * 24 * 60,
+  });
+  return true;
+}
+
+/** A park's checked photo now (the teaser's and Story's), or null. */
+export async function checkedPhoto(slug: string): Promise<PhotoRef | null> {
+  return clearedFor(await photoVerdicts(), slug);
+}
+
+/** The last sent issue's Wheel Pick (the carousels give it room). */
 async function lastFeatured(): Promise<string | null> {
   const [r] = await db
     .select({ body: newsIssues.sentBody })
@@ -348,19 +428,12 @@ export async function socialCtx(
   now: Date,
   opts: { evidence?: SocialCtx["evidence"] } = {},
 ): Promise<SocialCtx> {
-  const [all, events, recent, verdicts, featured] = await Promise.all([
+  const [all, events, recent, cooling] = await Promise.all([
     parkInfos(),
     eventRows(),
     recentPosts(),
-    photoVerdicts(),
-    lastFeatured(),
+    instagramCooling(weekOf),
   ]);
-  const postSlot = slotFor("park_post", weekOf);
-  const cooling = await coolingParks(postSlot.date, {
-    kind: "park_post",
-    slotDate: postSlot.date,
-  });
-  const photoFor = (slug: string) => clearedFor(verdicts, slug);
   const sat = slotFor("at_home", weekOf).date;
   const ideas = await recentIdeas(sat, sat);
   const profiles = await currentProfiles(now);
@@ -376,17 +449,7 @@ export async function socialCtx(
       opener: (r.spec as PostSpec).opener ?? null,
     })),
     profiles,
-    planParks: postCandidates(
-      all,
-      cooling,
-      new Set(featured ? [featured] : []),
-      (s) => !!photoFor(s),
-      weekOf,
-      profiles,
-      Number(postSlot.date.slice(5, 7)),
-    ),
     cooling,
-    photoFor,
     dms: dmsOn(),
     recentIdeas: ideas,
     evidence: opts.evidence ?? ((u, q) => evidenceSeen(u, q)),
@@ -404,7 +467,6 @@ export function planWeek(now: Date): string {
 export async function socialPlan(now: Date, weekOf = planWeek(now)) {
   const ctx = await socialCtx(weekOf, now);
   const verdicts = await photoVerdicts();
-  const mon = slotFor("park_post", weekOf);
   const wed = slotFor("unpack", weekOf);
   const sun = slotFor("unpack", weekOf, true);
   const sat = slotFor("at_home", weekOf);
@@ -439,40 +501,11 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         })),
     )
     .sort((a, b) => a.day.localeCompare(b.day));
-  const photoState = (src: string) => {
-    const v = verdicts.get(src);
-    if (!v) return "unchecked";
-    if (v.flagged) return "people";
-    return v.clearSha ? "clear" : "unchecked";
-  };
-  const photosToCheck = CATALOG.parks
-    .filter((p) => p.photo && !verdicts.has(p.photo.src))
-    .map((p) => ({
-      park: p.slug,
-      src: p.photo!.src,
-      sourceUrl: p.photo!.sourceUrl,
-    }));
-  // How well readers know each offered park, read now (a billed request
-  // each, three at most) and never stored: Google's terms.
-  const fam = await postParkFamiliarity(ctx.planParks, ctx.parks, now);
-  const park = (slug: string) => {
-    const p = ctx.parks.get(slug)!;
-    const photo = catalogPhoto(CATALOG, slug);
-    return {
-      slug,
-      name: p.name,
-      town: p.city,
-      address: p.address,
-      features: p.features,
-      profile: planProfile(
-        ctx.profiles.get(slug),
-        Number(mon.date.slice(5, 7)),
-      ),
-      photo: photo ? { src: photo.src, check: photoState(photo.src) } : null,
-      /** staple | known | discovery | null (unknown): rules.familiarity. */
-      familiarity: fam.tiers.get(`park:${slug}`) ?? null,
-    };
-  };
+  // A few cleared files fetched again: a swapped one goes back in line.
+  // Read again after: any stale mark made, even by a run that then
+  // failed, reorders the batch.
+  await rehashCleared(verdicts, ctx.parks, weekOf).catch(() => 0);
+  const photos = photosToCheck(await photoVerdicts(), ctx.parks);
   // As the checker will print it: the calendar and the history.
   const planOpener = (kind: PostKind, day: string) =>
     openerFor(kind, day, {
@@ -487,7 +520,6 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
   return {
     week_of: weekOf,
     slots: {
-      park_post: { day: mon.date, publish_at: mon.publishAt.toISOString() },
       ...(mashupWeek
         ? {
             mashup: {
@@ -527,13 +559,10 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
     // school-break week's greeting, null on an ordinary week. Don't greet
     // again in your words.
     openers: {
-      park_post: planOpener("park_post", mon.date),
       ...(mashupWeek ? {} : { unpack: planOpener("unpack", wed.date) }),
       ...(sundayOk ? { unpack_sunday: planOpener("unpack", sun.date) } : {}),
       at_home: planOpener("at_home", sat.date),
     },
-    post_parks: ctx.planParks.map(park),
-    familiarity_status: fam.status,
     venues: CATALOG.venues
       .filter((v) => v.verified && v.months.includes(month))
       .map((v) => ({
@@ -566,7 +595,8 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       icons: IDEA_ICONS,
     },
     season_themes: CATALOG.season_themes,
-    photos_to_check: photosToCheck,
+    photos_to_check: photos.batch,
+    photos_unchecked: photos.left,
     recent: ctx.recent.map((r) => ({
       kind: r.kind,
       day: r.slotDate,
@@ -582,7 +612,6 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       headline_words:
         "4 to 8 (the carousels). A number in the headline must equal the items left after cuts.",
       voice: `Warm, plain, specific: one Bend parent to another, like our Thursday email. Short sentences (${SENTENCE_MAX_WORDS} words at most each), everyday words, a small kind scene (the weather, the season, the morning), then the useful bits. Code opens holiday and school-break captions with a greeting (openers); never greet a holiday yourself. One exclamation point at most per post. No cliches: must-see, will love it, magical, make memories, adventure awaits, nestled, boasts, amenities, don't miss, tag a friend, hidden gem, perfect for, something for everyone.`,
-      story: `The park post's story: ${STORY_LIMITS.minSentences} to ${STORY_LIMITS.sentences} short sentences, ${STORY_LIMITS.min} to ${STORY_LIMITS.max} characters. The first (${STORY_LIMITS.first} characters at most, it shows before "more") names the park exactly as post_parks[].name has it, and a signature trait. The scene is weather and season only. Story, who and bring name nothing but the park, its town and words in its traits, and state no weekday, time, price, free, hours, superlative ("the only ... in"), safety promise or event. who and bring are short lowercase fragments with no period, 120 characters at most; code labels them "Best for:" and "Bring:" and adds "Where:". Never ice or frozen water.`,
       intro:
         "The Unpack and at home carousels take an intro: 1 or 2 short sentences above the list, setting the week or the morning. A town is the only name. No price, free, hours, holiday or indoor/heated claims; any number is the item count after cuts (or the idea count). An Unpack intro makes no place claims (the items do); an at home intro follows the hazard and household rules for the youngest idea.",
       what_lines:
@@ -593,12 +622,6 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
           : "Restroom claims only when the park's features list restrooms.",
       first_person:
         'No I, me or my. "We", "our" and "us" only as Park Roulette in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
-      signature:
-        "The park post leads with a signature trait: the story's first sentence names the park and one of post_parks[].profile.traits (by its key words). Generic lines are refused: built for ... fans, something for everyone, fun for all ages, great place.",
-      familiarity: {
-        note: "post_parks[].familiarity says how well known the park is to Central Oregon parents (read today, never stored). Null is unknown: write neutrally. The checker refuses introduction words for a staple. Never mention reviews or how well known a place is.",
-        ...SOCIAL_FAMILIARITY_GUIDANCE,
-      },
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
       school_out:
         "Saying school is out needs break_id from breaks, covering the post's days and the towns you name.",
@@ -606,7 +629,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         "In a holiday week, a venue item needs holiday_evidence: a quote from the venue's own site that names the holiday or its date and prints the hours. Otherwise it is cut.",
       at_home: `Saturday's at home carousel: 3 to 5 ideas, ${ideaLimitsText()}: what the kid ends up with or the moment it pays off, never another step or a bare 'Have fun!'. theme: one id from at_home.themes; every idea fits it. No brands or products, nothing to buy, print or watch, no links. Never knives, blades, glue guns, stove, oven, baking, boiling, microwave, anything hot, candles, fire, irons, cleaners or chemicals, batteries, magnets, plastic bags, ladders, or prep overnight. Scissors only from age 4; small parts (beads, buttons, coins, rice, beans, pasta, popcorn, nuts, grapes, pom-poms, googly eyes, pebbles, marshmallows) and string or ribbon only from age 3; balloons only from age 8. An idea whose title is like one in at_home.recent_ideas (12 weeks) is refused. Code adds a water-safety line for water ideas under 6.`,
       photos:
-        "Look at each photo in photos_to_check (vision) and POST /api/social/photo-checks: clear only when no person or child is visible at all. Then look at every stored post's preview slides and POST /api/social/posts/<id>/crayon if any person is visible.",
+        "Look at each photo in photos_to_check (vision) and POST /api/social/photo-checks: clear only when no person or child is visible at all. They're the park photos Thursday's teaser and Friday's Story may draw (the newsletter's Wheel Pick, chosen Thursday), so check them all, a batch a week: the full-size file at src, its whole bytes hashed.",
     },
   };
 }
@@ -640,46 +663,18 @@ export async function handleDrafts(
   now: Date,
   { store }: { store: boolean },
 ): Promise<DraftOutcome[]> {
-  const base = await socialCtx(draft.week_of, now);
-  // The park post's park: is it a local staple? Read now for this check
-  // (one billed request), never kept; unknown is never flagged.
-  const postPark = draft.posts.find((p) => p.type === "park_post");
-  const ctx: SocialCtx = postPark
-    ? {
-        ...base,
-        staples: stapleSet(
-          await postParkFamiliarity([postPark.park], base.parks, now),
-        ),
-      }
-    : base;
+  const ctx = await socialCtx(draft.week_of, now);
   const out: DraftOutcome[] = [];
   for (const post of draft.posts) {
-    let r = await validatePost(post, draft.week_of, ctx);
+    const r = await validatePost(post, draft.week_of, ctx);
     if (!r.ok || !r.spec || !store) {
       out.push({ ...r, stored: false });
       continue;
     }
     try {
+      // The writer's carousels draw no photos (code's teaser and Story do).
       const R = await render();
-      let photos = await R.photosFor(r.spec);
-      const missing = r.spec.slides.some(
-        (s, i) => "photo" in s && s.photo && !photos[i],
-      );
-      if (missing) {
-        r = await validatePost(post, draft.week_of, {
-          ...ctx,
-          photoFor: () => null,
-        });
-        r.warnings.push(
-          "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
-        );
-        photos = [];
-      }
-      if (!r.ok || !r.spec) {
-        out.push({ ...r, stored: false });
-        continue;
-      }
-      const media = await R.storeMedia(await R.renderPost(r.spec, photos));
+      const media = await R.storeMedia(await R.renderPost(r.spec));
       const id = await upsertPost({
         kind: r.type,
         slotDate: r.slotDate,
@@ -711,22 +706,105 @@ export async function handleDrafts(
   return out;
 }
 
-/** Familiarity for these parks (on our map), now; never throws. */
-async function postParkFamiliarity(
-  slugs: readonly string[],
-  parks: ReadonlyMap<string, { name: string; city: string }>,
-  now: Date,
-) {
-  const places = slugs.flatMap((s) => parkPlace(s, parks.get(s) ?? null) ?? []);
-  return familiarityFor(places, now);
+/**
+ * Catalog park photos no one has looked at yet, as Instagram draws them
+ * (the full-size file): the teaser and Story draw the Wheel Pick's, and
+ * it's picked Thursday, so the Sunday routine checks them all ahead, a
+ * bounded batch a week. Parks that can be a Wheel Pick go first; a photo
+ * flagged at any size is left out (it stays out anyway).
+ */
+function photosToCheck(
+  verdicts: Verdicts,
+  parks: ReadonlyMap<string, ParkInfo>,
+): {
+  batch: { park: string; src: string; sourceUrl: string }[];
+  left: number;
+} {
+  const pickable = (slug: string) => canBePicked(slug, parks);
+  const todo = CATALOG.parks
+    .flatMap((p) =>
+      p.photo &&
+      !photoFlagged(verdicts, p.photo) &&
+      !verdicts.clearSha.has(socialPhoto(p.photo).src)
+        ? [
+            {
+              park: p.slug,
+              src: socialPhoto(p.photo).src,
+              sourceUrl: p.photo.sourceUrl,
+            },
+          ]
+        : [],
+    )
+    // A file that changed on its site first (it was clear before), then
+    // the parks that can be a Wheel Pick.
+    .sort(
+      (a, b) =>
+        Number(verdicts.stale.has(b.src)) - Number(verdicts.stale.has(a.src)) ||
+        Number(pickable(b.park)) - Number(pickable(a.park)),
+    );
+  return { batch: todo.slice(0, PHOTO_CHECKS_PER_PLAN), left: todo.length };
 }
 
-const stapleSet = (f: Awaited<ReturnType<typeof postParkFamiliarity>>) =>
-  new Set(
-    [...f.tiers]
-      .filter(([, t]) => t === "staple")
-      .map(([ref]) => ref.replace(/^park:/, "")),
+/** Could this park be a Wheel Pick (open on the map, playable, pickable)? */
+function canBePicked(
+  slug: string,
+  parks: ReadonlyMap<string, ParkInfo>,
+): boolean {
+  const p = parks.get(slug);
+  const hint = CATALOG.parks.find((h) => h.slug === slug);
+  return (
+    !!p?.approved &&
+    p.status === "active" &&
+    p.play !== "none" &&
+    !hint?.no_pick &&
+    !isClosedPark(slug)
   );
+}
+
+/**
+ * Sunday: fetch a few cleared photos again and compare their bytes, so a
+ * file BPRD swapped is caught (marked stale, offered first) before a
+ * Wheel Pick lands on it. Bounded (PHOTO_REHASH_PER_PLAN, in parallel),
+ * rotating through the cleared photos week by week so each is seen in
+ * turn. Returns how many changed.
+ */
+async function rehashCleared(
+  verdicts: Verdicts,
+  parks: ReadonlyMap<string, ParkInfo>,
+  weekOf: string,
+): Promise<number> {
+  const cleared = CATALOG.parks
+    .flatMap((p) => {
+      if (!p.photo || !canBePicked(p.slug, parks)) return [];
+      const src = socialPhoto(p.photo).src;
+      const sha = verdicts.clearSha.get(src);
+      return sha && !photoFlagged(verdicts, p.photo)
+        ? [{ park: p.slug, ref: { src, sha256: sha, credit: null } }]
+        : [];
+    })
+    .sort((a, b) => a.ref.src.localeCompare(b.ref.src));
+  if (!cleared.length) return 0;
+  const week = Math.floor(Date.parse(`${weekOf}T00:00:00Z`) / (7 * 86_400_000));
+  const n = Math.min(PHOTO_REHASH_PER_PLAN, cleared.length);
+  const start = (week * PHOTO_REHASH_PER_PLAN) % cleared.length;
+  const turn = Array.from(
+    { length: n },
+    (_, i) => cleared[(start + i) % cleared.length],
+  );
+  const R = await render();
+  // One failing fetch never hides the others' findings.
+  const swapped = await Promise.allSettled(
+    turn.map((c) =>
+      photoSwapped(
+        c.ref,
+        R.photoHash,
+        parks.get(c.park)?.name ?? c.park,
+        `the Sunday plan for ${weekOf}`,
+      ),
+    ),
+  );
+  return swapped.filter((s) => s.status === "fulfilled" && s.value).length;
+}
 
 /** Insert, or replace the queued post in the same slot. Null if the slot is taken. */
 export async function upsertPost(p: {
@@ -862,24 +940,38 @@ function drop(text: string | null, lines: Set<string | null>): string | null {
 // --- The vision check's verdicts ------------------------------------------------
 
 /**
- * Store verdicts for catalog park photos (the only photos we use). A
- * photo that any look marked people or unsure is never upgraded to clear.
+ * Store verdicts for catalog park photos (the only photos we use), as
+ * Instagram draws them (the full-size file). A photo that any look marked
+ * people or unsure, at either size, is never upgraded to clear.
  */
 export async function savePhotoChecks(
   checks: { src: string; sha256: string; verdict: string; note?: string }[],
+  /**
+   * The routine says how it looked (model.ts PhotoCheckInput): only the
+   * full-size, four-quarter look ("full-quarters") stamps method "full",
+   * the one clear that draws a new post.
+   */
+  look?: PhotoLook,
 ): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
-  const known = new Set(
-    CATALOG.parks.flatMap((p) => (p.photo ? [p.photo.src] : [])),
+  const method = look === "full-quarters" ? "full" : null;
+  const photos = new Map(
+    CATALOG.parks.flatMap((p) =>
+      p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
+    ),
   );
   const verdicts = await photoVerdicts();
   const refused: { src: string; why: string }[] = [];
   let saved = 0;
   for (const c of checks) {
-    if (!known.has(c.src)) {
-      refused.push({ src: c.src, why: "not a catalog park photo" });
+    const photo = photos.get(c.src);
+    if (!photo) {
+      refused.push({
+        src: c.src,
+        why: "not a catalog park photo as Instagram draws it (its full-size file)",
+      });
       continue;
     }
-    if (c.verdict === "clear" && verdicts.get(c.src)?.flagged) {
+    if (c.verdict === "clear" && photoFlagged(verdicts, photo)) {
       refused.push({
         src: c.src,
         why: "an earlier look saw a person (or wasn't sure): it stays out",
@@ -893,6 +985,7 @@ export async function savePhotoChecks(
         sha256: c.sha256,
         verdict: c.verdict,
         note: c.note ?? null,
+        method,
       })
       .onConflictDoUpdate({
         target: [socialPhotoChecks.src, socialPhotoChecks.sha256],
@@ -901,17 +994,13 @@ export async function savePhotoChecks(
           verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' then excluded.verdict else ${socialPhotoChecks.verdict} end`,
           note: c.note ?? null,
           checkedAt: sql`now()`,
+          // Those bytes loaded for this look; a full look upgrades the method.
+          staleAt: null,
+          method: sql`coalesce(excluded.method, ${socialPhotoChecks.method})`,
         },
       });
-    if (c.verdict !== "clear") {
-      const v = verdicts.get(c.src) ?? {
-        clearSha: null,
-        flagged: false,
-        checked: true,
-      };
-      v.flagged = true;
-      verdicts.set(c.src, v);
-    }
+    if (c.verdict !== "clear")
+      for (const u of photoUrls(c.src)) verdicts.draw.flagged.add(u);
     saved++;
   }
   // A new verdict can take a published post off /social.
@@ -968,9 +1057,10 @@ async function slotTaken(kind: PostKind, day: string): Promise<boolean> {
 
 /**
  * Make Thursday's teaser or Friday's Story from the week's sent issue,
- * once, on the crayon park card (nobody looks at these slides before they
- * go out, so they carry no photo). No sent issue by the time the slot is 2
- * hours late: the slot is recorded as skipped and James hears.
+ * once: the week's one park feature. It draws the Wheel Pick's photo when
+ * the people check said clear on the exact bytes that load now, else the
+ * crayon park card. No sent issue by the time the slot is 2 hours late:
+ * the slot is recorded as skipped and James hears.
  */
 export async function ensureCodePost(
   kind: "teaser" | "story",
@@ -1021,12 +1111,17 @@ export async function ensureCodePost(
     );
   const operator = parkTag(park.slug);
   const opener = kind === "teaser" ? await openerNow("teaser", date) : null;
-  let spec =
+  let tags: Tag[] = operator ? [operator] : [];
+  const compose = (photo: PhotoRef | null) =>
     kind === "teaser"
-      ? composeTeaser(issue, park, dmsOn(), operator ? [operator] : [], opener)
-      : composeStory(issue, park, storyDmsOn());
-  if (mentionProblems(spec.caption, postHandles(spec)).length)
-    spec = composeTeaser(issue, park, dmsOn(), [], opener);
+      ? composeTeaser(issue, park, dmsOn(), tags, opener, photo)
+      : composeStory(issue, park, storyDmsOn(), photo);
+  const photo = await checkedPhoto(park.slug);
+  let spec = compose(photo);
+  if (mentionProblems(spec.caption, postHandles(spec)).length) {
+    tags = [];
+    spec = compose(photo);
+  }
   // The issue's words were checked when it was sent; the competitor,
   // emoji and safety rules run again on the headline.
   const problems = textProblems(spec.modelText, {
@@ -1037,7 +1132,42 @@ export async function ensureCodePost(
     problems.push("caption over 2,200 characters");
   if (problems.length) return skip(problems.join(" "));
   const R = await render();
-  const media = await R.storeMedia(await R.renderPost(spec, []));
+  let photos = await R.photosFor(spec);
+  const warnings: string[] = [];
+  if (
+    photo &&
+    spec.slides.some((s, i) => "photo" in s && s.photo && !photos[i])
+  ) {
+    // Not the bytes the check saw (or it didn't load): the crayon card,
+    // and no credit.
+    spec = compose(null);
+    photos = [];
+    warnings.push(
+      (await photoSwapped(
+        photo,
+        R.photoHash,
+        park.name,
+        `${kind === "teaser" ? "Thursday's teaser" : "Friday's Story"} for ${date}`,
+      ))
+        ? "The park's photo changed on its site since the people check: the crayon card is used, and the Sunday plan offers the new file first."
+        : "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
+    );
+  }
+  // The Story shows a small photo only as a print at least half its width.
+  const storySlide = spec.slides[0];
+  if (
+    kind === "story" &&
+    storySlide?.t === "story" &&
+    photos[0] &&
+    !storyShowsPhoto(photos[0], storyPickBoxes(storySlide)[0])
+  ) {
+    spec = compose(null);
+    photos = [];
+    warnings.push(
+      "The park's photo is too small for the Story (under half its width as a print): the crayon card is used.",
+    );
+  }
+  const media = await R.storeMedia(await R.renderPost(spec, photos));
   await upsertPost({
     kind,
     slotDate: date,
@@ -1046,9 +1176,9 @@ export async function ensureCodePost(
     body: { issue: thursday },
     spec,
     media,
-    report: { errors: [], warnings: [], cut: [] },
+    report: { errors: [], warnings, cut: [] },
   });
-  return "made";
+  return photos.some(Boolean) ? "made (with the park's photo)" : "made";
 }
 
 /**
@@ -1399,7 +1529,7 @@ export async function ensureMashup(
     currentProfiles(now),
     mashupHistory(date),
     recentPosts(),
-    coolingParks(date, { kind: "mashup", slotDate: date }),
+    instagramCooling(date, { kind: "mashup", slotDate: date }),
   ]);
   const vetted = postableParks(
     points.map((p) => ({
@@ -1739,6 +1869,37 @@ export async function runSocial(
       }
       if (reelOnly) continue;
       const lateBy = now.getTime() - post.publishAt.getTime();
+      if (
+        post.kind === "park_post" &&
+        post.slotDate >= PARK_POST_RETIRED &&
+        (post.status === "queued" || post.status === "creating")
+      ) {
+        // One park a week: a Monday park post queued (by the old routine)
+        // for a retired Monday never goes out, nor one claimed mid-run:
+        // its containers may exist, but nothing is public before publish.
+        // Unless Meta says its container went out: then it's recorded.
+        if (post.status === "creating" && post.containerId && live) {
+          const st = await containerStatus(post.containerId, live).catch(
+            () => null,
+          );
+          if (!st && !tooLate(post, now)) {
+            notes.push(`${post.id}: retired park post, status unknown`);
+            continue;
+          }
+          if (st?.code === "PUBLISHED") {
+            await setPost(post.id, {
+              status: "published",
+              publishedAt: new Date(),
+              reason: null,
+            });
+            notes.push(`${post.id}: published (resolved)`);
+            continue;
+          }
+        }
+        await setPost(post.id, { status: "skipped", reason: RETIRED });
+        notes.push(`${post.id}: skipped (the Monday park post is retired)`);
+        continue;
+      }
       if (post.status === "queued") {
         if (tooLate(post, now)) {
           await setPost(post.id, {
@@ -2774,18 +2935,8 @@ export async function mediaAllowed(sha: string, ext: string): Promise<boolean> {
       ]),
     ),
   ];
-  const verdicts: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
-  if (srcs.length)
-    for (const c of await db
-      .select({
-        src: socialPhotoChecks.src,
-        sha256: socialPhotoChecks.sha256,
-        verdict: socialPhotoChecks.verdict,
-      })
-      .from(socialPhotoChecks)
-      .where(inArray(socialPhotoChecks.src, srcs)))
-      if (c.verdict === "clear") verdicts.clear.add(`${c.src} ${c.sha256}`);
-      else verdicts.flagged.add(c.src);
+  // Slides already drawn: any clear on their exact bytes, no flag at any size.
+  const verdicts = verdictsOf(await verdictRows(srcs));
   for (const r of rows) {
     // A Story echo frame: photo-free is always fine; else its own photo
     // must still be clear on its exact bytes, as the echo itself judges.
@@ -2817,7 +2968,7 @@ export async function mediaAllowed(sha: string, ext: string): Promise<boolean> {
 }
 
 /**
- * Redraw a queued writer post (park post, Unpack, at home) with the current
+ * Redraw a queued writer post (Unpack, at home) with the current
  * layout: its stored draft is validated again exactly as on hand-in (today's
  * facts, cuts and checks), drawn again, and its spec, media and caption are
  * replaced in place, only while it's still queued (the publisher hasn't
@@ -2842,6 +2993,7 @@ export async function redrawQueued(
   if (!post) return { ok: false, error: "No such post." };
   if (post.status !== "queued")
     return { ok: false, error: `It's ${post.status}, not queued.` };
+  if (post.kind === "park_post") return { ok: false, error: RETIRED };
   const draft = PostDraft.safeParse(post.body);
   if (!draft.success)
     return {
@@ -2859,7 +3011,7 @@ export async function redrawQueued(
     redraw: true,
     storedOpener: (post.spec as PostSpec).opener ?? null,
   };
-  let r = await validatePost(draft.data, weekOf, ctx);
+  const r = await validatePost(draft.data, weekOf, ctx);
   if (!r.ok || !r.spec)
     return {
       ok: false,
@@ -2869,25 +3021,10 @@ export async function redrawQueued(
     };
   if (r.slotDate !== post.slotDate)
     return { ok: false, error: "Its slot moved: nothing changed." };
+  // The writer's carousels draw no photos.
   const R = await render();
-  let photos = await R.photosFor(r.spec);
-  if (r.spec.slides.some((s, i) => "photo" in s && s.photo && !photos[i])) {
-    r = await validatePost(draft.data, weekOf, {
-      ...ctx,
-      photoFor: () => null,
-    });
-    if (!r.ok || !r.spec)
-      return {
-        ok: false,
-        error: "The crayon-card version fails: nothing changed.",
-      };
-    r.warnings.push(
-      "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
-    );
-    photos = [];
-  }
   const spec = withPostLink(r.spec, id, post.slotDate);
-  const slides = await R.renderPost(spec, photos);
+  const slides = await R.renderPost(spec);
   const report = { errors: r.errors, warnings: r.warnings, cut: r.cut };
   if (!apply)
     return { ok: true, applied: false, report, caption: spec.caption, slides };

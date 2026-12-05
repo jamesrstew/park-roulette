@@ -11,7 +11,6 @@ import {
   OUR_HEAVY_FAMILIES,
   placeNames,
   ratingCount,
-  SOCIAL_FAMILIARITY_GUIDANCE,
   stapleIntroMessage,
   stapleIntroProblems,
   tellingPhrases,
@@ -468,20 +467,11 @@ describe("telling, at any tier (a nudge)", () => {
 
 describe("the guidance", () => {
   it("never hands the writer a 'you know' template", () => {
-    for (const g of [FAMILIARITY_GUIDANCE, SOCIAL_FAMILIARITY_GUIDANCE]) {
-      expect(g.staple).toMatch(/no setup/i);
-      expect(g.staple).not.toMatch(/"you know/i);
-      expect(g.known).toMatch(/Name it plainly/);
-    }
-    expect(SOCIAL_FAMILIARITY_GUIDANCE.staple).toMatch(
-      /trait that fits this season/,
-    );
-    for (const v of Object.values(SOCIAL_FAMILIARITY_GUIDANCE))
-      expect(v).not.toMatch(/this weekend|what changed|worth the drive/);
-    for (const v of [
-      ...Object.values(FAMILIARITY_GUIDANCE),
-      ...Object.values(SOCIAL_FAMILIARITY_GUIDANCE),
-    ])
+    const g = FAMILIARITY_GUIDANCE;
+    expect(g.staple).toMatch(/no setup/i);
+    expect(g.staple).not.toMatch(/"you know/i);
+    expect(g.known).toMatch(/Name it plainly/);
+    for (const v of Object.values(FAMILIARITY_GUIDANCE))
       expect(v).not.toMatch(/busy/);
   });
 });

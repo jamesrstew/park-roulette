@@ -10,7 +10,6 @@ import type { Tag } from "./handles";
  * review, no per-post veto, no outreach, Facebook off until
  * pages_manage_posts, no Reels, keyword DMs off until tested).
  *
- *   Mon 12:15 pm  park_post    the park post (one 4:5 image, the photo or the crayon card)
  *   Tue  7:30 am  events_week  family events this week (code only, from kid_events)
  *   Wed  7:45 pm  unpack       the Unpack carousel (@nowbam pattern), every other week
  *   Wed  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks
@@ -19,6 +18,11 @@ import type { Tag } from "./handles";
  *   Sat  7:45 am  at_home      things to do at home (the Sunday routine, 6 days ahead)
  *
  * A school break may move the carousel to Sunday 7:45 pm, the day before.
+ * One park a week (James, December 2026): the newsletter's Wheel Pick, as
+ * the teaser and the Story (with its checked photo), is the week's only
+ * single-park feature. Monday's park post (park_post) is retired: the kind
+ * stays so its old rows (posts, echoes, insights) still read and draw,
+ * but it has no slot and nothing makes one.
  */
 
 export const POST_KINDS = [
@@ -62,12 +66,24 @@ export const FEED = { width: 1080, height: 1350 } as const;
 export const STORY = { width: 1080, height: 1920 } as const;
 export const SAFE_WIDTH = 1012;
 
+/** The kinds with a weekly slot: every kind but the retired park post. */
+export type SlotKind = Exclude<PostKind, "park_post">;
+
+/**
+ * The first Monday with no park post. One queued for it or later (by the
+ * routine before it changed) never goes out (store.ts runSocial); older
+ * rows are history and still read, draw and echo.
+ */
+export const PARK_POST_RETIRED = "2026-12-07";
+/** Why a park post is refused, skipped or not redrawn. */
+export const PARK_POST_RETIRED_WHY =
+  "The Monday park post is retired: the Wheel Pick (Thursday's teaser and Friday's Story) is the week's one park feature.";
+
 /** Pacific weekday (0 = Sunday) and wall time of each post type. */
 export const SLOTS: Record<
-  PostKind,
+  SlotKind,
   { weekday: number; hh: number; mm: number }
 > = {
-  park_post: { weekday: 1, hh: 12, mm: 15 },
   unpack: { weekday: 3, hh: 19, mm: 45 },
   teaser: { weekday: 4, hh: 7, mm: 15 },
   story: { weekday: 5, hh: 16, mm: 30 },
@@ -90,6 +106,14 @@ export const LATE_LIMIT_MIN = 120;
 export const DAILY_PUBLISH_LIMIT = 50;
 /** A park isn't featured again on Instagram for this many weeks. */
 export const PARK_COOLDOWN_WEEKS = 8;
+/**
+ * Park photos the Sunday routine looks at per run (plan photos_to_check):
+ * enough to cover the catalog in a few weeks, small enough to look at
+ * each one properly.
+ */
+export const PHOTO_CHECKS_PER_PLAN = 12;
+/** Cleared photos the Sunday plan fetches again to catch a swapped file. */
+export const PHOTO_REHASH_PER_PLAN = 6;
 /** An "at home" idea isn't repeated (by title similarity) for this many weeks. */
 export const IDEA_COOLDOWN_WEEKS = 12;
 /** Title similarity (stemmed content-word containment) that counts as a repeat. */
@@ -146,8 +170,6 @@ export const COPY = {
    * so it doesn't read the same four days a week.
    */
   captionClose: {
-    park_post:
-      "Have a good time out there. Every Thursday we send one weekend plan, free.",
     events_week:
       "Every Thursday we send the weekend forecast and one good plan. It's free.",
     unpack:
@@ -277,7 +299,7 @@ export function mondayOf(date: string): string {
  * Monday; a holiday carousel goes the Sunday before it.
  */
 export function slotFor(
-  kind: PostKind,
+  kind: SlotKind,
   weekOf: string,
   holiday = false,
 ): { date: string; publishAt: Date } {
@@ -289,7 +311,6 @@ export function slotFor(
 // --- What the Sunday routine hands in --------------------------------------
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
-const Slug = z.string().regex(/^[a-z0-9-]+$/, "A park slug from the plan");
 const Https = z.url({ protocol: /^https$/, error: "Use an https link" });
 const Words = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const Hashtags = z
@@ -334,40 +355,10 @@ export type ItemIcon = (typeof ITEM_ICONS)[number];
 export const REF =
   /^(venue:venue-[a-z0-9-]+|event:[a-z0-9-]+@\d{4}-\d{2}-\d{2}|park:[a-z0-9-]+)$/;
 
-/** The park post's story: its first sentence shows before "more". */
-export const STORY_LIMITS = {
-  min: 90,
-  max: 420,
-  /** The first sentence (Instagram shows about 125 characters). */
-  first: 130,
-  minSentences: 2,
-  sentences: 4,
-} as const;
-/** No sentence of a story or an intro runs longer than this. */
+/** No sentence of an intro runs longer than this. */
 export const SENTENCE_MAX_WORDS = 22;
 /** A carousel's intro line(s), above the items. */
 export const INTRO_MAX = 200;
-
-export const ParkPostDraft = z.strictObject({
-  type: z.literal("park_post"),
-  /** One of the plan's park candidates (code picked them). */
-  park: Slug,
-  /**
-   * The narrative opening: 2 to 4 short sentences. The first names the
-   * park and a signature trait ("This week we're featuring Compass Park in
-   * NorthWest Crossing, where kids build their own forts."); the rest is a
-   * small scene and what else is there (only what the record says).
-   */
-  story: Words(STORY_LIMITS.max, STORY_LIMITS.min),
-  /** Who it fits, a fragment ("Best for: ..."). */
-  who: Words(120, 8),
-  /** What to bring, a fragment ("Bring: ..."). */
-  bring: Words(120, 5),
-  /** A catalog break, required when any line says school is out. */
-  break_id: z.string().optional(),
-  hashtags: Hashtags,
-});
-export type ParkPostDraft = z.infer<typeof ParkPostDraft>;
 
 export const UnpackItem = z.strictObject({
   ref: z.string().regex(REF, "venue:<id>, event:<slug>@<day> or park:<slug>"),
@@ -497,8 +488,8 @@ export const AtHomeDraft = z.strictObject({
 });
 export type AtHomeDraft = z.infer<typeof AtHomeDraft>;
 
+/** What the Sunday routine writes: the Unpack and the "at home" carousel. */
 export const PostDraft = z.discriminatedUnion("type", [
-  ParkPostDraft,
   UnpackDraft,
   AtHomeDraft,
 ]);
@@ -507,12 +498,71 @@ export type PostDraft = z.infer<typeof PostDraft>;
 export const WeekDraft = z.strictObject({
   /** The Monday of the week the posts are for. */
   week_of: Day,
-  posts: z.array(PostDraft).min(1).max(3),
+  posts: z.array(PostDraft).min(1).max(2),
 });
 export type WeekDraft = z.infer<typeof WeekDraft>;
 
+/** A hand-in entry refused before validation (a retired kind). */
+export type RefusedEntry = {
+  type: string;
+  ok: false;
+  stored: false;
+  errors: string[];
+  warnings: string[];
+  cut: string[];
+};
+
+/**
+ * A hand-in, with any Monday park post (a routine still on the old
+ * instructions) taken out and reported on its own, so the carousels
+ * beside it still go in.
+ */
+export function parseWeekDraft(
+  body: unknown,
+):
+  | { ok: true; draft: WeekDraft | null; refused: RefusedEntry[] }
+  | { ok: false; error: z.ZodError; refused: RefusedEntry[] } {
+  const posts =
+    body &&
+    typeof body === "object" &&
+    Array.isArray((body as { posts?: unknown }).posts)
+      ? (body as { posts: unknown[] }).posts
+      : null;
+  const old = (p: unknown) =>
+    !!p &&
+    typeof p === "object" &&
+    (p as { type?: unknown }).type === "park_post";
+  const refused: RefusedEntry[] = (posts ?? []).filter(old).map(() => ({
+    type: "park_post",
+    ok: false,
+    stored: false,
+    errors: [PARK_POST_RETIRED_WHY],
+    warnings: [],
+    cut: [],
+  }));
+  const rest = posts ? posts.filter((p) => !old(p)) : null;
+  if (refused.length && rest && !rest.length)
+    return { ok: true, draft: null, refused };
+  const parsed = WeekDraft.safeParse(
+    rest ? { ...(body as object), posts: rest } : body,
+  );
+  return parsed.success
+    ? { ok: true, draft: parsed.data, refused }
+    : { ok: false, error: parsed.error, refused };
+}
+
 /** The vision check's verdicts, as the routine reports them. */
+/**
+ * How the routine looked: the one value the current instructions send
+ * (social-week.md step 2). A routine on older instructions sends none and
+ * is refused, so its looks can never count as full-size ones.
+ */
+export const PHOTO_LOOK = "full-quarters" as const;
+export type PhotoLook = typeof PHOTO_LOOK;
+
 export const PhotoCheckInput = z.strictObject({
+  /** "full-quarters": the full-size file, whole and in four quarters. */
+  look: z.literal(PHOTO_LOOK),
   checks: z
     .array(
       z.strictObject({
@@ -692,7 +742,10 @@ export type SlideSpec =
       icon?: string;
     }
   | {
-      /** Monday's park post: the photo or the crayon card, a taped label. */
+      /**
+       * The retired Monday park post (its old rows still draw): the photo
+       * or the crayon card, a taped label.
+       */
       t: "parkcard";
       park: string;
       town: string;

@@ -1,6 +1,6 @@
 import { previewKeyOk } from "@/lib/social/key";
 import type { PostSpec } from "@/lib/social/model";
-import { loadPhoto, slidePng } from "@/lib/social/render";
+import { loadSlidePhoto, slidePng } from "@/lib/social/render";
 import { postById } from "@/lib/social/store";
 
 /**
@@ -32,7 +32,15 @@ export async function GET(
   )
     return notFound();
   const s = spec.slides[i];
-  const photo = await loadPhoto("photo" in s ? s.photo : null);
+  // TODO: this private preview draws the slide's photo without asking the
+  // people check again (keyed link only, never Instagram-facing); check
+  // verdictsOf here too if previews are ever shared wider.
+  const photo = await loadSlidePhoto(
+    spec.slides,
+    i,
+    "feed",
+    "photo" in s ? s.photo : null,
+  );
   const png = await slidePng(spec.slides, i, photo);
   return new Response(new Uint8Array(png), {
     headers: {

@@ -39,7 +39,6 @@ import {
   ctaLine,
   HASHTAGS,
   type ItemIcon,
-  type ParkPostDraft,
   type PhotoRef,
   type PostFacts,
   type PostSpec,
@@ -293,9 +292,6 @@ function forFacebook(
   return withoutMentions(caption).replace(ctaText, `${COPY.fbDetails} ${link}`);
 }
 
-/** A model fragment as a labeled line ("Bring: warm layers"): no end period. */
-const fragment = (s: string) => s.trim().replace(/[\s.;,]+$/u, "");
-
 /**
  * A text's sentences, never split after an abbreviation or an initial
  * ("Dr. Seuss", "St. Francis"). Pure; the validator counts them.
@@ -328,72 +324,6 @@ export function andList(items: readonly string[]): string {
 }
 
 const hashtagLine = (tags: readonly string[]) => tags.join(" ");
-
-// --- A. The park post (Monday) ----------------------------------------------
-
-export function composeParkPost(
-  d: ParkPostDraft,
-  park: ParkInfo,
-  photo: PhotoRef | null,
-  dms: boolean,
-  /** The park's operator, when its handle is verified (handles.ts parkTag). */
-  tags: readonly Tag[] = [],
-  /** The week's warm first words (greeting.ts openerFor), or none. */
-  opener: string | null = null,
-): PostSpec {
-  const cta = ctaLine(dms, "park_post");
-  const mentions = mentionLines("park_post", tags);
-  // The park's record and the photo's credit are code's words: no "@".
-  park = {
-    ...park,
-    name: noAt(park.name),
-    city: noAt(park.city),
-    address: noAt(park.address),
-  };
-  photo = photo && { ...photo, credit: noAt(photo.credit) };
-  const story = d.story.replace(/\s+/g, " ").trim();
-  const caption = [
-    // The story opens the caption: its first sentence names the park and
-    // a signature trait (the validator holds it). A holiday week's
-    // greeting starts the same paragraph, as the newsletter's hello does.
-    ...withOpener(opener, [story], {
-      inline: true,
-      words: [d.who, d.bring].join("\n"),
-    }),
-    "",
-    `Best for: ${fragment(d.who)}`,
-    `Bring: ${fragment(d.bring)}`,
-    `Where: ${park.address ?? `${park.name}, ${park.city}, Oregon`}`,
-    "",
-    // The photo credit stays plain words (Facebook keeps it, and a
-    // crayon redraw takes it out); the operator's tag is its own line.
-    ...(photo?.credit ? [photo.credit] : []),
-    ...mentions,
-    COPY.captionClose.park_post,
-    cta,
-    "",
-    hashtagLine(d.hashtags),
-  ].join("\n");
-  const slide: SlideSpec = {
-    t: "parkcard",
-    park: park.name,
-    town: park.city,
-    photo,
-  };
-  return {
-    kind: "park_post",
-    size: "feed",
-    slides: [slide],
-    alts: [slideAlt(slide)],
-    caption,
-    fbCaption: forFacebook(caption, cta, `/parks/${park.slug}`),
-    headline: sentencesOf(story)[0] ?? park.name,
-    modelText: [story, d.who, d.bring].join("\n"),
-    facts: { parks: [park.slug], events: [], venues: [], issue: null },
-    ...tagsField("park_post", tags),
-    ...openerField(caption, opener),
-  };
-}
 
 // --- B. Unpack carousel (Wednesday) ---------------------------------------
 
@@ -1305,9 +1235,11 @@ const usable = (issue: Issue) =>
     .length >= 2;
 
 /**
- * The teaser and the Story draw the crayon park card: nobody looks at
- * their rendered slides before they go out (review M3), so they never
- * carry a photo.
+ * The teaser and the Story are the week's one park feature (James,
+ * December 2026: one park a week). They draw the Wheel Pick's catalog
+ * photo when the people check said clear on its exact bytes (store.ts
+ * clearedFor; the render and the publisher check those bytes again),
+ * else the crayon park card.
  */
 export function composeTeaser(
   issue: Issue,
@@ -1317,10 +1249,13 @@ export function composeTeaser(
   tags: readonly Tag[] = [],
   /** The warm first line (greeting.ts openerFor), or none. */
   opener: string | null = null,
+  /** The park's checked photo, or null for the crayon card. */
+  photo: PhotoRef | null = null,
 ): PostSpec {
   const cta = ctaLine(dms, "teaser");
   // The sent issue's words and the park's record: no "@" in them.
   park = { ...park, name: noAt(park.name), city: noAt(park.city) };
+  photo = photo && { ...photo, credit: noAt(photo.credit) };
   issue = {
     ...issue,
     preview: noAt(issue.preview),
@@ -1355,7 +1290,7 @@ export function composeTeaser(
       park: park.name,
       town: park.city,
       why: issue.wheel_pick.why_now,
-      photo: null,
+      photo,
     },
     { t: "cta", line: COPY.readFree, cta, sub: COPY.thursday },
   ];
@@ -1365,6 +1300,8 @@ export function composeTeaser(
     issue.preview,
     "",
     `This week's pick is ${park.name} in ${park.city}. ${issue.wheel_pick.why_now}`,
+    // The credit stays plain words (a crayon redraw takes it out).
+    ...(photo?.credit ? ["", photo.credit] : []),
     ...mentionLines("teaser", tags),
     "",
     COPY.teaserClose,
@@ -1396,6 +1333,8 @@ export function composeStory(
   issue: Issue,
   park: ParkInfo,
   dms: boolean,
+  /** The park's checked photo, or null for the crayon card. */
+  photo: PhotoRef | null = null,
 ): PostSpec {
   const days = (issue.weekend_ahead?.days ?? [])
     .filter((d) => d.label === "Saturday" || d.label === "Sunday")
@@ -1409,7 +1348,7 @@ export function composeStory(
         park: park.name,
         town: park.city,
         days,
-        photo: null,
+        photo: photo && { ...photo, credit: noAt(photo.credit) },
         cta: storyCta(dms),
       },
     ],
