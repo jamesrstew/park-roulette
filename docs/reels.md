@@ -51,13 +51,14 @@ sit on top of `docs/voice.md`; where they differ, these win for reels.
 
 ## Making and handing off
 
-Since December 2026 there's one reel a week, the list reel ("This weekend
-with kids", below), and it goes out with no one in the loop: the Mac
-makes it, and the social publisher posts it Thursday at 7:45 pm Pacific
-with music from Instagram's own library (see "Posting"). Top 5
-countdowns and the old weekend reel are retired from the weekly run;
-their pages stay, and the daily run still fixes an older one James
-flagged.
+Since December 2026 two reels go out with no one in the loop: the list
+reel ("This weekend with kids", below) every Thursday at 7:45 pm
+Pacific, and the pairing reel ("The pairing reel") every other Wednesday
+at 7:45 pm, in the park pairings carousel's place. The Mac makes them,
+and the social publisher posts them with music from Instagram's own
+library (see "Posting"). Top 5 countdowns and the old weekend reel are
+retired from the weekly run; their pages stay, and the daily run still
+fixes an older one James flagged.
 
 For the older, hand-posted kinds (countdown and weekend):
 
@@ -74,7 +75,10 @@ For the older, hand-posted kinds (countdown and weekend):
 
 The list reel rides the Instagram publisher (`src/lib/social/store.ts`,
 `/api/cron/social`) as a `social_posts` row of kind `reel`
-(`src/lib/reels/autopost.ts`):
+(`src/lib/reels/autopost.ts`). So does the pairing reel, on its
+Wednesday (`reelSlot(week, "pairing")`), with its own re-check and its
+carousel as the fallback ("The pairing reel"); everything below holds for
+both, by each one's day:
 
 - **Handed in by the Mac:** `reel:publish --auto` uploads `reel.mp4` and
   `cover.png` to the private Blob store, saves the reels row with
@@ -163,11 +167,19 @@ The list reel rides the Instagram publisher (`src/lib/social/store.ts`,
 - **Thursday 6 pm:** no reel post or skip for this Thursday: James hears
   once, with the runbook. **9:30 pm:** a reel post still queued, being
   made or publishing won't go out tonight: he hears that too.
+- **Wednesday evening isn't a reel-only window:** the carousel must be
+  able to go. From 6 pm on a park pairings week with a queued carousel
+  and no pairing reel, James hears once ("the carousel goes"); from 9:30
+  pm, a pairing reel still waiting or going up: he hears that too. Every
+  pairing reel alert says the carousel goes in its place.
 
 ### On James's phone
 
 /admin/reels (and the reel's own page, under "It posts itself") shows
-this week's post as one chip: "Posts Thu, Dec 10, 7:45 pm", "Practice
+this week's post as one chip (on a park pairings week, two rows:
+"Wednesday's pairings" and "Thursday's list", each with its own chip and
+buttons; a pairing reel that gave way says "The carousel went instead",
+and one whose pairs changed "Skipped: the pairs changed"): "Posts Thu, Dec 10, 7:45 pm", "Practice
 run Thu, Dec 10", "Won't post (reels off)", "Going up now", "Practice
 worked", "Posted", "Quiet week, no reel", "Stayed home", "Skipped: events
 changed", "Didn't post" or "Check Instagram" (red only for a failure or
@@ -204,6 +216,12 @@ publish.mts --auto --at now` sends the same post at the next cron run
 - **Nothing for this week:** check `~/park-roulette-data/reels/status-*.json`
   and the logs on the Mac, then run `launchctl kickstart
 gui/$(id -u)/quest.parkroulette.reels-redraft`.
+- **The pairing reel** (Wednesday): there's nothing to rescue. If it
+  didn't go, the carousel did (or does at the next run). To send a
+  pairing reel that never went out while its carousel is still queued,
+  before 9:45 pm: **Try again**, or `bash scripts/reels/prod.sh
+publish.mts --auto --at now --kind pairing`. None made: `launchctl
+kickstart gui/$(id -u)/quest.parkroulette.reels-pairing` before 6 pm.
 - **Stop reels now:** Off on /admin/reels (or `REELS_MODE=off` in
   Vercel, then redeploy), or **Don't post this one** for just this week.
   The Instagram kill switch stops everything.
@@ -452,6 +470,102 @@ reel: `reel.mp4`, `cover.png`, `sheet.png` (each beat's settled frame as
 encoded, outside the safe zone shaded) and `render.json`.
 `scripts/reels/check-week.mts --kind list` finds the week's list reel.
 
+## The pairing reel
+
+The park pairings (kind `pairing`, December 2026): every other Wednesday,
+the park pairings carousel's pairs as a reel over the same B-roll, in the
+carousel's slot (7:45 pm Pacific) and in its place. It went straight to
+live (owner's call, December 5, 2026): the first one is the week of
+December 14 (Wednesday, December 16). No line is written by anyone, so no
+Claude step makes it (`src/lib/reels/pairing.ts`).
+
+- **Where the pairs come from:** the server, as always. On a park pairings
+  week (`mashupParity`: even weeks from November 30, 2026) it makes the
+  carousel Wednesday morning from 5 am Pacific (`ensureMashup`, the
+  `*/15 13-17 * * 3` cron window): Places with the shared daily budget,
+  the rating bar, no chains, `NO_DRINKS`, the theme rotation and each
+  theme's cycle (`mashupHistory`), parks on Instagram lately giving way
+  (`coolingParks`), the weekend's weather mix and every check the
+  carousel has. The Mac never calls Google: it drafts the reel from that
+  queued carousel (`reel:draft --kind pairing`), so the reel and its
+  fallback are the same pairs, and Google's names are read once.
+- **The fallback is the carousel.** It stays queued all day. At its slot
+  the publisher holds it while the pairing reel is queued (reels on),
+  being made or publishing; when the reel goes out, the carousel is
+  skipped ("The pairing reel went out in its place."). When the reel
+  can't go (none handed in, skipped, failed, a practice run, or reels
+  Off), the carousel goes as it always did, in the same run when the reel
+  gives way at 7:15 pm (reels are stepped first). The two never both go:
+  the carousel never goes once the reel is out or may be (a publish that
+  never answered), and the reel never goes once its carousel isn't
+  queued with the same pairs (it's skipped, "The carousel went instead").
+  **Don't post this one** on the pairing reel keeps the carousel home too
+  (it has the same pairs): no pairings that week.
+- **Checked again before its container** (`pairingReelProblem` in
+  `src/lib/social/store.ts`): the spec still exactly what its rows make;
+  Google's names read under 30 days ago (`NAME_DAYS`, from the carousel's
+  make); its carousel still there, the same post, queued and with the
+  same pairs (a carousel redrawn because an event changed means the video
+  is out of date); every park still open on the map; every event still
+  on, at the same time, place and title. Any problem skips the reel and
+  the carousel goes (redrawn without a changed event, as before). The
+  caption's tags are asked again as the carousel's are (one that changed
+  drops); the video's words never change.
+- **The shape:** the hook (3 s): the kicker and the weekend's dates on a
+  taped tab ("Park pairings · Dec 18–20", or "Rainy-day pairings"), the
+  theme's doodle + what the kids get (a playground, indoor play, the
+  rain), the carousel's headline (`mashupCopy`, broken by hand so "a",
+  "an", "the" and "+" stay with the next word: "4 cafes near / a
+  playground") with the yellow highlighter swiping under its word, and
+  the towns. Then one screen per pair (5 s each), on the list reel's
+  paper panel under its header tab: "2 of 4", the theme's doodle and the
+  place's name (Gochi, 96 px, down to 60 px to stay on two lines) and its
+  town, a crayon "+" and the walk or drive chip ("6-minute walk",
+  "Short drive"), the anchor's doodle, its label ("At the park", "At the
+  library", "This weekend", "If it clears up") and name (88 px down to
+  56), and the anchor's own line on a tinted card. Each pair takes its
+  own crayon (red, blue, green, purple, orange) and leaves with a crayon
+  wipe. Then the list reel's end card: "Save this for the weekend.",
+  "Send it to a friend.", "New pairings every other Wednesday." and the
+  arrow to the save button. 22.5 s for 3 pairs to 32.5 s for 5. All ink
+  in x 96 to 904, y 262 to 1556, checked on every overlay frame.
+- **B-roll:** the list reel's library and rules, one clip for the whole
+  reel, but the clip half the approved list away from that week's list
+  reel's, so the two reels in a week never share one.
+- **The cover:** solid paper in a scribbled frame of the week's crayon:
+  the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
+  - the kids' doodle, and the dates in a chip.
+- **The caption:** the carousel's, byte for byte, but "Link in bio." where
+  the carousel says "Comment PARK..." (a reel has no keyword DMs): the
+  opener, the headline, the intro, each pair ("1. Thump Coffee + Farewell
+  Bend Park, Bend (6-minute walk)" and its "At the park: ..." line), the
+  hours line, the verified tags ("On this list: @bendparks"), the
+  closing line and the three hashtags.
+- **Music:** `pickAudio`'s rules with its own search: "holiday
+  instrumental" from December 1 to 24 (or "holiday piano" when that's the
+  list reel's that week), else "acoustic cafe", "ukulele happy", "playful
+  acoustic" or "whistle cheerful" by pairing week, never the list reel's
+  search the same week.
+- **Its pairing page** (`/guides/pairings/<slug>`) is born from the
+  published reel's pairs as it would be from the carousel's slides, its
+  names counted from the carousel's make. The rotation and the cooldown
+  count the reel (and a queued carousel with its reel once).
+- **Not on the /social grid:** the grid shows feed posts; a pairing week
+  that goes out as a reel adds no grid tile (its pairing page names "our
+  Dec 16 post" without a link).
+
+Draft and render:
+
+```
+pnpm reel:draft --kind pairing [--week YYYY-MM-DD] [--carousel-file post.json] [--force]
+pnpm reel:render scripts/reels/specs/<Monday>-pairing.json
+```
+
+No queued carousel this week (an Unpack week, a holiday Unpack, no 3 good
+pairs, or not made yet) is the drafter's exit 3: no reel, nothing wrong.
+`scripts/reels/check-week.mts --kind pairing` says the week's pairing
+reel post and its carousel's status.
+
 ## The scheduler
 
 The reels are made on James's Mac (they need Chrome and ffmpeg), through
@@ -481,6 +595,16 @@ server's (see "Posting"), so a Mac asleep at 7:45 pm doesn't matter.
   week that's now too thin becomes a skip. This catches most changes
   between the morning and the 7:15 pm container; the server's re-check
   catches the rest (and skips).
+- **Wednesday 6:37 am (and 10:37 am, which does nothing once the first
+  finished with a reel or a decided week), no Claude** (`run.sh
+pairing`): with the env, this week's carousel and pairing reel post
+  (`check-week.mts --kind pairing`). No queued carousel: nothing to do
+  (none yet: "waiting", so the 10:37 run looks again). Then the draft
+  from the carousel (`reel:draft --kind pairing --force`; exit 3 is
+  nothing to do), the render with the env closed, `check-render.mts`,
+  and `reel:publish --auto`, which refuses a reel whose carousel moved on
+  or changed. A spec the queued reel post already has is nothing to do. A
+  start after 6 pm Wednesday does nothing: the carousel goes.
 - **Twice a day, 8:07 am and 6:07 pm:** reads Instagram's numbers for
   posted reels, then, only if James flagged a line on an older (hand-
   posted) reel, fixes it the same day. Nothing flagged: Claude isn't
@@ -561,8 +685,8 @@ launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check
 ```
 
 The install makes `~/park-roulette-data/reels`, writes the project ids,
-checks `vercel` is signed in, and loads four jobs: weekly, redraft,
-daily, and `reels-check` (no schedule), a dry run of the weekly run that
+checks `vercel` is signed in, and loads five jobs: weekly, redraft,
+daily, pairing, and `reels-check` (no schedule), a dry run of the weekly run that
 stops before the render (`run.sh weekly --dry-run`: the clone, its
 checks, the env, the runner's reads and the list reel's draft; nothing
 rendered or published). Kickstarting it once proves
@@ -572,7 +696,7 @@ run"). The install refuses while a run is going, and unless `origin/main`
 has the runner.
 
 Run one for real now: `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-weekly`
-(or `-redraft`, `-daily`). Leave off `-k`: it would kill a run that's going.
+(or `-redraft`, `-daily`, `-pairing`). Leave off `-k`: it would kill a run that's going.
 `bash scripts/reels/install.sh --uninstall` removes the jobs.
 
 - A lock names its run's pid: it's held while that pid is a `run.sh`. A

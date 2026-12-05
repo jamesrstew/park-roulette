@@ -49,3 +49,33 @@ export function eventInputs(
   }
   return out;
 }
+
+/** A pair's event, as the post printed it (compose.ts MashupRow.event). */
+export type PrintedEvent = {
+  slug: string;
+  day: string;
+  start: string;
+  venue?: string | null;
+  title?: string;
+};
+
+/**
+ * Does a pair's event still hold, right before its post goes out? Still
+ * listed and confirmed, going ahead that day at the same start, at the
+ * same venue, with the same title and a point. The carousel drops a pair
+ * that doesn't (store.ts pruneMashup); a pairing reel can't, so it's
+ * skipped.
+ */
+export function eventHolds(
+  ev: PrintedEvent,
+  rows: ReadonlyMap<string, EventRow>,
+  now: Date,
+): boolean {
+  const e = rows.get(ev.slug);
+  if (!e || e.confirm !== "ok" || !listed(e, now)) return false;
+  if (statusOn(e.data, ev.day, e.status) !== "scheduled") return false;
+  if (ev.venue != null && e.data.venue.name !== ev.venue) return false;
+  if (ev.title != null && e.data.title !== ev.title) return false;
+  if (!e.data.point) return false;
+  return e.data.dates.find((d) => d.day === ev.day)?.start === ev.start;
+}

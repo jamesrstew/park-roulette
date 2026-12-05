@@ -1,0 +1,389 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fixtureCarousel,
+  fixtureRows,
+  PAIRING_WEEK,
+} from "@/lib/reels/__fixtures__/pairing-week";
+import { pairingSource, pairingSpec } from "@/lib/reels/pairing";
+import type { ReelSpec } from "@/lib/reels/spec";
+
+/**
+ * The pairing reel on the social publisher (docs/reels.md, "The pairing
+ * reel"): it goes in its park pairings carousel's place on a Wednesday,
+ * the carousel goes when it can't, and the two never both go. Against a
+ * real (local) Postgres; opt-in with TEST_DATABASE_URL. Meta is a stub
+ * that records every call; nothing reaches the real Instagram API.
+ */
+const URL_ = process.env.TEST_DATABASE_URL ?? "";
+const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
+
+const alerts: { key: string; subject: string; text: string }[] = [];
+vi.mock("@/lib/alerts", () => ({
+  alertLater: (a: { key: string; subject: string; text: string }) =>
+    alerts.push(a),
+  sendAlert: async () => {},
+}));
+vi.mock("@/lib/photos", () => ({
+  privateLink: async (p: string) => `https://blob.test/${p}?sig=1`,
+}));
+
+type Call = { method: string; path: string; body: URLSearchParams; url: URL };
+const calls: Call[] = [];
+const state = new Map<string, string>();
+const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(String(u));
+  const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
+  const body = new URLSearchParams(String(init?.body ?? ""));
+  calls.push({ method: init?.method ?? "GET", path, body, url });
+  if (path.endsWith("/content_publishing_limit"))
+    return Response.json({ data: [{ quota_usage: 1 }] });
+  if (path === "ig_audio")
+    return Response.json({
+      audio: [
+        {
+          audio_id: "3333333333",
+          title: "Morning Walk",
+          display_artist: "Giulio Cercato",
+          duration_in_ms: 144000,
+          audio_type: "music",
+        },
+      ],
+    });
+  // Business Discovery: the park operator's account, as registered.
+  if (/business_discovery/.test(url.searchParams.get("fields") ?? ""))
+    return Response.json({
+      business_discovery: { id: "17841403154725905", username: "bendparks" },
+    });
+  if (path.endsWith("/media_publish"))
+    return Response.json({ id: `IG${calls.length}` });
+  if (path.endsWith("/media")) return Response.json({ id: `C${calls.length}` });
+  if (/^IG\d+$/.test(path))
+    return Response.json({
+      permalink: "https://www.instagram.com/reel/PAIR1/",
+      timestamp: "2026-12-17T03:46:00+0000",
+    });
+  if (/^C\d+$/.test(path))
+    return Response.json({ status_code: state.get(path) ?? "FINISHED" });
+  return new Response("no", { status: 404 });
+};
+const fetchImpl = meta as unknown as typeof fetch;
+
+/** Wednesday, December 16, 2026, Pacific. */
+const T1800 = new Date("2026-12-17T02:00:00Z");
+const T1930 = new Date("2026-12-17T03:30:00Z");
+const T1945 = new Date("2026-12-17T03:45:00Z");
+const T2000 = new Date("2026-12-17T04:00:00Z");
+
+const creates = () =>
+  calls.filter((c) => c.method === "POST" && c.path.endsWith("/media"));
+const reelCreates = () =>
+  creates().filter((c) => c.body.get("media_type") === "REELS");
+const carouselCreates = () =>
+  creates().filter((c) => c.body.get("media_type") === "CAROUSEL");
+const publishes = () => calls.filter((c) => c.path.endsWith("/media_publish"));
+
+describe.skipIf(!local)(
+  "the pairing reel on the publisher, against Postgres",
+  () => {
+    let social: typeof import("./store");
+    let settings: typeof import("./settings");
+    let reels: typeof import("@/lib/reels/store");
+    let specHash: typeof import("@/lib/reels/publish").specHash;
+    let q: (s: string) => Promise<Record<string, unknown>[]>;
+    let carouselId = 0;
+
+    beforeAll(async () => {
+      process.env.DATABASE_URL = URL_;
+      process.env.IG_USER_ID = "17841400000000";
+      social = await import("./store");
+      settings = await import("./settings");
+      reels = await import("@/lib/reels/store");
+      specHash = (await import("@/lib/reels/publish")).specHash;
+      const { db } = await import("@/db");
+      const { sql } = await import("drizzle-orm");
+      q = (s) =>
+        db.execute(sql.raw(s)) as unknown as Promise<Record<string, unknown>[]>;
+    });
+
+    beforeEach(async () => {
+      calls.length = 0;
+      alerts.length = 0;
+      state.clear();
+      delete process.env.SOCIAL_PUBLISH;
+      delete process.env.REELS_MODE;
+      process.env.IG_ACCESS_TOKEN = "test-token";
+      process.env.VERCEL_ENV = "production";
+      await q(
+        "truncate social_posts, reels, news_settings, parks, pairing_pages, pairing_places restart identity cascade",
+      );
+      await q(
+        `insert into news_settings (id, social_dry_run, reels_mode) values (1, false, 'live')`,
+      );
+      await q(`insert into parks (slug, name, city, lat, lng, approved_at, features) values
+        ('farewell-bend-park-bend', 'Farewell Bend Park', 'Bend', 44.04112, -121.32568, now(), '{}'),
+        ('al-moody-park-bend', 'Al Moody Park', 'Bend', 44.07216, -121.27835, now(), '{}'),
+        ('compass-park-bend', 'Compass Park', 'Bend', 44.05912, -121.35105, now(), '{}'),
+        ('canal-row-park-bend', 'Canal Row Park', 'Bend', 44.08105, -121.28212, now(), '{}')`);
+      // The carousel the server made that morning.
+      const c = fixtureCarousel();
+      const media = c.spec.slides.map((_, i) => ({
+        sha: `sha${i}`,
+        ext: "jpg",
+        role: "slide",
+        width: 1080,
+        height: 1350,
+        alt: `slide ${i}`,
+      }));
+      const { db } = await import("@/db");
+      const { socialPosts } = await import("@/db/schema");
+      const [row] = await db
+        .insert(socialPosts)
+        .values({
+          kind: "mashup",
+          slotDate: c.slotDate,
+          publishAt: T1945,
+          origin: "code",
+          status: "queued",
+          body: c.spec.facts.mashup!,
+          spec: c.spec,
+          media,
+          caption: c.spec.caption,
+          report: { errors: [], warnings: [], cut: [] },
+          createdAt: c.createdAt,
+        })
+        .returning({ id: socialPosts.id });
+      carouselId = row.id;
+    });
+
+    /** The pairing reel, drafted from the carousel and handed in by the Mac. */
+    function reelSpec(): ReelSpec {
+      const [row] = [fixtureCarousel()];
+      return pairingSpec({
+        week: PAIRING_WEEK,
+        ...pairingSource({ ...row, id: carouselId })!,
+      });
+    }
+    async function queueReel(spec = reelSpec()) {
+      return reels.upsertAutoReel({
+        spec,
+        week: PAIRING_WEEK,
+        videoPath: `reels/${spec.id}/v1-t/reel.mp4`,
+        coverPath: `reels/${spec.id}/v1-t/cover.png`,
+        expectedVersion: null,
+        keepFlagged: false,
+        forcePosted: false,
+        specHash: specHash(spec),
+        seconds: 27.5,
+      });
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    type Row = Record<string, any>;
+    const reelPost = async () =>
+      (await q(`select * from social_posts where kind = 'reel'`))[0] as Row;
+    const carousel = async () =>
+      (await q(`select * from social_posts where kind = 'mashup'`))[0] as Row;
+    const run = async (now: Date) => {
+      const r = await social.runSocial(now, { fetchImpl });
+      if (process.env.DEBUG_RUN) console.log(JSON.stringify(r.notes));
+      return r;
+    };
+
+    it("queues on the Wednesday, apart from the Thursday list reel", async () => {
+      const r = await queueReel();
+      const p = await reelPost();
+      expect(p).toMatchObject({ id: r.postId, status: "queued" });
+      expect(p.slot_date).toBe("2026-12-16");
+      expect(new Date(p.publish_at)).toEqual(T1945);
+      expect(await reels.reelPost(PAIRING_WEEK, "pairing")).toMatchObject({
+        id: r.postId,
+      });
+      expect(await reels.reelPost(PAIRING_WEEK, "list")).toBeNull();
+      // A thin list week on the same Monday is its own Thursday post.
+      await reels.skipReelWeek(PAIRING_WEEK, "only 4 events");
+      expect(
+        (await q(`select slot_date from social_posts where kind = 'reel'`))
+          .map((x) => String(x.slot_date))
+          .sort(),
+      ).toEqual(["2026-12-16", "2026-12-17"]);
+      expect((await reels.pairingCarousel(PAIRING_WEEK))?.id).toBe(carouselId);
+      // The queued carousel and its reel are one set in the rotation.
+      expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
+    });
+
+    it("goes in the carousel's place: the carousel waits, then is skipped, and only the reel publishes", async () => {
+      await queueReel();
+      await run(T1930);
+      expect(reelCreates()).toHaveLength(1);
+      expect(carouselCreates()).toHaveLength(0);
+      const c = reelCreates()[0].body;
+      // Its tags were asked again, and the caption keeps them.
+      expect(c.get("caption")).toContain("On this list: @bendparks");
+      expect(c.get("caption")).toContain("Link in bio.");
+      expect(JSON.parse(c.get("audio_configuration")!).audio_id).toBe(
+        "3333333333",
+      );
+      expect((await carousel()).status).toBe("queued");
+      const p = await reelPost();
+      expect(p.status).toBe("creating");
+      expect(p.report.music).toMatch(/^"holiday instrumental"/);
+
+      await run(T1945);
+      expect(publishes()).toHaveLength(1);
+      expect((await reelPost()).status).toBe("published");
+      const k = await carousel();
+      expect(k.status).toBe("skipped");
+      expect(k.reason).toBe("The pairing reel went out in its place.");
+
+      await run(T2000);
+      expect(publishes()).toHaveLength(1);
+      expect(carouselCreates()).toHaveLength(0);
+      expect(alerts.filter((a) => /pairing/i.test(a.subject))).toEqual([]);
+
+      // Its pairing page is born from the reel, and the history and the
+      // cooldown count it (the skipped carousel doesn't double it).
+      const pages = await q(`select slug, post_id from pairing_pages`);
+      expect(pages).toHaveLength(1);
+      expect(pages[0].post_id).toBe(p.id);
+      expect(String(pages[0].slug)).toMatch(/^coffee/);
+      const history = await social.mashupHistory("2026-12-30");
+      expect(history).toEqual([
+        {
+          slotDate: "2026-12-16",
+          theme: "coffee",
+          cycle: 1,
+          placeIds: fixtureRows().map((r) => r.placeId),
+        },
+      ]);
+      expect([...(await social.coolingParks("2026-12-30"))].sort()).toEqual([
+        "al-moody-park-bend",
+        "canal-row-park-bend",
+        "compass-park-bend",
+        "farewell-bend-park-bend",
+      ]);
+    });
+
+    it("no reel handed in: James hears at 6 pm, and the carousel goes as before", async () => {
+      await run(T1800);
+      expect(alerts.map((a) => a.subject)).toContain(
+        "Instagram pairing reel: none this week, the carousel goes",
+      );
+      await run(T1930);
+      expect(carouselCreates()).toHaveLength(1);
+      expect((await carousel()).status).toBe("creating");
+    });
+
+    it("a reel whose park closed is skipped, and the carousel goes in the same run", async () => {
+      await queueReel();
+      await q(
+        `update parks set status = 'closed' where slug = 'compass-park-bend'`,
+      );
+      await run(T1930);
+      const p = await reelPost();
+      expect(p.status).toBe("skipped");
+      expect(p.report.why).toBe("facts");
+      expect(reelCreates()).toHaveLength(0);
+      const told = alerts.find((a) => /pairing reel skipped/.test(a.subject));
+      expect(told?.text).toMatch(/compass-park-bend/);
+      expect(told?.text).toMatch(/carousel goes out in its place/);
+      // The carousel's own check then skips it too (its park is closed):
+      // the same rule, so nothing wrong goes out either way.
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
+    });
+
+    it("a carousel redrawn since (an event changed) skips the reel; the carousel goes", async () => {
+      await queueReel();
+      // The redraw dropped a pair.
+      const fewer = fixtureCarousel(fixtureRows().slice(0, 3)).spec;
+      await q(
+        `update social_posts set spec = '${JSON.stringify(fewer).replace(/'/g, "''")}'::jsonb where kind = 'mashup'`,
+      );
+      await run(T1930);
+      expect((await reelPost()).status).toBe("skipped");
+      expect((await reelPost()).reason).toMatch(/pairs changed/);
+      expect(carouselCreates()).toHaveLength(1);
+    });
+
+    it("a reel Meta can't process fails, and the carousel goes in its place", async () => {
+      await queueReel();
+      await run(T1930);
+      const id = (await reelPost()).container_id;
+      state.set(id, "ERROR");
+      await run(T1945);
+      // Made again without music, which errors too.
+      state.set((await reelPost()).container_id, "ERROR");
+      await run(T2000);
+      expect((await reelPost()).status).toBe("failed");
+      // Reels go first in a run: the carousel goes in this same one.
+      expect(carouselCreates()).toHaveLength(1);
+      expect(publishes()).toHaveLength(0);
+      expect(
+        alerts.find((a) => /pairing reel failed/.test(a.subject))?.text,
+      ).toMatch(/carousel goes out in its place/);
+    });
+
+    it("a publish that never answered may be up: the carousel never goes", async () => {
+      await queueReel();
+      await q(
+        `update social_posts set status = 'failed', report = '{"errors":[],"warnings":[],"unconfirmed":true}'::jsonb where kind = 'reel'`,
+      );
+      await run(T1930);
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
+    });
+
+    it("with reels off the carousel goes, and the reel is left alone", async () => {
+      await settings.setReelsMode("off");
+      await queueReel();
+      await run(T1930);
+      expect(carouselCreates()).toHaveLength(1);
+      expect(reelCreates()).toHaveLength(0);
+      expect((await reelPost()).status).toBe("queued");
+      // Switched back on after the carousel went: the reel gives way.
+      await settings.setReelsMode("live");
+      await run(T1945);
+      const p = await reelPost();
+      expect(p.status).toBe("skipped");
+      expect(p.report.why).toBe("carousel");
+      expect(reelCreates()).toHaveLength(0);
+    });
+
+    it("James's Don't post this one on the reel keeps the carousel home too", async () => {
+      const r = await queueReel();
+      expect(await reels.stopReelPost(r.postId)).toBe(true);
+      await run(T1930);
+      expect(creates()).toHaveLength(0);
+      const k = await carousel();
+      expect(k.status).toBe("skipped");
+      expect(k.reason).toMatch(/James said not this week's pairings/);
+    });
+
+    it("practice: the reel stages, then the carousel goes", async () => {
+      await settings.setReelsMode("stage");
+      await queueReel();
+      await run(T1930);
+      expect(reelCreates()).toHaveLength(1);
+      expect(carouselCreates()).toHaveLength(0);
+      await run(T1945);
+      expect((await reelPost()).status).toBe("staged");
+      // Staged in this run: the carousel goes at the next.
+      await run(T2000);
+      expect(carouselCreates()).toHaveLength(1);
+      expect(publishes().length).toBeLessThanOrEqual(1);
+      expect(
+        publishes().every((c) => !reelCreates().some((r) => r.path === c.path)),
+      ).toBe(true);
+    });
+
+    it("refuses a stale spec at the server: names read over 30 days ago", async () => {
+      const spec = reelSpec();
+      spec.pairing!.source.namesAt = "2026-11-10T13:00:00.000Z";
+      await queueReel(spec);
+      await run(T1930);
+      const p = await reelPost();
+      expect(p.status).toBe("skipped");
+      expect(p.reason).toMatch(/over 30 days ago/);
+      expect(carouselCreates()).toHaveLength(1);
+    });
+  },
+);

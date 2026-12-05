@@ -1,6 +1,8 @@
 /**
  * Renders a list reel ("This weekend with kids", docs/reels.md "The list
- * reel"); render.mts hands a spec of kind "list" here.
+ * reel") or a pairing reel ("The pairing reel"); render.mts hands a spec
+ * of kind "list" or "pairing" here. Both are the same overlay over the
+ * same B-roll, drawn by the same template's own screens.
  *
  * The overlay (list.html: the header, the paper panel, the pages, the
  * hook and end card) is screenshotted in Chrome as transparent PNGs, one
@@ -40,6 +42,7 @@ import {
   LIST_SAFE,
   listView,
 } from "../../src/lib/reels/list-format";
+import { pairingView } from "../../src/lib/reels/pairing";
 import type { ReelSpec } from "../../src/lib/reels/spec";
 import {
   cover,
@@ -187,7 +190,10 @@ export async function renderList(spec: ReelSpec, out: string) {
             setup: (a: unknown, b: unknown) => Promise<void>;
           }
         ).setup(v, i),
-      [listView(spec), iconMarkup(iconNames(spec))] as const,
+      [
+        spec.kind === "pairing" ? pairingView(spec) : listView(spec),
+        iconMarkup(iconNames(spec)),
+      ] as const,
     );
     const shoot = async (f: Frame, file: string, clear: boolean) => {
       const p = await page.evaluate(
@@ -252,9 +258,11 @@ export async function renderList(spec: ReelSpec, out: string) {
 
   // The backdrop: the week's one clip, at real speed, looped by
   // cross-fading its head over its tail when the reel outlasts it.
+  const ids = clips.map((c) => c.id);
   const clip = brollClip(
-    clips.map((c) => c.id),
+    ids,
     spec.week ?? "",
+    spec.kind === "pairing" ? Math.floor(ids.length / 2) : 0,
   );
   const clipFile = join(brollDir, clips.find((c) => c.id === clip)!.file);
   const total = all.length;
@@ -398,6 +406,7 @@ export async function renderList(spec: ReelSpec, out: string) {
     broll: clip,
     brollLoops: starts.length,
     pages: (spec.pages ?? []).map((p) => p.items.length),
+    pairs: spec.kind === "pairing" ? spec.items.length : undefined,
     beats: picks.map(
       (s) => `${s.beat.kind}${"n" in s.beat ? s.beat.n : ""}:${s.frame}`,
     ),
@@ -408,7 +417,7 @@ export async function renderList(spec: ReelSpec, out: string) {
   );
   rmSync(dir, { recursive: true, force: true });
   console.log(
-    `${spec.id}: ${summary.seconds} s, ${summary.pages.length} pages (${summary.pages.join(" + ")} events), ${summary.unique} distinct frames, zones clean\n` +
+    `${spec.id}: ${summary.seconds} s, ${spec.kind === "pairing" ? `${spec.items.length} pairs` : `${summary.pages.length} pages (${summary.pages.join(" + ")} events)`}, ${summary.unique} distinct frames, zones clean\n` +
       `  B-roll: ${clip} (${starts.length > 1 ? `looped ${starts.length} times` : "once"})\n` +
       `  ${join(out, "reel.mp4")}\n  ${join(out, "cover.png")}\n  ${join(out, "sheet.png")}\n` +
       `  settled frames: ${summary.beats.join(" ")}`,

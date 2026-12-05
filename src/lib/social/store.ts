@@ -14,13 +14,13 @@ import {
 import { alertLater } from "@/lib/alerts";
 import { toRow } from "@/lib/events/store";
 import { listed } from "@/lib/events/state";
-import { pacificAt, statusOn, upcomingDates } from "@/lib/events/model";
+import { pacificAt, upcomingDates } from "@/lib/events/model";
 import { fetchForecast, weekendForecast } from "@/lib/news/weather";
 import { CATALOG, type Catalog, isClosedPark } from "@/lib/news/catalog";
 import { fetchPage } from "@/lib/news/fetcher";
 import { UA } from "@/lib/news/ua";
 import { IssueSchema, type Issue } from "@/lib/news/issue";
-import { addDays, pacific } from "@/lib/news/time";
+import { addDays, pacific, pacificInstant } from "@/lib/news/time";
 import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerFor, planProfile, postTraits } from "@/lib/park-profiles";
@@ -49,7 +49,7 @@ import {
 } from "./mashup";
 import { makeMashup } from "./mashup-make";
 import { openerFor, previousOpener } from "./greeting";
-import { eventInputs } from "./mashup-events";
+import { eventHolds, eventInputs } from "./mashup-events";
 import { PlacesError, placeHours, placesKey, themePlaces } from "./places";
 import {
   composeMashup,
@@ -92,12 +92,20 @@ import parksJson from "../../../data/parks.json";
 import { privateLink } from "@/lib/photos";
 import {
   hasReel,
+  neverWentOut,
   reelFactsProblem,
   reelReport,
   type ReelReport,
   type SkipWhy,
 } from "@/lib/reels/autopost";
 import { musicKeyword } from "@/lib/reels/list-format";
+import {
+  carouselMismatch,
+  pairingMusicKeyword,
+  pairingRows,
+} from "@/lib/reels/pairing";
+import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
+import { NAME_DAYS } from "@/lib/pairing-pages";
 import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { previewKey } from "./key";
@@ -117,7 +125,7 @@ import {
   HASHTAGS,
   IDEA_COOLDOWN_WEEKS,
   IDEA_ICONS,
-  MASHUP_MAKE_LEAD_MIN,
+  MASHUP_MAKE_FROM,
   ideaLimitsText,
   ITEM_ICONS,
   LATE_LIMIT_MIN,
@@ -213,8 +221,20 @@ async function recentPosts(limit = OVERLAP_POSTS): Promise<PostRow[]> {
   );
 }
 
-/** Parks on Instagram in the cooldown, not counting one slot (a re-draft). */
-async function coolingParks(
+/** A pairing reel post's spec (a reel spec of kind pairing), or null. */
+function pairingSpecOf(r: { kind: string; spec: unknown }): ReelSpec | null {
+  if (r.kind !== "reel") return null;
+  const parsed = parseSpec(r.spec);
+  return parsed.ok && parsed.spec.kind === "pairing" && parsed.spec.pairing
+    ? parsed.spec
+    : null;
+}
+
+/**
+ * Parks on Instagram in the cooldown, not counting one slot (a re-draft).
+ * A pairing reel's parks count as its carousel's would; other reels don't.
+ */
+export async function coolingParks(
   day: string,
   except?: { kind: PostKind; slotDate: string },
 ): Promise<Set<string>> {
@@ -228,7 +248,6 @@ async function coolingParks(
     .where(
       and(
         inArray(socialPosts.status, LIVE),
-        ne(socialPosts.kind, "reel"),
         gte(socialPosts.slotDate, addDays(day, -7 * PARK_COOLDOWN_WEEKS)),
       ),
     );
@@ -236,9 +255,22 @@ async function coolingParks(
     rows
       .filter(
         (r) =>
-          !(except && r.kind === except.kind && r.slotDate === except.slotDate),
+          !(
+            except &&
+            (r.kind === except.kind ||
+              (except.kind === "mashup" && r.kind === "reel")) &&
+            r.slotDate === except.slotDate
+          ),
       )
-      .flatMap((r) => (r.spec as PostSpec).facts.parks),
+      .flatMap((r) => {
+        if (r.kind !== "reel") return (r.spec as PostSpec).facts.parks;
+        const p = pairingSpecOf(r);
+        return p
+          ? pairingRows(p)
+              .filter((x) => x.kind === "park")
+              .map((x) => x.parkSlug)
+          : [];
+      }),
   );
 }
 
@@ -1128,27 +1160,54 @@ export async function ensureEventsWeek(
   return id == null ? "slot already going out" : rebuild ? "remade" : "made";
 }
 
-/** The park pairings already made (live), for the rotation and the cycles. */
-async function mashupHistory(exceptSlot: string): Promise<MashupHistory[]> {
+/**
+ * The park pairings already made (live), for the rotation and the cycles:
+ * carousels, and pairing reels (a reel that went out in its carousel's
+ * place counts, and its carousel is skipped). One per Wednesday: a queued
+ * carousel and the reel made from it are the same set.
+ */
+export async function mashupHistory(
+  exceptSlot: string,
+): Promise<MashupHistory[]> {
   const rows = await db
-    .select({ slotDate: socialPosts.slotDate, spec: socialPosts.spec })
+    .select({
+      kind: socialPosts.kind,
+      slotDate: socialPosts.slotDate,
+      spec: socialPosts.spec,
+    })
     .from(socialPosts)
     .where(
-      and(eq(socialPosts.kind, "mashup"), inArray(socialPosts.status, LIVE)),
+      and(
+        inArray(socialPosts.kind, ["mashup", "reel"]),
+        inArray(socialPosts.status, LIVE),
+      ),
     );
-  return rows.flatMap((r) => {
-    const m = (r.spec as PostSpec).facts?.mashup;
-    if (r.slotDate === exceptSlot || !m) return [];
-    if (!(MASHUP_THEMES as readonly string[]).includes(m.theme)) return [];
-    return [
-      {
-        slotDate: r.slotDate,
-        theme: m.theme as MashupTheme,
-        cycle: m.cycle,
-        placeIds: m.pairs.map((p) => p.placeId),
-      },
-    ];
-  });
+  const bySlot = new Map<string, MashupHistory>();
+  for (const r of rows) {
+    if (r.slotDate === exceptSlot) continue;
+    let h: MashupHistory | null = null;
+    if (r.kind === "mashup") {
+      const m = (r.spec as PostSpec).facts?.mashup;
+      if (m && (MASHUP_THEMES as readonly string[]).includes(m.theme))
+        h = {
+          slotDate: r.slotDate,
+          theme: m.theme as MashupTheme,
+          cycle: m.cycle,
+          placeIds: m.pairs.map((p) => p.placeId),
+        };
+    } else {
+      const p = pairingSpecOf(r);
+      if (p?.pairing)
+        h = {
+          slotDate: r.slotDate,
+          theme: p.pairing.theme,
+          cycle: p.pairing.cycle,
+          placeIds: pairingRows(p).map((x) => x.placeId),
+        };
+    }
+    if (h && !bySlot.has(h.slotDate)) bySlot.set(h.slotDate, h);
+  }
+  return [...bySlot.values()];
 }
 
 /**
@@ -1184,15 +1243,8 @@ export async function pruneMashup(
   if (!m?.pairs.some((p) => p.event)) return null;
   const rows = await eventRows();
   // Still on, the same day and time, at the same venue, with the same title.
-  const holds = (ev: NonNullable<MashupRow["event"]>) => {
-    const e = rows.get(ev.slug);
-    if (!e || e.confirm !== "ok" || !listed(e, now)) return false;
-    if (statusOn(e.data, ev.day, e.status) !== "scheduled") return false;
-    if (ev.venue != null && e.data.venue.name !== ev.venue) return false;
-    if (ev.title != null && e.data.title !== ev.title) return false;
-    if (!e.data.point) return false;
-    return e.data.dates.find((d) => d.day === ev.day)?.start === ev.start;
-  };
+  const holds = (ev: NonNullable<MashupRow["event"]>) =>
+    eventHolds(ev, rows, now);
   const all = rowsOf(spec);
   const keep = all.filter((r) => !r.event || holds(r.event));
   if (keep.length === all.length) return null;
@@ -1320,11 +1372,13 @@ export async function parkPoints() {
 
 /**
  * Wednesday's park pairings, made by code on a mashup week (the weeks
- * alternate with the Unpack: lib/social/mashup.ts mashupParity), from 105
- * minutes before its slot (6 pm Pacific), with Places fetched then. A
- * holiday Unpack handed in for the week wins: then there's no pairings
- * post. Fewer than 3 pairs in every theme, or no key: skipped, and James
- * hears. A Places error throws: the next run tries again until it's late.
+ * alternate with the Unpack: lib/social/mashup.ts mashupParity), from 5
+ * am Pacific that morning, with Places fetched then: the Mac makes the
+ * pairing reel from it, and it goes out at 7:45 pm only if that reel
+ * doesn't (runSocial, pairingHold). A holiday Unpack handed in for the
+ * week wins: then there's no pairings post. Fewer than 3 pairs in every
+ * theme, or no key: skipped, and James hears. A Places error throws: the
+ * next run tries again until it's late.
  */
 export async function ensureMashup(
   now: Date,
@@ -1359,7 +1413,10 @@ export async function ensureMashup(
       ),
     );
   if (unpack) return "the week's Unpack has the slot";
-  if (now.getTime() < publishAt.getTime() - MASHUP_MAKE_LEAD_MIN * 60_000)
+  if (
+    now.getTime() <
+    pacificInstant(date, MASHUP_MAKE_FROM.hh, MASHUP_MAKE_FROM.mm).getTime()
+  )
     return "not yet";
   const skip = async (reason: string) => {
     await upsertPost({
@@ -1732,13 +1789,38 @@ export async function runSocial(
         return quota;
       },
     };
-    for (const post of due) {
+    // Reels first: a pairing reel that can't go lets its carousel go in
+    // this same run.
+    const ordered = [
+      ...due.filter((p) => p.kind === "reel"),
+      ...due.filter((p) => p.kind !== "reel"),
+    ];
+    for (const post of ordered) {
       if (post.kind === "reel") {
         await reelStep(post, now, reelCtx, notes);
         continue;
       }
       if (reelOnly) continue;
       const lateBy = now.getTime() - post.publishAt.getTime();
+      if (post.kind === "mashup" && post.status === "queued") {
+        // The pairing reel made from it goes in its place: never both.
+        const held = await pairingHold(post, reelsMode);
+        if (held === "out" || held === "stopped") {
+          await setPost(post.id, {
+            status: "skipped",
+            reason:
+              held === "out"
+                ? "The pairing reel went out in its place."
+                : "James said not this week's pairings (Don't post this one, on its reel).",
+          });
+          notes.push(`${post.id}: skipped (the pairing reel has the slot)`);
+          continue;
+        }
+        if (held === "hold") {
+          notes.push(`${post.id}: held for the pairing reel`);
+          continue;
+        }
+      }
       if (post.status === "queued") {
         if (tooLate(post, now)) {
           await setPost(post.id, {
@@ -1859,6 +1941,15 @@ export async function runSocial(
         );
       return { action: "ran", notes };
     }
+    // Wednesday from 6 pm: a park pairings week with no pairing reel.
+    if (
+      wd === 3 &&
+      pacific(now).minutes >= REEL_CHECK_MIN &&
+      reelsMode !== "off"
+    )
+      await pairingWeekCheck(now, notes).catch((e) =>
+        notes.push(`pairing reel check: failed (${(e as Error).message})`),
+      );
     if (Date.now() - startedAt < BIRTH_BEFORE_MS)
       await import("@/lib/pairing-pages-data")
         .then((m) => m.birthPairingPages(now))
@@ -2153,8 +2244,26 @@ type ReelCtx = {
 const REEL_RUNBOOK =
   'To send it again tonight: /admin/reels ("Try again"), or on James\'s Mac, pnpm reel:publish --auto --at now with the production env (docs/reels.md, "Runbook"). The next cron run picks it up.';
 
+/** A pairing reel's post (on a park pairings Wednesday), by its spec. */
+const isPairingPost = (post: { kind: string; spec: unknown }) =>
+  post.kind === "reel" && (post.spec as { kind?: unknown })?.kind === "pairing";
+
+/** Where a pairing reel's alert ends: the carousel is the fallback. */
+const PAIRING_FALLBACK =
+  "The park pairings carousel goes out in its place at 7:45 pm (if it's past that, at the next run), so the week still has its pairings.";
+
 function tellReel(post: PostRow, what: string, text: string) {
-  tell(post, what, `${text}\n\n${REEL_RUNBOOK}`);
+  if (!isPairingPost(post)) {
+    tell(post, what, `${text}\n\n${REEL_RUNBOOK}`);
+    return;
+  }
+  // A pairing reel's words name it, and its fallback is the carousel.
+  const said = text.replace(/\b([Tt])he weekly reel\b/g, "$1he pairing reel");
+  tell(
+    post,
+    `pairing reel ${what}`,
+    `${said}\n\n${post.status === "published" ? "" : `${PAIRING_FALLBACK}\n\n`}${REEL_RUNBOOK}`,
+  );
 }
 
 /** Parks' names as the drafter has them (data/parks.json). */
@@ -2275,20 +2384,34 @@ async function reelStep(
       tellReel(post, "failed", "The reel post has no video. Nothing went out.");
       return;
     }
-    const broken = reelFactsProblem(
-      post.spec,
-      [...(await eventRows()).values()],
-      { now, parkNames: PARK_NAMES },
-    );
-    if (broken) {
-      await skipReel(post, "facts", broken);
-      tellReel(
-        post,
-        "skipped",
-        `Skipped just before it went out. ${broken} Nothing went out. The 2:37 pm re-draft on James's Mac normally catches this; re-draft and publish again with --at now if there's still time.`,
+    if (isPairingPost(post)) {
+      const wrong = await pairingReelProblem(post, now);
+      if (wrong) {
+        await skipReel(post, wrong.why, wrong.text);
+        tellReel(
+          post,
+          "skipped",
+          `Skipped just before it went out. ${wrong.text} Nothing went out.`,
+        );
+        notes.push(`${post.id}: skipped (${wrong.why})`);
+        return;
+      }
+    } else {
+      const broken = reelFactsProblem(
+        post.spec,
+        [...(await eventRows()).values()],
+        { now, parkNames: PARK_NAMES },
       );
-      notes.push(`${post.id}: skipped (facts)`);
-      return;
+      if (broken) {
+        await skipReel(post, "facts", broken);
+        tellReel(
+          post,
+          "skipped",
+          `Skipped just before it went out. ${broken} Nothing went out. The 2:37 pm re-draft on James's Mac normally catches this; re-draft and publish again with --at now if there's still time.`,
+        );
+        notes.push(`${post.id}: skipped (facts)`);
+        return;
+      }
     }
     if (!o) {
       if (ctx.production) {
@@ -2512,7 +2635,9 @@ async function reelCreate(
   let music = withAudio ? (report.music ?? null) : "Made again without music.";
   if (withAudio && report.audio === undefined) {
     const spec = post.spec as { week?: string };
-    const keyword = musicKeyword(spec.week ?? post.slotDate);
+    const keyword = isPairingPost(post)
+      ? pairingMusicKeyword(spec.week ?? mondayOf(post.slotDate))
+      : musicKeyword(spec.week ?? post.slotDate);
     try {
       const tracks = await searchAudio(keyword, o);
       audio = pickAudio(tracks, {
@@ -2533,6 +2658,29 @@ async function reelCreate(
   ];
   const next: ReelReport = { ...report, audio, music, tried };
   try {
+    // A pairing reel's caption tags its places' and anchors' accounts, as
+    // the carousel's does: each is asked again now (one that changed or
+    // went drops), never the video's words.
+    let caption = post.caption ?? "";
+    const spec = isPairingPost(post) ? (post.spec as ReelSpec) : null;
+    if (spec?.pairing?.tags.length) {
+      const final = await publishCaption(
+        {
+          kind: "mashup",
+          caption,
+          spec: { tags: spec.pairing.tags, caption: spec.caption },
+        },
+        {
+          discover: (h) => businessDiscovery(h, o),
+          forwardHandles: (d) => forwardHandlesNow(d, o.fetchImpl),
+        },
+      );
+      for (const n of final.notes) notes.push(`${post.id}: ${n}`);
+      if (final.caption != null && final.caption !== caption) {
+        caption = final.caption;
+        await setPost(post.id, { caption });
+      }
+    }
     const [videoUrl, coverUrl] = await Promise.all([
       privateLink(body.video),
       privateLink(body.cover),
@@ -2542,7 +2690,7 @@ async function reelCreate(
         kind: "reel",
         videoUrl,
         coverUrl,
-        caption: post.caption ?? "",
+        caption,
         audioId: audio?.id ?? null,
       },
       o,
@@ -2605,6 +2753,8 @@ async function reelPosted(
     at: at && !Number.isNaN(at.getTime()) ? at : null,
   }).catch((e: Error) => `failed (${e.message})`);
   notes.push(`${post.id}: reel ${post.body.reelId} posted (${String(done)})`);
+  // A pairing reel went out: its carousel never does.
+  if (isPairingPost(post)) await carouselGaveWay(post.slotDate, notes);
   if (done !== true)
     tell(
       post,
@@ -2650,6 +2800,190 @@ async function reelWeekCheck(now: Date, notes: string[]) {
       key: `social:reel-stuck:${today}`,
       subject: "Instagram reel: not out yet at 9:30 pm",
       text: `The weekly reel post (${row.id}) is still ${row.status} at 9:30 pm, and the publisher's last run tonight is 9:45. ${row.status === "publishing" ? "Its publish hasn't answered: check @park_roulette first. Don't resend." : "If it isn't up by 10, it won't go out tonight (it's skipped once it's 2 hours late)."}`,
+      everyMinutes: 24 * 60,
+    });
+  }
+}
+
+// --- The pairing reel (lib/reels/pairing.ts) --------------------------------
+
+/** The pairing reel post for a Wednesday (never a replaced one), or null. */
+async function pairingReelOn(slotDate: string): Promise<PostRow | null> {
+  const rows = await db
+    .select()
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "reel"),
+        eq(socialPosts.slotDate, slotDate),
+        sql`${socialPosts.status} <> 'replaced'`,
+      ),
+    );
+  return rows.find(isPairingPost) ?? null;
+}
+
+/**
+ * Does the pairing reel have this carousel's slot? "out": it went (or may
+ * have: a publish that never answered), so the carousel never does.
+ * "stopped": James said "Don't post this one" on it, and the carousel has
+ * the same pairs, so it doesn't go either. "hold": it's queued (reels
+ * on), being made or publishing, so the carousel waits. Null: no reel, a
+ * thin one, or one that surely didn't go (skipped, failed, a dry run, a
+ * practice run), so the carousel goes, as it always did. With reels off
+ * a queued reel never goes, so it doesn't hold.
+ */
+async function pairingHold(
+  carousel: PostRow,
+  mode: ReelsMode,
+): Promise<"out" | "stopped" | "hold" | null> {
+  const reel = await pairingReelOn(carousel.slotDate);
+  if (!reel || !hasReel(reel.body)) return null;
+  if (reel.status === "published") return "out";
+  if (reel.status === "skipped" && reelReport(reel.report).why === "james")
+    return "stopped";
+  if (reel.status === "failed" && !neverWentOut(reel)) return "out";
+  if (reel.status === "creating" || reel.status === "publishing") return "hold";
+  if (reel.status === "queued") return mode === "off" ? null : "hold";
+  return null;
+}
+
+/** The pairing reel went out: its carousel (still queued) is skipped. */
+async function carouselGaveWay(slotDate: string, notes: string[]) {
+  const done = await db
+    .update(socialPosts)
+    .set({
+      status: "skipped",
+      reason: "The pairing reel went out in its place.",
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(socialPosts.kind, "mashup"),
+        eq(socialPosts.slotDate, slotDate),
+        eq(socialPosts.status, "queued"),
+      ),
+    )
+    .returning({ id: socialPosts.id });
+  for (const r of done) notes.push(`${r.id}: skipped (the pairing reel went)`);
+}
+
+/**
+ * The re-check right before a pairing reel's container (its video can't
+ * change, so any change skips it and the carousel goes): the spec still
+ * what its rows make, Google's names read under 30 days ago, its carousel
+ * still queued with the same pairs, every park still open on the map,
+ * and every event still on at the same time and place.
+ */
+async function pairingReelProblem(
+  post: PostRow,
+  now: Date,
+): Promise<{ why: SkipWhy; text: string } | null> {
+  const parsed = parseSpec(post.spec);
+  if (!parsed.ok || parsed.spec.kind !== "pairing" || !parsed.spec.pairing)
+    return { why: "facts", text: "Its spec doesn't parse as a pairing reel." };
+  const spec = parsed.spec;
+  const source = parsed.spec.pairing.source;
+  const bad = renderProblems(spec, () => true);
+  if (bad.length)
+    return {
+      why: "facts",
+      text: `Its spec isn't what its pairs make: ${bad.slice(0, 2).join("; ")}.`,
+    };
+  const age = now.getTime() - Date.parse(source.namesAt);
+  if (!(age < NAME_DAYS * 86_400_000))
+    return {
+      why: "facts",
+      text: `Its place names were read from Google over ${NAME_DAYS} days ago.`,
+    };
+  const [carousel] = await db
+    .select()
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "mashup"),
+        eq(socialPosts.slotDate, post.slotDate),
+        sql`${socialPosts.status} <> 'replaced'`,
+      ),
+    );
+  if (!carousel)
+    return {
+      why: "carousel",
+      text: "Its park pairings carousel isn't there any more.",
+    };
+  if (carousel.id !== source.postId)
+    return {
+      why: "carousel",
+      text: "The carousel was made again since the reel was made from it.",
+    };
+  if (carousel.status !== "queued")
+    return {
+      why: "carousel",
+      text: `Its carousel is ${carousel.status}, so the reel gives way to it.`,
+    };
+  const mismatch = carouselMismatch(spec, carousel.spec as PostSpec);
+  if (mismatch) return { why: "facts", text: mismatch };
+  const rows = pairingRows(spec);
+  const [parks, events] = await Promise.all([parkInfos(), eventRows()]);
+  const closed = stillTrue(
+    {
+      parks: rows.filter((r) => r.kind === "park").map((r) => r.parkSlug),
+      events: [],
+      venues: [],
+      issue: null,
+    },
+    { now, catalog: CATALOG, parks, events },
+  );
+  if (closed) return { why: "facts", text: closed };
+  const moved = rows.filter(
+    (r) => r.event && !eventHolds(r.event, events, now),
+  );
+  if (moved.length)
+    return {
+      why: "facts",
+      text: `${moved.map((r) => r.park).join(", ")} changed (canceled, moved or retimed) since the reel was made.`,
+    };
+  return null;
+}
+
+/**
+ * Wednesday from 6 pm Pacific, on a park pairings week (a carousel for
+ * today): no pairing reel handed in means the carousel goes at 7:45 pm.
+ * James hears once (the Mac's runs didn't make one). From 9:30 pm, a
+ * pairing reel still waiting or going up: he hears that too.
+ */
+async function pairingWeekCheck(now: Date, notes: string[]) {
+  const { date: today, minutes } = pacific(now);
+  const [carousel] = await db
+    .select({ id: socialPosts.id, status: socialPosts.status })
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "mashup"),
+        eq(socialPosts.slotDate, today),
+        sql`${socialPosts.status} <> 'replaced'`,
+      ),
+    );
+  const reel = await pairingReelOn(today);
+  if (!reel && carousel?.status === "queued") {
+    notes.push("pairing reel: none this week; the carousel goes");
+    alertLater({
+      key: `social:pairing-reel-missing:${today}`,
+      subject: "Instagram pairing reel: none this week, the carousel goes",
+      text: `It's Wednesday evening and there's no pairing reel for ${today}, so the park pairings carousel (post ${carousel.id}) goes out at 7:45 pm as before. The Mac's Wednesday runs (6:37 am and 10:37 am) didn't hand one in: check ~/park-roulette-data/reels/status-pairing.json and the logs on James's Mac.`,
+      everyMinutes: 24 * 60,
+    });
+    return;
+  }
+  if (
+    reel &&
+    minutes >= REEL_LATE_MIN &&
+    ["queued", "creating", "publishing"].includes(reel.status)
+  ) {
+    notes.push(`pairing reel: still ${reel.status} at 9:30 pm`);
+    alertLater({
+      key: `social:pairing-reel-stuck:${today}`,
+      subject: "Instagram pairing reel: not out yet at 9:30 pm",
+      text: `The pairing reel post (${reel.id}) is still ${reel.status} at 9:30 pm, and the publisher's last run tonight is 9:45. ${reel.status === "publishing" ? "Its publish hasn't answered: check @park_roulette first. Don't resend." : "If it isn't up by 10, it won't go out tonight, and neither will the carousel it's holding."}`,
       everyMinutes: 24 * 60,
     });
   }

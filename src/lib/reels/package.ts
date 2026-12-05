@@ -1,4 +1,5 @@
 import { listLine } from "./list-format";
+import { pairingLine } from "./pairing";
 import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
 
 /**
@@ -10,11 +11,11 @@ import { parseSpec, plainTitle, type ReelSpec, showOrder } from "./spec";
 export type Feedback = Record<string, { ok: boolean; note: string }>;
 
 /**
- * Does this reel take James's line-by-line verdicts? A list reel has no
- * written lines (every word is from data), so never.
+ * Does this reel take James's line-by-line verdicts? A list or pairing
+ * reel has no written lines (every word is from data), so never.
  */
 export const feedbackAllowed = (spec: Pick<ReelSpec, "kind">) =>
-  spec.kind !== "list";
+  spec.kind !== "list" && spec.kind !== "pairing";
 
 /**
  * Blob pathnames. The file name is what James's phone saves it as; the
@@ -57,6 +58,7 @@ export function reelEmail(o: {
   const lines = showOrder(o.spec).map((i) => {
     // A list reel's lines are its events, from data (as in its caption).
     if (list) return listLine(i);
+    if (o.spec.kind === "pairing") return pairingLine(i);
     const who = o.spec.kind === "countdown" ? `#${i.n}` : `${i.when ?? ""}`;
     const say = (i.sayKid ? `Kid: ${i.sayKid} / Me: ${i.say}` : i.say).replace(
       /\n/g,
@@ -167,7 +169,7 @@ export function planRepublish(
   return { version: before.version + 1, feedback, rewrote };
 }
 
-/** Flagged lines, for the rewrite (pnpm reel:revise). Never a list reel's. */
+/** Flagged lines, for the rewrite (pnpm reel:revise). Never a data reel's. */
 export function flagged(spec: ReelSpec, feedback: Feedback) {
   if (!feedbackAllowed(spec)) return [];
   return showOrder(spec)

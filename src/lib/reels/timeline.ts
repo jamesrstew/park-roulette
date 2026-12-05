@@ -1,4 +1,5 @@
 import { LIST, pageSeconds } from "./list-format";
+import { PAIRING } from "./pairing";
 import type { ReelSpec } from "./spec";
 
 /**
@@ -17,6 +18,9 @@ import type { ReelSpec } from "./spec";
  *
  * List ("This weekend with kids"): the hook 3.0 s, each page 1.6 s plus
  * 1.5 s per event (5 s to 9.1 s), and the end card 4.5 s, at most 45 s.
+ *
+ * Pairing (the park pairings): the hook 3.0 s, each pair 5 s, and the
+ * end card 4.5 s: 22.5 s for 3 pairs to 32.5 s for 5.
  */
 
 export const FPS = 30;
@@ -27,7 +31,9 @@ export type Beat =
   | { kind: "hook" | "drum" | "end"; s: number }
   | { kind: "reveal" | "card"; s: number; n: number }
   /** A list reel's page (n is the page, from 1). */
-  | { kind: "page"; s: number; n: number };
+  | { kind: "page"; s: number; n: number }
+  /** A pairing reel's pair (n from 1). */
+  | { kind: "pair"; s: number; n: number };
 
 type Planned = Pick<ReelSpec, "kind" | "items"> &
   Partial<Pick<ReelSpec, "pages">>;
@@ -37,6 +43,18 @@ const ramp = (f: number, a: number, b: number) =>
   Math.max(0, Math.min(1, (f - a) / (b - a)));
 
 export function plan(spec: Planned): Beat[] {
+  if (spec.kind === "pairing")
+    return [
+      { kind: "hook", s: PAIRING.hookSeconds },
+      ...[...spec.items]
+        .sort((a, b) => a.n - b.n)
+        .map((i) => ({
+          kind: "pair" as const,
+          s: PAIRING.pairSeconds,
+          n: i.n,
+        })),
+      { kind: "end", s: PAIRING.endSeconds },
+    ];
   if (spec.kind === "list")
     return [
       { kind: "hook", s: LIST.hookSeconds },
@@ -92,7 +110,15 @@ export type FrameState =
   | { screen: "lhook"; t: number }
   | { screen: "lpage"; page: number; t: number; wipe: number }
   | { screen: "lend"; t: number }
-  | { screen: "lcover" };
+  | { screen: "lcover" }
+  /**
+   * A pairing reel, over B-roll too: its hook, a pair (n) and its crayon
+   * wipe out, the end card and the cover.
+   */
+  | { screen: "phook"; t: number }
+  | { screen: "ppair"; n: number; t: number; wipe: number }
+  | { screen: "pend"; t: number }
+  | { screen: "pcover" };
 
 export type Frame = FrameState & { seed: number };
 
@@ -118,6 +144,7 @@ function state(
   snap: Set<number>,
 ): FrameState {
   if (kind === "list") return listState(beat, i);
+  if (kind === "pairing") return pairingState(beat, i);
   const t = +(i / FPS).toFixed(2);
   if (beat.kind === "card") return { screen: "card", n: beat.n, t };
   if (kind === "weekend")
@@ -165,12 +192,29 @@ function listState(beat: Beat, i: number): FrameState {
   return { screen: "lhook", t };
 }
 
+/** Everything on a pair's screen has landed by then: later frames hold. */
+const PAIR_SETTLE = 1.1;
+
+function pairingState(beat: Beat, i: number): FrameState {
+  const len = sec(beat.s);
+  if (beat.kind === "pair")
+    return {
+      screen: "ppair",
+      n: beat.n,
+      t: +(Math.min(i, sec(PAIR_SETTLE)) / FPS).toFixed(2),
+      wipe: +ramp(i, len - sec(PAIRING.wipeSeconds), len - 1).toFixed(3),
+    };
+  const t = +(Math.min(i, sec(LIST_SETTLE)) / FPS).toFixed(2);
+  return beat.kind === "end" ? { screen: "pend", t } : { screen: "phook", t };
+}
+
 /**
  * The cover: the countdown's hook, settled, with the ranking hidden; the
  * weekend's own grid-sized design (two giant words, the dates, a doodle).
  */
 export function cover(spec: Pick<ReelSpec, "kind">): Frame {
   if (spec.kind === "list") return { screen: "lcover", seed: 1 };
+  if (spec.kind === "pairing") return { screen: "pcover", seed: 1 };
   return spec.kind === "weekend"
     ? { screen: "cover", seed: 1 }
     : { screen: "list", rows: {}, call: "hook", callTop: 1120, seed: 1 };
@@ -184,7 +228,11 @@ export function settled(spec: Planned) {
   let f = 0;
   return plan(spec).map((b) => {
     const out =
-      spec.kind === "list" && b.kind === "page" ? sec(LIST.wipeSeconds) : 0;
+      spec.kind === "list" && b.kind === "page"
+        ? sec(LIST.wipeSeconds)
+        : b.kind === "pair"
+          ? sec(PAIRING.wipeSeconds)
+          : 0;
     const at = f + sec(b.s) - out - 2;
     f += sec(b.s);
     return { beat: b, frame: at };
@@ -208,6 +256,8 @@ export function beatMarks(spec: Planned): {
     const start = +t.toFixed(2);
     if (b.kind === "hook") beats.push({ label: null, start });
     else if (b.kind === "page") beats.push({ label: `page ${b.n}`, start });
+    else if (b.kind === "pair")
+      beats.push({ label: `the ${ORDINAL[b.n]} pair`, start });
     else if (b.kind === "card")
       beats.push({
         label:
@@ -221,3 +271,7 @@ export function beatMarks(spec: Planned): {
   }
   return { seconds: +t.toFixed(2), beats };
 }
+
+/** A reel's length in seconds, as rendered (every beat in whole frames). */
+export const reelSeconds = (spec: Planned) =>
+  plan(spec).reduce((n, b) => n + sec(b.s), 0) / FPS;

@@ -107,17 +107,19 @@ export function ReelThisWeek({
   postId,
   action,
   showLink = true,
+  label = "This week:",
 }: {
   chip: Chip;
   reelId: string | null;
   postId: number | null;
   action: ReelAction;
   showLink?: boolean;
+  label?: string;
 }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="flex flex-wrap items-center gap-2">
-        <span className="font-hand text-xl">This week:</span>
+        <span className="font-hand text-xl">{label}</span>
         <ReelChip chip={chip} />
         {showLink && reelId ? (
           <Link
@@ -132,6 +134,43 @@ export function ReelThisWeek({
         <ReelPostActions postId={postId} action={action} />
       ) : null}
     </div>
+  );
+}
+
+type WeekReel = {
+  chip: Chip;
+  reelId: string | null;
+  post: { id: number } | null;
+  action: ReelAction;
+};
+
+/**
+ * This week's automatic reels: the list reel, and on a park pairings
+ * week the pairing reel too (Wednesday's, in the carousel's place), each
+ * with its label, chip and controls.
+ */
+export function ReelsThisWeek({
+  list,
+  pairing,
+}: {
+  list: WeekReel;
+  pairing: WeekReel | null;
+}) {
+  const row = (r: WeekReel, label: string) => (
+    <ReelThisWeek
+      label={label}
+      chip={r.chip}
+      reelId={r.reelId}
+      postId={r.post?.id ?? null}
+      action={r.action}
+    />
+  );
+  if (!pairing) return row(list, "This week:");
+  return (
+    <>
+      {row(pairing, "Wednesday's pairings:")}
+      {row(list, "Thursday's list:")}
+    </>
   );
 }
 

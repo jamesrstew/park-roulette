@@ -498,11 +498,18 @@ export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
 /**
  * The reel's one B-roll clip (the hook, every page and the end card),
  * turning over by ISO week across the approved clips, so reels vary
- * week to week and the replay's cut lands on the same scene.
+ * week to week and the replay's cut lands on the same scene. `shift`
+ * moves along the list: the pairing reel takes the clip half the list
+ * away from the same week's list reel, so the two never share one when
+ * there are two or more.
  */
-export function brollClip(clips: readonly string[], week: string): string {
+export function brollClip(
+  clips: readonly string[],
+  week: string,
+  shift = 0,
+): string {
   const ids = [...clips].sort();
-  return ids[isoWeek(listWeekend(week).from) % ids.length];
+  return ids[(isoWeek(listWeekend(week).from) + shift) % ids.length];
 }
 
 /**

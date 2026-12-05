@@ -1,7 +1,9 @@
 <!doctype html>
 <!--
-  The list reel's overlay ("This weekend with kids", docs/reels.md "The
-  list reel"). The renderer (render-list.mts) opens it, calls
+  The B-roll reels' overlay: the list reel ("This weekend with kids",
+  docs/reels.md "The list reel") and the pairing reel ("The pairing
+  reel": its screens are the p* ones, and it shares the header, the
+  panel and the end card). The renderer (render-list.ts) opens it, calls
   setup(view, icons), then draw(state) per distinct frame and screenshots
   it with a transparent background: ffmpeg lays it over the B-roll. The
   drafter calls measure() to fit names and pages with these same fonts.
@@ -407,6 +409,246 @@
         height: 300px;
       }
 
+      /* ==== the pairing reel (docs/reels.md "The pairing reel") ==== */
+      /* the hook: kicker, the two doodles, the headline, the towns */
+      .phook {
+        position: absolute;
+        left: 96px;
+        width: 808px;
+        top: 300px;
+        height: 1220px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 40px;
+      }
+      .pkick {
+        position: relative;
+        padding: 10px 34px 16px;
+        font-family: Gochi;
+        font-size: 64px;
+        line-height: 1.05;
+        white-space: nowrap;
+        transform: rotate(-1.5deg);
+      }
+      .pkick .dot {
+        margin: 0 14px;
+      }
+      .pduo {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 18px 40px;
+        border-radius: 50% 46% 52% 48%;
+        background: #fffaf0f0;
+      }
+      .pduo svg {
+        width: 210px;
+        height: 210px;
+        display: block;
+      }
+      .pduo .plus,
+      .pmid .plus {
+        font-family: "Shantell Sans";
+        font-weight: 800;
+        font-size: 120px;
+        line-height: 1;
+        color: #e5432f;
+        margin-top: -12px;
+      }
+      .pmid .plus {
+        color: var(--pc);
+      }
+      .phead {
+        position: relative;
+        padding: 26px 40px 34px;
+        font-family: Gochi;
+        font-size: 100px;
+        line-height: 1.04;
+        text-align: center;
+        white-space: nowrap;
+        transform: rotate(-1deg);
+      }
+      .phead .hl {
+        position: relative;
+        z-index: 0;
+      }
+      .phead .hl::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: -12px;
+        right: calc(-12px + (1 - var(--k)) * (100% + 24px));
+        top: 48%;
+        bottom: 4px;
+        background: #f7c933;
+        border-radius: 26px 8px 22px 10px;
+        transform: rotate(-1.5deg);
+      }
+      .ptowns {
+        padding: 6px 34px 12px;
+        font-weight: 600;
+        font-size: 46px;
+        line-height: 1.2;
+        white-space: nowrap;
+        background: var(--paper);
+        border: 5px solid #e5432f;
+        border-radius: 999px;
+        transform: rotate(1.5deg);
+      }
+
+      /* a pair: the place, the chip, the anchor and its line */
+      .pinner {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 736px;
+        height: 1096px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-evenly;
+      }
+      .pnum {
+        align-self: flex-start;
+        margin-left: 4px;
+        padding: 2px 24px 8px;
+        font-weight: 700;
+        font-size: 40px;
+        line-height: 1.2;
+        white-space: nowrap;
+        border: 4px solid var(--pc);
+        border-radius: 999px;
+        transform: rotate(-3deg);
+      }
+      .pside {
+        display: grid;
+        grid-template-columns: 140px 580px;
+        column-gap: 16px;
+        align-items: center;
+      }
+      .pside .ic svg {
+        width: 140px;
+        height: 140px;
+        display: block;
+      }
+      .pname {
+        font-family: Gochi;
+        line-height: 1.06;
+        width: 580px;
+        overflow-wrap: normal;
+      }
+      .ptown,
+      .plabel {
+        font-weight: 600;
+        font-size: 40px;
+        line-height: 1.2;
+        color: #2b2a33cc;
+        white-space: nowrap;
+      }
+      .plabel {
+        margin-bottom: 4px;
+      }
+      .pmid {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        margin-left: 34px;
+      }
+      .pchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 30px 10px 18px;
+        font-weight: 700;
+        font-size: 46px;
+        line-height: 1.2;
+        white-space: nowrap;
+        background: var(--paper);
+        border: 5px solid var(--pc);
+        border-radius: 999px;
+        transform: rotate(-1.5deg);
+      }
+      .pchip svg {
+        width: 58px;
+        height: 58px;
+        display: block;
+      }
+      .ptrait {
+        position: relative;
+        z-index: 0;
+        padding: 18px 26px 22px;
+        font-weight: 600;
+        font-size: 44px;
+        line-height: 1.28;
+      }
+      .ptrait::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        background: var(--pc);
+        opacity: 0.16;
+        border-radius: 22px 10px 26px 12px;
+      }
+
+      /* the pairing cover: solid paper, in the middle 1080 x 1440 */
+      .pcover .kick {
+        font-family: Gochi;
+        font-size: 120px;
+        line-height: 1;
+        transform: rotate(-2deg);
+      }
+      .pcover .word {
+        position: relative;
+        z-index: 0;
+        font-family: Gochi;
+        font-size: 210px;
+        line-height: 1.05;
+        white-space: nowrap;
+        transform: rotate(-3deg);
+      }
+      .pcover .word::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: -24px;
+        right: -30px;
+        top: 50%;
+        bottom: 16%;
+        background: var(--wc);
+        opacity: 0.55;
+        border-radius: 60px 14px 50px 18px;
+        transform: rotate(1.5deg);
+      }
+      .pcover .duo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .pcover .duo svg {
+        width: 230px;
+        height: 230px;
+        display: block;
+      }
+      .pcover .duo .plus {
+        font-weight: 800;
+        font-size: 130px;
+        line-height: 1;
+        color: var(--wc);
+      }
+      .pcover .when {
+        padding: 8px 46px 16px;
+        font-weight: 800;
+        font-size: 80px;
+        line-height: 1.15;
+        background: #fff;
+        border: 9px solid var(--wc);
+        border-radius: 999px;
+        transform: rotate(-1.5deg);
+        white-space: nowrap;
+      }
+
       /* the measuring room (never drawn) */
       #measure {
         position: absolute;
@@ -588,6 +830,131 @@
         </div>`;
       }
 
+      // ---- the pairing reel: its hook, a pair, its cover ----------------
+      // (the end card and the header are the list reel's, from V.)
+
+      // A name in Gochi, its size fitted in draw() (fitNames): largest
+      // first, down to its floor, in at most its lines (a place: two; an
+      // anchor, which may be an event's long title: three).
+      const fitName = (s, max, min, more = "") =>
+        `<div class="pname fit" data-max="${max}" data-min="${min}" data-lines="2"${more ? ` data-more="${more}"` : ""}>${named(s)}</div>`;
+
+      // The hook: complete on its first frame but the yellow highlighter
+      // under the headline's word, which swipes on from 0.3 s over 0.3 s.
+      function phook(t) {
+        const k = ease(clamp((t - 0.3) / 0.3));
+        const words = esc(V.hook)
+          .split("\n")
+          .map((line) =>
+            line
+              .split(" ")
+              .map((w) =>
+                w.replace(/[^A-Za-z0-9'-]/g, "").toLowerCase() ===
+                V.highlight.toLowerCase()
+                  ? `<span class="hl" style="--k:${k.toFixed(3)}">${nums(w)}</span>`
+                  : nums(w),
+              )
+              .join(" "),
+          )
+          .join("<br/>");
+        return `${scrims()}<div class="phook">
+          <div class="pkick paper"><span>${named(V.title)}<span class="dot">·</span>${named(V.dates)}</span></div>
+          <div class="pduo">${icon(V.icon)}<div class="plus">+</div>${icon(V.anchor)}</div>
+          <div class="phead paper fit1" data-max="100" data-min="64" data-w="800"><div class="tape" style="left:22px;top:-24px;transform:rotate(-10deg)"></div>${words}</div>
+          <div class="ptowns">${esc(V.towns)}</div>
+        </div>`;
+      }
+
+      // One pair on the paper panel: the place stamps on, then the chip,
+      // the anchor and its line (each 0.2 s after the last); it leaves
+      // with a crayon wipe in its own color.
+      function ppair(P) {
+        const p = V.pairs[P.n - 1];
+        const first = P.n === 1;
+        const t = P.t;
+        const enter = first ? clamp(t / 0.2) : 1;
+        const pop = (at) => {
+          const k = ease(clamp((t - at) / 0.2));
+          if (k >= 1) return "";
+          return `opacity:${k.toFixed(3)};transform:translateY(${(18 * (1 - k)).toFixed(1)}px)`;
+        };
+        const stamp = (() => {
+          const k = ease(clamp(t / 0.18));
+          return `transform:scale(${(1 + 0.05 * (1 - k)).toFixed(3)});transform-origin:center`;
+        })();
+        const x = P.wipe * 780;
+        const clip =
+          P.wipe > 0 ? `clip-path:inset(-40px -40px -40px ${x - 30}px);` : "";
+        const band =
+          P.wipe > 0 && P.wipe < 1
+            ? `<div class="wipe wob" style="left:${(x - 40).toFixed(0)}px;background:${p.color}"></div>`
+            : "";
+        const chipIcon = icon(p.walk ? "near_me" : "car");
+        return `<div class="dim"></div>${header(enter)}${panel(enter)}
+          <div class="content" style="--pc:${p.color}"><div class="inner" style="${clip}"><div class="pinner">
+            <div class="pnum">${p.n} of ${p.of}</div>
+            <div class="pside" style="${stamp}"><div class="ic" style="transform:rotate(-6deg)">${icon(V.icon)}</div><div>${fitName(p.place, 96, 60)}<div class="ptown">${esc(p.town)}</div></div></div>
+            <div class="pmid" style="${pop(0.25)}"><div class="plus">+</div><div class="pchip">${chipIcon}<span>${esc(p.apart)}</span></div></div>
+            <div class="pside" style="${pop(0.45)}"><div class="ic" style="transform:rotate(5deg)">${icon(p.anchorIcon)}</div><div><div class="plabel">${esc(p.label)}</div>${fitName(p.park, 88, 56, "3")}</div></div>
+            <div class="ptrait" style="${pop(0.65)}"><div class="fit" data-max="44" data-min="36" data-lines="3" data-more="4" data-lh="1.28">${named(p.trait)}</div></div>
+          </div></div>${band}</div></div>`;
+      }
+
+      function pcover() {
+        return `<div class="cover pcover" style="--wc:${V.cover.color}">
+          <div class="frame wob"></div><div class="frame two wob"></div>
+          <div class="kick">${named(V.title)}</div>
+          <div class="word fit1" data-max="210" data-min="120" data-w="860">${named(V.cover.word)}</div>
+          <div class="duo">${icon(V.icon)}<div class="plus">+</div>${icon(V.anchor)}</div>
+          <div class="when">${named(V.dates)}</div>
+        </div>`;
+      }
+
+      // A fitted box (a pair's names and its line) is over when it's
+      // wider than its box or runs past its lines at its size.
+      const overFit = (el) => {
+        const size = parseFloat(el.style.fontSize);
+        const lh = Number(el.dataset.lh || 1.06);
+        return (
+          el.scrollWidth > el.clientWidth + 1 ||
+          el.offsetHeight > Number(el.dataset.lines) * size * lh + 2
+        );
+      };
+
+      // Each fitted box: the largest size from its max down to its floor
+      // (2 px a step) that keeps it to its lines and its width. A box
+      // with data-more takes that many lines only when its lines won't
+      // do even at its floor (an anchor's name: two lines, then three).
+      function fitNames() {
+        for (const el of document.querySelectorAll("#page .fit")) {
+          const min = Number(el.dataset.min);
+          const tries = [el.dataset.lines, el.dataset.more].filter(Boolean);
+          for (const lines of tries) {
+            el.dataset.lines = lines;
+            let size = Number(el.dataset.max);
+            el.style.fontSize = `${size}px`;
+            while (overFit(el) && size > min) {
+              size -= 2;
+              el.style.fontSize = `${size}px`;
+            }
+            if (!overFit(el)) break;
+          }
+        }
+        // The hook's headline and the cover's word: inside their width.
+        for (const el of document.querySelectorAll("#page .fit1")) {
+          let size = Number(el.dataset.max);
+          const min = Number(el.dataset.min);
+          el.style.fontSize = `${size}px`;
+          while (
+            el.getBoundingClientRect().width > Number(el.dataset.w) &&
+            size > min
+          ) {
+            size -= 4;
+            el.style.fontSize = `${size}px`;
+          }
+        }
+      }
+
       /** What doesn't fit on this frame: a page's height, a name or a line. */
       function problems() {
         const out = [];
@@ -598,7 +965,7 @@
           const bottom = NATURAL ?? 0;
           if (bottom > PANEL_H - 72)
             out.push(`a page is ${bottom} px tall; ${PANEL_H - 72} px fit`);
-          for (const el of content.querySelectorAll(".name"))
+          for (const el of content.querySelectorAll(".ev .name"))
             if (el.offsetHeight > 62 * 1.1 * 2 + 2 || el.scrollWidth > 648)
               out.push(`"${el.textContent}" is more than two lines`);
           for (const el of content.querySelectorAll(".meta"))
@@ -606,8 +973,20 @@
               out.push(`"${el.textContent}" is wider than its line`);
           void box;
         }
+        // A pairing reel's fitted names and lines: within their lines even
+        // at their floor; its pair screen inside the panel.
+        for (const el of document.querySelectorAll("#page .fit"))
+          if (overFit(el))
+            out.push(
+              `"${el.textContent.slice(0, 60)}" is more than ${el.dataset.lines} lines`,
+            );
+        const pin = document.querySelector("#page .pinner");
+        if (pin && pin.scrollHeight > pin.clientHeight + 1)
+          out.push(
+            `a pair is ${pin.scrollHeight} px tall; ${pin.clientHeight} px fit`,
+          );
         for (const el of document.querySelectorAll(
-          "#page .hookline, #page .save, #page .send, #page .follow, #page .header, #page .teaser",
+          "#page .hookline, #page .save, #page .send, #page .follow, #page .header, #page .teaser, #page .pkick, #page .phead, #page .ptowns, #page .pchip, #page .pduo",
         )) {
           const r = el.getBoundingClientRect();
           if (r.left < 96 || r.right > 904)
@@ -699,15 +1078,19 @@
         if (P.screen === "lhook") html = hook(P.t);
         else if (P.screen === "lpage") html = page(P);
         else if (P.screen === "lcover") html = cover();
+        else if (P.screen === "phook") html = phook(P.t);
+        else if (P.screen === "ppair") html = ppair(P);
+        else if (P.screen === "pcover") html = pcover();
         else html = end(P);
         document.getElementById("page").innerHTML = html;
+        fitNames();
         const teaserEl = document.querySelector("#page .teaser");
         if (teaserEl) fillTeaser(teaserEl, V.teaser);
         // The panel spans the safe zone under the header (y 352..1556).
         // A page's spare height goes into its spacing: more room after the
         // day chip and between events (up to 120 px more each), the rest
         // split above and below, so a short page is evenly spaced too.
-        const inner = document.querySelector("#page .inner");
+        const inner = document.querySelector("#page .inner:has(.day)");
         NATURAL = null;
         if (inner) {
           NATURAL = inner.offsetHeight;
