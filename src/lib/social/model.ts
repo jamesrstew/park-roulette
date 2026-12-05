@@ -552,7 +552,17 @@ export function parseWeekDraft(
 }
 
 /** The vision check's verdicts, as the routine reports them. */
+/**
+ * How the routine looked: the one value the current instructions send
+ * (social-week.md step 2). A routine on older instructions sends none and
+ * is refused, so its looks can never count as full-size ones.
+ */
+export const PHOTO_LOOK = "full-quarters" as const;
+export type PhotoLook = typeof PHOTO_LOOK;
+
 export const PhotoCheckInput = z.strictObject({
+  /** "full-quarters": the full-size file, whole and in four quarters. */
+  look: z.literal(PHOTO_LOOK),
   checks: z
     .array(
       z.strictObject({

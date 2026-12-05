@@ -163,16 +163,38 @@ export async function verdictsFor(srcs: string[]): Promise<PhotoVerdicts> {
 
 /**
  * Would this frame show a photo that can't be drawn now? "flagged": a
- * person was seen (at any size). "stale": its clear look no longer counts
- * (the file changed on its site since), but nobody saw a person in the
- * bytes this frame shows. Null: fine.
+ * person was seen (at any size). "stale": the file changed on its site
+ * since its clear look. "unchecked": its clear came before the full-size
+ * look. In the last two, nobody saw a person in the bytes this frame
+ * shows. Null: fine.
  */
-async function frameProblem(f: EchoFrame): Promise<"flagged" | "stale" | null> {
+async function frameProblem(
+  f: EchoFrame,
+): Promise<"flagged" | "stale" | "unchecked" | null> {
   if (!f.photo) return null;
-  const v = await verdictsFor([f.photo.src]);
+  const rows = await verdictRows([f.photo.src]);
+  const v = verdictsOf(rows, { draw: true });
   if (photoClear(f.photo, v)) return null;
-  return v.flagged.has(f.photo.src) ? "flagged" : "stale";
+  if (v.flagged.has(f.photo.src)) return "flagged";
+  // Its own clear: swapped since (stale), or from before the full-size
+  // look (no method: it doesn't count to draw now).
+  const own = rows.find(
+    (r) =>
+      r.src === f.photo!.src &&
+      r.sha256 === f.photo!.sha256 &&
+      r.verdict === "clear",
+  );
+  return own?.staleAt ? "stale" : "unchecked";
 }
+
+/** Why a frame was skipped, by its photo's problem. */
+const SKIP_REASON = {
+  flagged: "Photo flagged after the Story was made; never published.",
+  stale:
+    "The photo's file changed on its site after the Story was made; not published.",
+  unchecked:
+    "The photo's people check came before the full-size look; not published.",
+} as const;
 
 // --- Drawing -------------------------------------------------------------------
 
@@ -628,18 +650,13 @@ async function safeToPublish(
   if (!problem) return true;
   Object.assign(e.frames[i], {
     status: "skipped",
-    reason:
-      problem === "flagged"
-        ? "Photo flagged after the Story was made; never published."
-        : "The photo's file changed on its site after the Story was made; never published.",
+    reason: SKIP_REASON[problem],
   });
   e.status = "creating";
   await save(e);
-  if (problem === "stale") {
+  if (problem !== "flagged") {
     // The bytes this frame shows were looked at and clear: nothing to undo.
-    notes.push(
-      `${e.post.id}: echo ${label(e, i)} skipped (photo file changed)`,
-    );
+    notes.push(`${e.post.id}: echo ${label(e, i)} skipped (photo ${problem})`);
     return false;
   }
   if (unanswered)
@@ -722,6 +739,24 @@ async function publishFrame(
   quota: Quota,
   unanswered: boolean,
 ): Promise<Step> {
+  if (unanswered) {
+    const problem = await frameProblem(e.frames[i]);
+    if (problem && problem !== "flagged") {
+      // Its bytes were cleared, and the earlier publish may be up: ask
+      // Meta before calling it skipped.
+      const st = await containerStatus(e.frames[i].containerId!, o).catch(
+        () => null,
+      );
+      if (!st) {
+        notes.push(`${e.post.id}: echo status unknown (${label(e, i)})`);
+        return "stop";
+      }
+      if (st.code === "PUBLISHED") {
+        await published(e, i, null, quota, notes, " (resolved)");
+        return "next";
+      }
+    }
+  }
   if (!(await safeToPublish(e, i, notes, unanswered))) return "next";
   // A switch flipped while Meta finished the container: hold it.
   const why = await stopped();

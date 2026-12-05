@@ -11,11 +11,12 @@ import { savePhotoChecks } from "@/lib/social/store";
  * or "unsure". Only "clear" lets a photo into a post, and only while the
  * file still hashes the same; anything else gets the crayon park card.
  * Photos we don't use (not a catalog park photo or a sent issue's) are
- * refused.
+ * refused, and so is a hand-in without `look: "full-quarters"` (a routine
+ * still on the old instructions).
  */
 export async function POST(req: Request) {
   if (!socialOk(req)) return nope();
   const body = PhotoCheckInput.safeParse(await readJson(req));
   if (!body.success) return json({ error: z.prettifyError(body.error) }, 400);
-  return json(await savePhotoChecks(body.data.checks));
+  return json(await savePhotoChecks(body.data.checks, body.data.look));
 }

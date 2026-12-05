@@ -136,6 +136,7 @@ import {
   PHOTO_REHASH_PER_PLAN,
   SENTENCE_MAX_WORDS,
   photoCredit,
+  type PhotoLook,
   type PhotoRef,
   type PostKind,
   type PostSpec,
@@ -501,11 +502,10 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
     )
     .sort((a, b) => a.day.localeCompare(b.day));
   // A few cleared files fetched again: a swapped one goes back in line.
-  const swaps = await rehashCleared(verdicts, ctx.parks, weekOf).catch(() => 0);
-  const photos = photosToCheck(
-    swaps ? await photoVerdicts() : verdicts,
-    ctx.parks,
-  );
+  // Read again after: any stale mark made, even by a run that then
+  // failed, reorders the batch.
+  await rehashCleared(verdicts, ctx.parks, weekOf).catch(() => 0);
+  const photos = photosToCheck(await photoVerdicts(), ctx.parks);
   // As the checker will print it: the calendar and the history.
   const planOpener = (kind: PostKind, day: string) =>
     openerFor(kind, day, {
@@ -792,7 +792,8 @@ async function rehashCleared(
     (_, i) => cleared[(start + i) % cleared.length],
   );
   const R = await render();
-  const swapped = await Promise.all(
+  // One failing fetch never hides the others' findings.
+  const swapped = await Promise.allSettled(
     turn.map((c) =>
       photoSwapped(
         c.ref,
@@ -802,7 +803,7 @@ async function rehashCleared(
       ),
     ),
   );
-  return swapped.filter(Boolean).length;
+  return swapped.filter((s) => s.status === "fulfilled" && s.value).length;
 }
 
 /** Insert, or replace the queued post in the same slot. Null if the slot is taken. */
@@ -945,7 +946,14 @@ function drop(text: string | null, lines: Set<string | null>): string | null {
  */
 export async function savePhotoChecks(
   checks: { src: string; sha256: string; verdict: string; note?: string }[],
+  /**
+   * The routine says how it looked (model.ts PhotoCheckInput): only the
+   * full-size, four-quarter look ("full-quarters") stamps method "full",
+   * the one clear that draws a new post.
+   */
+  look?: PhotoLook,
 ): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
+  const method = look === "full-quarters" ? "full" : null;
   const photos = new Map(
     CATALOG.parks.flatMap((p) =>
       p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
@@ -977,9 +985,7 @@ export async function savePhotoChecks(
         sha256: c.sha256,
         verdict: c.verdict,
         note: c.note ?? null,
-        // The routine's full-size, four-quarter look: the only clear
-        // that draws a new post.
-        method: "full",
+        method,
       })
       .onConflictDoUpdate({
         target: [socialPhotoChecks.src, socialPhotoChecks.sha256],
@@ -988,9 +994,9 @@ export async function savePhotoChecks(
           verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' then excluded.verdict else ${socialPhotoChecks.verdict} end`,
           note: c.note ?? null,
           checkedAt: sql`now()`,
-          // Those bytes loaded for this look, and it was a full one.
+          // Those bytes loaded for this look; a full look upgrades the method.
           staleAt: null,
-          method: "full",
+          method: sql`coalesce(excluded.method, ${socialPhotoChecks.method})`,
         },
       });
     if (c.verdict !== "clear")
@@ -1871,6 +1877,25 @@ export async function runSocial(
         // One park a week: a Monday park post queued (by the old routine)
         // for a retired Monday never goes out, nor one claimed mid-run:
         // its containers may exist, but nothing is public before publish.
+        // Unless Meta says its container went out: then it's recorded.
+        if (post.status === "creating" && post.containerId && live) {
+          const st = await containerStatus(post.containerId, live).catch(
+            () => null,
+          );
+          if (!st && !tooLate(post, now)) {
+            notes.push(`${post.id}: retired park post, status unknown`);
+            continue;
+          }
+          if (st?.code === "PUBLISHED") {
+            await setPost(post.id, {
+              status: "published",
+              publishedAt: new Date(),
+              reason: null,
+            });
+            notes.push(`${post.id}: published (resolved)`);
+            continue;
+          }
+        }
         await setPost(post.id, { status: "skipped", reason: RETIRED });
         notes.push(`${post.id}: skipped (the Monday park post is retired)`);
         continue;

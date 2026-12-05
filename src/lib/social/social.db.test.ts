@@ -23,6 +23,8 @@ let photoLoads = true;
 const PHOTO = { src: "data:image/jpeg;base64,AA", width: 890, height: 560 };
 /** The photo the stubs hand back (a test can make it small). */
 let stubPhoto = PHOTO;
+/** The URLs photoHash was asked about, in order. */
+const hashed: string[] = [];
 /** What a photo URL serves now (render.tsx photoHash); null: no answer. */
 let servedSha: string | null = null;
 /** Runs inside the stub storeMedia (null: nothing). */
@@ -33,7 +35,10 @@ vi.mock("./render", () => ({
     ref && photoLoads ? stubPhoto : null,
   photosFor: async (spec: { slides: { photo?: unknown }[] }) =>
     spec.slides.map((s) => (s.photo && photoLoads ? stubPhoto : null)),
-  photoHash: async () => servedSha,
+  photoHash: async (src: string) => {
+    hashed.push(src);
+    return servedSha;
+  },
   renderPost: async (
     spec: { slides: unknown[] },
     photos: ({ src: string } | null)[] = [],
@@ -328,6 +333,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     echoBreaks = false;
     photoLoads = true;
     servedSha = null;
+    hashed.length = 0;
     stubPhoto = PHOTO;
     onStore = null;
     containerState = "FINISHED";
@@ -367,7 +373,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
    */
   /** The routine's full-size looks (savePhotoChecks stamps method "full"). */
   const saveChecks = (checks: Parameters<typeof store.savePhotoChecks>[0]) =>
-    store.savePhotoChecks(checks);
+    store.savePhotoChecks(checks, "full-quarters");
 
   async function draftPost(): Promise<number> {
     const { parkTag, mentionLines, withoutMentions } =
@@ -788,6 +794,28 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       { store: true },
     );
     expect(r[0].stored).toBe(false);
+  });
+
+  it("a retired park post whose container Meta says went out is recorded as published, else skipped", async () => {
+    await settings.setSocialSettings({ dryRun: false });
+    for (const [state, want] of [
+      ["PUBLISHED", "published"],
+      ["FINISHED", "skipped"],
+    ] as const) {
+      await q("truncate social_posts restart identity cascade");
+      calls.length = 0;
+      containerState = state;
+      const id = await draftPost();
+      await q(
+        `update social_posts set status = 'creating', container_id = 'C7', slot_date = '2026-12-07', publish_at = '2026-12-07T20:15:00Z' where id = ${id}`,
+      );
+      await store.runSocial(new Date("2026-12-07T20:16:00Z"), { fetchImpl });
+      const [row] = await q(`select status from social_posts where id = ${id}`);
+      expect(row.status, state).toBe(want);
+      expect(calls.filter((c) => c.path.endsWith("/media_publish"))).toEqual(
+        [],
+      );
+    }
   });
 
   it("never publishes a park post claimed for a retired Monday, whatever containers it has", async () => {
@@ -1219,6 +1247,97 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(
       (await verdictsFor([LARKSPUR_PHOTO])).flagged.has(LARKSPUR_PHOTO),
     ).toBe(true);
+  });
+
+  it("photo checks need the full-size look: an old routine's hand-in is refused", async () => {
+    process.env.SOCIAL_TOKEN = "test-social-token-0123456789";
+    const { POST } = await import("@/app/api/social/photo-checks/route");
+    const post = (body: unknown) =>
+      POST(
+        new Request("http://x/api/social/photo-checks", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${process.env.SOCIAL_TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const checks = [
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ];
+    expect((await post({ checks })).status).toBe(400);
+    expect(await q(`select 1 from social_photo_checks`)).toHaveLength(0);
+    const ok = await post({ look: "full-quarters", checks });
+    expect(ok.status).toBe(200);
+    const [row] = await q(`select method from social_photo_checks`);
+    expect(row.method).toBe("full");
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    // Without the look (a direct call), a clear never counts to draw.
+    await q("truncate social_photo_checks");
+    await store.savePhotoChecks(checks);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+  });
+
+  /** Nine more parks on the map, each with a full-size clear. */
+  async function clearedParks(): Promise<string[]> {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    const slugs = [
+      "alpenglow-park-bend",
+      "awbrey-village-park-bend",
+      "blakely-park-bend",
+      "boyd-park-bend",
+      "canal-row-park-bend",
+      "compass-park-bend",
+      "drake-park-bend",
+      "empire-crossing-park-bend",
+      "farewell-bend-park-bend",
+    ];
+    for (const s of slugs)
+      await q(`insert into parks (slug, name, city, lat, lng, approved_at, features)
+        values ('${s}', '${s}', 'Bend', 44.05, -121.3, now(), '{}')`);
+    const srcs = ["larkspur-park-bend", ...slugs].map(
+      (s) => socialPhoto(CATALOG.parks.find((p) => p.slug === s)!.photo!).src,
+    );
+    await saveChecks(
+      srcs.map((src, i) => ({
+        src,
+        sha256: String(i).repeat(64),
+        verdict: "clear",
+      })),
+    );
+    return srcs;
+  }
+
+  it("Sunday re-fetches rotate: two weeks check different cleared photos", async () => {
+    const srcs = await clearedParks();
+    await store.socialPlan(SUNDAY, WEEK);
+    const first = new Set(hashed);
+    hashed.length = 0;
+    await store.socialPlan(new Date("2026-11-30T02:00:00Z"), "2026-11-30");
+    const second = new Set(hashed);
+    expect(first.size).toBe(6);
+    expect(second.size).toBe(6);
+    expect([...second].sort()).not.toEqual([...first].sort());
+    const both = new Set([...first, ...second]);
+    expect(both.size).toBeGreaterThan(6);
+    for (const s of both) expect(srcs).toContain(s);
+  });
+
+  it("a stale photo goes first, even ahead of the parks that can be a Wheel Pick", async () => {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    // Compass isn't on this map (it can't be picked); its clear went stale.
+    const compass = socialPhoto(
+      CATALOG.parks.find((p) => p.slug === "compass-park-bend")!.photo!,
+    ).src;
+    await saveChecks([
+      { src: compass, sha256: "c".repeat(64), verdict: "clear" },
+    ]);
+    await q(`update social_photo_checks set stale_at = now()`);
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check[0].src).toBe(compass);
+    // Larkspur (on the map, never checked) comes right after.
+    expect(plan.photos_to_check[1].src).toBe(LARKSPUR_PHOTO);
   });
 
   it("the full-size look of the same bytes counts at once", async () => {
@@ -2630,6 +2749,39 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     );
     expect(told).toHaveLength(1);
     expect(told[0].key).toBe(`social:echo photo flagged:${id}`);
+  });
+
+  it("echo: a frame whose photo's clear came before the full-size look is skipped as unchecked", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    const { id, container } = await echoCreating();
+    await q(`update social_photo_checks set method = null`);
+    await store.runSocial(MON_1230, { fetchImpl });
+    const row = await echoRow(id);
+    expect((row.echo_frames[0] as { reason?: string }).reason).toMatch(
+      /before the full-size look/,
+    );
+    expect(publishesOf(container)).toHaveLength(0);
+    expect(
+      alerts.filter((a) => /Story echo photo flagged/.test(a.subject)),
+    ).toEqual([]);
+  });
+
+  it("echo: a stale frame whose publish didn't answer, but went out, is recorded as published", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    const { id, container } = await echoCreating();
+    publishFails = "5xx";
+    await store.runSocial(MON_1230, { fetchImpl });
+    publishFails = "no";
+    afterPublish = "PUBLISHED";
+    await q(`update social_photo_checks set stale_at = now()`);
+    await store.runSocial(MON_1245, { fetchImpl });
+    const row = await echoRow(id);
+    expect(row.echo_frames[0].status).toBe("published");
+    expect(publishesOf(container)).toHaveLength(1);
   });
 
   it("echo: a photo whose file changed (stale, not flagged) skips the frame without a delete alert", async () => {
