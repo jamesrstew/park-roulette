@@ -139,16 +139,16 @@ describe("the pairing reel's chip", () => {
     ).toEqual({ kind: "stop" });
   });
 
-  it("a list reel's Try again lasts until the publisher's last run, 10:45 pm in summer", () => {
+  it("a list reel's Try again lasts until 30 minutes before the publisher's last run (10:15 pm in summer)", () => {
     const failed = view({
       status: "failed",
       slotDate: "2027-06-10",
       publishAt: at("2027-06-11T02:45:00Z"),
     });
-    expect(reelAction(failed, at("2027-06-11T05:30:00Z"))).toEqual({
+    expect(reelAction(failed, at("2027-06-11T05:14:00Z"))).toEqual({
       kind: "retry",
     });
-    expect(reelAction(failed, at("2027-06-11T05:46:00Z"))).toEqual({
+    expect(reelAction(failed, at("2027-06-11T05:16:00Z"))).toEqual({
       kind: "next-week",
     });
   });

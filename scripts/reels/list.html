@@ -890,9 +890,13 @@
       // theme's doodle stamps on at 0 s, the "+" at 0.25 s, the kids'
       // doodle at 0.45 s, and the highlighter swipes under the kids' word
       // from 0.4 s (done by 0.6 s).
+      // The hook's words both ways: the kids' line whole on one line, or
+      // broken as the spec breaks it (fitNames keeps the first when it
+      // fits at full size).
+      let PHEAD = null;
       function phook(t) {
         const k = ease(clamp((t - 0.4) / 0.2));
-        const words = esc(V.hook)
+        const lines = esc(V.hook)
           .split("\n")
           .map((line) =>
             line
@@ -904,8 +908,12 @@
                   : nums(w),
               )
               .join(" "),
-          )
-          .join("<br/>");
+          );
+        const words = lines.join("<br/>");
+        PHEAD = {
+          split: words,
+          joined: [lines[0], lines.slice(1).join(" ")].join("<br/>"),
+        };
         return `${scrims()}<div class="phook">
           <div class="pkick paper"><span>${named(V.title)}<span class="dot">·</span>${named(V.dates)}</span></div>
           <div class="pduo"><div style="${stampIn(t, 0)}">${icon(V.icon)}</div><div class="plus" style="${stampIn(t, 0.25)}">+</div><div style="${stampIn(t, 0.45)}">${icon(V.anchor)}</div></div>
@@ -1043,6 +1051,15 @@
             }
             if (!overFit(el)) break;
           }
+        }
+        // The hook: the kids' line on one line when it fits at full size.
+        const ph = document.querySelector("#page .phead");
+        if (ph && PHEAD) {
+          const tape = ph.querySelector(".tape").outerHTML;
+          ph.style.fontSize = `${ph.dataset.max}px`;
+          ph.innerHTML = tape + PHEAD.joined;
+          if (ph.getBoundingClientRect().width > Number(ph.dataset.w))
+            ph.innerHTML = tape + PHEAD.split;
         }
         // The hook's headline and the cover's word: inside their width.
         for (const el of document.querySelectorAll("#page .fit1")) {

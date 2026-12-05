@@ -264,9 +264,14 @@ export function pairCard(r: MashupRow, weather: CopyFacts["weather"]) {
     walk: r.walk,
     label,
     park: r.park,
-    line,
+    // The last two words stay together: never one word alone on the
+    // card's last line ("for / preschoolers").
+    line: keepLastTwo(line),
   };
 }
+
+/** A line whose last two words never part (a no-break space between). */
+export const keepLastTwo = (s: string) => s.replace(/ (\S+)$/, "\u00a0$1");
 
 /** The words a card shows (its hold time grows with them). */
 export function cardWords(c: ReturnType<typeof pairCard>): number {

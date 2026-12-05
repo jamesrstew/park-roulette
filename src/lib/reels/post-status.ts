@@ -153,7 +153,9 @@ export function reelAction(
   // A pairing reel isn't sent again: when it can't go, its carousel goes
   // in its place (or nothing should).
   if (kind === "pairing") return { kind: "next-week" };
-  const lastRun = lastRunAfter(post.slotDate);
+  // Until 30 minutes before the last run: the retry's container is made
+  // at the next run and published at the one after.
+  const lastRun = new Date(lastRunAfter(post.slotDate).getTime() - 30 * 60_000);
   return neverWentOut(post) && now < lastRun
     ? { kind: "retry" }
     : { kind: "next-week" };

@@ -188,8 +188,10 @@ changed events). Under it:
 - While it's queued: **Don't post this one** skips it (only while it's
   still queued, so it can't race the publisher).
 - While it's going up: "Going up now. Too late to stop it."
-- Didn't go out, surely (not unconfirmed), with its reel, before 9:45
-  pm Thursday: **Try again** (the runbook's `--at now`).
+- Didn't go out, surely (not unconfirmed), with its reel, until 30
+  minutes before the publisher's last run that evening (9:15 pm in
+  winter, 10:15 pm in summer), and never a pairing reel: **Try again**
+  (the runbook's `--at now`).
 - Unconfirmed: "Check @park_roulette first. It may already be up." No
   button.
 - Otherwise: "It'll try again next week. Nothing to do."
@@ -209,10 +211,22 @@ publish.mts --auto --at now` sends the same post at the next cron run
     (its facts are checked again first).
   - The cron only runs in the Thursday evening window. To go sooner,
     call `/api/cron/social` with `CRON_SECRET` as the bearer.
-- **Unconfirmed** ("Check @park_roulette first. Don't resend."): look
-  at the account. If the reel is up, paste its link on its page
-  ("Paste its link"); if it isn't, it waits for next week. Never resend
-  it: every resend path refuses it.
+- **Unconfirmed** ("Check @park_roulette first. Don't resend."; these
+  alerts carry no runbook): look at the account. If the reel is up, paste
+  its link on its page ("Paste its link"). If it clearly isn't, it waits
+  for next week; every resend path refuses it while it's unconfirmed. To
+  clear the flag by hand (a list reel then shows Try again; a pairing
+  reel is never sent again, but its week's rotation stops counting it),
+  run this against production with the post's id from the alert:
+
+  ```sql
+  update social_posts
+     set report = report - 'unconfirmed', updated_at = now()
+   where id = <post id> and kind = 'reel' and status = 'failed';
+  ```
+
+  A pairing reel's carousel, already skipped for it, doesn't come back.
+
 - **Nothing for this week:** check `~/park-roulette-data/reels/status-*.json`
   and the logs on the Mac, then run `launchctl kickstart
 gui/$(id -u)/quest.parkroulette.reels-redraft`.

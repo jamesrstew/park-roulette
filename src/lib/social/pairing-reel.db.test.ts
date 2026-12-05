@@ -30,6 +30,8 @@ vi.mock("@/lib/photos", () => ({
 type Call = { method: string; path: string; body: URLSearchParams; url: URL };
 const calls: Call[] = [];
 const state = new Map<string, string>();
+/** Containers whose status can't be read (Meta errors). */
+const unreadable = new Set<string>();
 const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(u));
   const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
@@ -63,7 +65,9 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
       timestamp: "2026-12-17T03:46:00+0000",
     });
   if (/^C\d+$/.test(path))
-    return Response.json({ status_code: state.get(path) ?? "FINISHED" });
+    return unreadable.has(path)
+      ? Response.json({ error: { message: "oops", code: 1 } }, { status: 500 })
+      : Response.json({ status_code: state.get(path) ?? "FINISHED" });
   return new Response("no", { status: 404 });
 };
 const fetchImpl = meta as unknown as typeof fetch;
@@ -109,6 +113,7 @@ describe.skipIf(!local)(
       calls.length = 0;
       alerts.length = 0;
       state.clear();
+      unreadable.clear();
       delete process.env.SOCIAL_PUBLISH;
       delete process.env.REELS_MODE;
       process.env.IG_ACCESS_TOKEN = "test-token";
@@ -355,6 +360,13 @@ describe.skipIf(!local)(
       expect(p.report.unconfirmed).toBe(true);
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("skipped");
+      expect((await carousel()).reason).toMatch(/may be up/);
+      // The alert and the publisher agree: the carousel stays home.
+      const told = alerts.find((a) => /pairing reel not sent/.test(a.subject));
+      expect(told?.text).toMatch(
+        /The carousel stays home because the reel may be up\. Check @park_roulette\./,
+      );
+      expect(told?.text).not.toMatch(/goes out in its place|no pairings/);
       // It may be up: the rotation and the cooldown count it.
       expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
       expect(await social.coolingParks("2026-12-30")).toContain(
@@ -415,6 +427,80 @@ describe.skipIf(!local)(
       const k = await carousel();
       expect(k.status).toBe("skipped");
       expect(k.reason).toMatch(/James said not this week's pairings/);
+    });
+
+    it("a container that can't be read at the give-up time waits, and the carousel waits with it", async () => {
+      await queueReel();
+      await run(T1930);
+      const id = (await reelPost()).container_id;
+      unreadable.add(id);
+      await run(new Date("2026-12-17T04:30:00Z"));
+      expect((await reelPost()).status).toBe("creating");
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("queued");
+    });
+
+    it("still unreadable 2 hours on (the last run, exactly 9:45 pm): unconfirmed, the carousel stays home, and James hears it may be up", async () => {
+      await queueReel();
+      await run(T1930);
+      unreadable.add((await reelPost()).container_id);
+      await run(new Date("2026-12-17T05:45:00Z"));
+      const p = await reelPost();
+      expect(p.status).toBe("failed");
+      expect(p.report.unconfirmed).toBe(true);
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
+      const told = alerts.find((a) => /unconfirmed/.test(a.subject));
+      expect(told?.text).toMatch(/It may be up: check @park_roulette first/);
+      expect(told?.text).toMatch(
+        /The carousel stays home because the reel may be up/,
+      );
+      expect(told?.text).not.toMatch(/no pairings|Try again/);
+    });
+
+    it("at the give-up time, an earlier container that went out is the post: settled, and the carousel stays home", async () => {
+      await queueReel();
+      await run(T1930);
+      const id = (await reelPost()).container_id;
+      state.set(id, "IN_PROGRESS");
+      // An earlier try's container (its answer lost) is out.
+      state.set("C900", "PUBLISHED");
+      await q(
+        `update social_posts set report = jsonb_set(report, '{previous}', '["C900"]'::jsonb || (report -> 'previous')) where kind = 'reel'`,
+      );
+      await run(new Date("2026-12-17T04:30:00Z"));
+      expect((await reelPost()).status).toBe("published");
+      expect(carouselCreates()).toHaveLength(0);
+      expect((await carousel()).status).toBe("skipped");
+      expect(
+        alerts.find((a) => /published \(no media id\)/.test(a.subject)),
+      ).toBeDefined();
+    });
+
+    it("a fresh render never brings back a pairing reel that gave way, nor goes now", async () => {
+      const r = await queueReel();
+      await q(
+        `update social_posts set status = 'skipped', report = '{"errors":[],"warnings":[],"why":"carousel"}' where kind = 'reel'`,
+      );
+      await expect(queueReel()).rejects.toThrow(
+        /replaced only while it's queued/,
+      );
+      await expect(
+        reels.upsertAutoReel({
+          spec: reelSpec(),
+          week: PAIRING_WEEK,
+          videoPath: "reels/x/v.mp4",
+          coverPath: "reels/x/c.png",
+          expectedVersion: 1,
+          keepFlagged: false,
+          forcePosted: false,
+          specHash: specHash(reelSpec()),
+          seconds: 23,
+          publishAt: new Date(),
+        }),
+      ).rejects.toThrow(/isn't sent again/);
+      expect((await reelPost()).id).toBe(r.postId);
+      expect((await reelPost()).status).toBe("skipped");
     });
 
     it("practice: the reel stages, then the carousel goes", async () => {

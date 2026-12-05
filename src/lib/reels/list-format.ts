@@ -511,15 +511,16 @@ export function brollClip(clips: readonly string[], week: string): string {
  * half the approved list away from that week's list reel's, and the end
  * card the same clip again, so the replay's cut lands on the same scene;
  * the cards turn over through the other clips, and when there are more
- * cards than clips, a clip comes back from a later point (`copy`: how
- * many times it was used before; the renderer starts that far in).
+ * cards than clips (only once every other clip has had a card), a clip
+ * comes back flipped and from a later point (`copy`: how many times it
+ * was used before; the renderer starts that far in; `mirror`).
  * `beats`: each beat's frames, in order.
  */
 export function brollCuts(
   clips: readonly string[],
   week: string,
   beats: readonly number[],
-): { clip: string; frames: number; copy: number }[] {
+): { clip: string; frames: number; copy: number; mirror: boolean }[] {
   const ids = [...clips].sort();
   const hook =
     ids[
@@ -532,11 +533,13 @@ export function brollCuts(
   const used = new Map<string, number>([[hook, 1]]);
   return beats.map((frames, i) => {
     if (i === 0 || i === beats.length - 1)
-      return { clip: hook, frames, copy: 0 };
+      return { clip: hook, frames, copy: 0, mirror: false };
     const clip = pool[(i - 1) % pool.length];
     const copy = used.get(clip) ?? 0;
     used.set(clip, copy + 1);
-    return { clip, frames, copy };
+    // A clip that comes back is flipped too, so it never reads as the
+    // same shot.
+    return { clip, frames, copy, mirror: copy > 0 };
   });
 }
 

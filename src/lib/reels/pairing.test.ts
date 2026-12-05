@@ -241,7 +241,7 @@ describe("the words on a card", () => {
     };
     expect(pairCard(ev, null)).toMatchObject({
       label: "Sat 10:30 am · Downtown Bend Library",
-      line: "Kids build gingerbread houses",
+      line: "Kids build gingerbread\u00a0houses",
     });
     // A park's name says it's a park: no label. A drive is "Quick drive".
     const park = pairCard(fixtureRows()[1], null);
@@ -381,9 +381,13 @@ describe("the pairing reel's timeline", () => {
     expect(cuts.at(-1)).toMatchObject({ clip: hook, copy: 0 });
     const cards = cuts.slice(1, -1);
     expect(cards.some((c) => c.clip === hook)).toBe(false);
-    // Three other clips, four cards: the first comes back from later in.
+    // Three other clips, four cards: each is used once before any comes
+    // back, and the one that comes back is flipped and starts later.
+    expect(new Set(cards.slice(0, 3).map((c) => c.clip)).size).toBe(3);
     expect(cards.map((c) => c.copy)).toEqual([0, 0, 0, 1]);
+    expect(cards.map((c) => c.mirror)).toEqual([false, false, false, true]);
     expect(cards[3].clip).toBe(cards[0].clip);
+    expect(cuts.at(-1)!.mirror).toBe(false);
     // One clip: the cards take it from later and later points.
     expect(brollCuts(["a"], PAIRING_WEEK, beats).map((c) => c.copy)).toEqual([
       0, 1, 2, 3, 4, 0,
@@ -404,7 +408,8 @@ describe("what the template draws", () => {
       chip: "Quick drive",
       walk: false,
       label: "",
-      line: "Tree-house play garden and a train engine for preschoolers",
+      // Its last two words stay together on the card.
+      line: "Tree-house play garden and a train engine for\u00a0preschoolers",
     });
     expect(v.pairs.map((p) => p.tilt)).toEqual([-1.5, 1, -0.5, -1.5]);
     expect(v).toMatchObject({

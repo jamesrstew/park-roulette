@@ -241,8 +241,15 @@ export async function upsertAutoReel(
   const kind = o.spec.kind;
   if (!isAutoKind(kind))
     throw new Error("Only a list or pairing reel posts by itself (--auto)");
+  // A pairing reel replaces only a queued one, and never goes "now": a
+  // fresh render can't bring back one that gave way to its carousel.
+  if (kind === "pairing" && o.publishAt) noPairingResend(kind);
   return db.transaction(async (tx) => {
     const post = await reelPostRow(tx, o.week, true, kind);
+    if (kind === "pairing" && post && post.status !== "queued")
+      throw new ReelPostError(
+        `this week's pairing reel post (${post.id}) is ${post.status}: a pairing reel is replaced only while it's queued (its carousel goes in its place)`,
+      );
     if (!canReplace(post, { now: !!o.publishAt }))
       throw new ReelPostError(
         reelReport(post!.report).unconfirmed

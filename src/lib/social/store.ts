@@ -1827,13 +1827,15 @@ export async function runSocial(
       if (post.kind === "mashup" && post.status === "queued") {
         // The pairing reel made from it goes in its place: never both.
         const held = await pairingHold(post, reelsMode);
-        if (held === "out" || held === "stopped") {
+        if (held === "out" || held === "maybe" || held === "stopped") {
           await setPost(post.id, {
             status: "skipped",
             reason:
               held === "out"
                 ? "The pairing reel went out in its place."
-                : "James said not this week's pairings (Don't post this one, on its reel).",
+                : held === "maybe"
+                  ? "The pairing reel may be up (its publish never confirmed), so the carousel stays home."
+                  : "James said not this week's pairings (Don't post this one, on its reel).",
           });
           notes.push(`${post.id}: skipped (the pairing reel has the slot)`);
           continue;
@@ -2285,7 +2287,10 @@ export const PAIRING_GIVE_UP_MIN = 40;
 async function carouselGoes(
   slotDate: string,
   now: Date,
-): Promise<{ goes: true; already?: boolean } | { goes: false; why: string }> {
+): Promise<
+  | { goes: true; already?: boolean }
+  | { goes: false; why: string; mayBeUp?: boolean }
+> {
   const [c] = await db
     .select()
     .from(socialPosts)
@@ -2300,6 +2305,18 @@ async function carouselGoes(
   // Being made, going up or out: it went in the reel's place already.
   if (["creating", "publishing", "published"].includes(c.status))
     return { goes: true, already: true };
+  // The publisher's own verdict (pairingHold), so the alert and the
+  // publisher never disagree.
+  const held = await pairingHold(
+    c,
+    await getReelsMode((await getSocialSettings()).dryRun),
+  );
+  if (held === "maybe" || held === "out")
+    return { goes: false, why: "the reel may be up", mayBeUp: true };
+  if (held === "stopped")
+    return { goes: false, why: "James said not this week's pairings" };
+  if (held === "hold")
+    return { goes: false, why: "it waits while the reel is still going" };
   if (c.status !== "queued")
     return { goes: false, why: `the carousel is ${c.status}` };
   if (tooLate(c, now))
@@ -2319,10 +2336,11 @@ async function tellReel(
   post: PostRow,
   what: string,
   text: string,
-  o: { now?: Date; carousel?: false } = {},
+  o: { now?: Date; carousel?: false; runbook?: false } = {},
 ) {
   if (!isPairingPost(post)) {
-    tell(post, what, `${text}\n\n${REEL_RUNBOOK}`);
+    // A reel that may be up has no runbook: every resend refuses it.
+    tell(post, what, o.runbook === false ? text : `${text}\n\n${REEL_RUNBOOK}`);
     return;
   }
   const c =
@@ -2335,11 +2353,13 @@ async function tellReel(
     post,
     `pairing reel ${what}`,
     `${text}\n\n${
-      c.goes && c.already
-        ? "The park pairings carousel went (or is going) out in its place, so the week has its pairings."
-        : c.goes
-          ? "The park pairings carousel goes out in its place (at 7:45 pm, or at the next run if that's past), so the week still has its pairings."
-          : `The park pairings carousel won't go in its place (${c.why}), so there are no pairings on Instagram this week.`
+      !c.goes && c.mayBeUp
+        ? "The carousel stays home because the reel may be up. Check @park_roulette."
+        : c.goes && c.already
+          ? "The park pairings carousel went (or is going) out in its place, so the week has its pairings."
+          : c.goes
+            ? "The park pairings carousel goes out in its place (at 7:45 pm, or at the next run if that's past), so the week still has its pairings."
+            : `The park pairings carousel won't go in its place (${c.why}), so there are no pairings on Instagram this week.`
     }`,
   );
 }
@@ -2450,6 +2470,7 @@ async function reelStep(
       post,
       "not sent",
       `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Check @park_roulette: if it isn't up, nothing went out. Don't resend.`,
+      { now, runbook: false },
     );
     return;
   }
@@ -2476,11 +2497,21 @@ async function reelStep(
           reason: "Its container had gone out.",
         });
         await reelPosted(post, null, o, notes);
+        tell(
+          post,
+          "published (no media id)",
+          "The pairing reel went out from an earlier try (Meta's answer was lost then), so it was settled as out and its carousel stays home. Its media id isn't recorded.",
+        );
         notes.push(`${post.id}: had gone out`);
         return;
       }
       if (went === "unknown") {
-        if (!tooLate(post, now)) {
+        // Two hours, counted inclusively: the evening's last run can land
+        // exactly then (9:45 pm in winter), and there's no run after it.
+        if (
+          now.getTime() - post.publishAt.getTime() <
+          LATE_LIMIT_MIN * 60_000
+        ) {
           notes.push(`${post.id}: container unreadable; next run`);
           return;
         }
@@ -2493,7 +2524,7 @@ async function reelStep(
           post,
           "unconfirmed",
           "The pairing reel's container status still can't be read 2 hours after its time. It may be up: check @park_roulette first. Don't resend.",
-          { now },
+          { now, runbook: false },
         );
         return;
       }
@@ -3038,8 +3069,9 @@ async function pairingReelOn(slotDate: string): Promise<PostRow | null> {
 }
 
 /**
- * Does the pairing reel have this carousel's slot? "out": it went (or may
- * have: a publish that never answered), so the carousel never does.
+ * Does the pairing reel have this carousel's slot? "out": it went, so
+ * the carousel never does. "maybe": its publish never answered (it may
+ * be up), so the carousel never does either.
  * "stopped": James said "Don't post this one" on it, and the carousel has
  * the same pairs, so it doesn't go either. "hold": it's queued (reels
  * on), being made or publishing, so the carousel waits. Null: no reel, a
@@ -3050,13 +3082,13 @@ async function pairingReelOn(slotDate: string): Promise<PostRow | null> {
 async function pairingHold(
   carousel: PostRow,
   mode: ReelsMode,
-): Promise<"out" | "stopped" | "hold" | null> {
+): Promise<"out" | "maybe" | "stopped" | "hold" | null> {
   const reel = await pairingReelOn(carousel.slotDate);
   if (!reel || !hasReel(reel.body)) return null;
   if (reel.status === "published") return "out";
   if (reel.status === "skipped" && reelReport(reel.report).why === "james")
     return "stopped";
-  if (reel.status === "failed" && !neverWentOut(reel)) return "out";
+  if (reel.status === "failed" && !neverWentOut(reel)) return "maybe";
   if (reel.status === "creating" || reel.status === "publishing") return "hold";
   if (reel.status === "queued") return mode === "off" ? null : "hold";
   return null;

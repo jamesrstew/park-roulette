@@ -327,7 +327,8 @@ export async function renderList(spec: ReelSpec, out: string) {
   if (cuts)
     back = [
       ...cuts.map(
-        (c, i) => `[${i}:v]${fit},trim=end_frame=${c.frames},${norm}[s${i}]`,
+        (c, i) =>
+          `[${i}:v]${fit}${c.mirror ? ",hflip" : ""},trim=end_frame=${c.frames},${norm}[s${i}]`,
       ),
       `${cuts.map((_, i) => `[s${i}]`).join("")}concat=n=${cuts.length}:v=1:a=0,trim=end_frame=${total},${norm}[bg]`,
     ];
