@@ -1,6 +1,11 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { PHOTO_MAX_UPSCALE, photoFit, PRINT } from "@/components/social/fit";
+import {
+  PHOTO_FILL_UPSCALE,
+  PHOTO_MAX_UPSCALE,
+  photoFit,
+  PRINT,
+} from "@/components/social/fit";
 import { loadPhoto, sha256 } from "./render";
 
 const jpeg = async (width: number, height: number) =>
@@ -65,10 +70,10 @@ describe("loadPhoto", () => {
     const big = await load(3872, 2592);
     expect([big.got.width, big.got.height]).toEqual([890, 560]);
     expect([big.meta.width, big.meta.height]).toEqual([890, 560]);
-    // Ponderosa's 640 x 429: a print no bigger than 1.15x its pixels.
-    const small = await load(640, 429);
+    // Goodrich's 450 x 300: a print no bigger than 1.15x its pixels.
+    const small = await load(450, 300);
     expect(small.got.width).toBeLessThan(BOX.width);
-    expect(small.got.width / 640).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
+    expect(small.got.width / 450).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
     expect([small.meta.width, small.meta.height]).toEqual([
       small.got.width,
       small.got.height,
@@ -77,11 +82,27 @@ describe("loadPhoto", () => {
 });
 
 describe("photoFit", () => {
-  it("covers the box up to 1.15x, and prints anything smaller", () => {
+  it("fills a box up to 1.5x, the shorter box next, else prints at 1.15x at most", () => {
+    const tall = { width: 890, height: 680 };
+    const short = { width: 890, height: 560 };
     // WordPress's 1024 copy in the Story echo's 890 x 760 box: 1.11x.
     expect(
       photoFit({ width: 1024, height: 685 }, { width: 890, height: 760 }),
     ).toEqual({ mode: "cover", width: 890, height: 760 });
+    // A full-size original fills the teaser's tall box.
+    expect(photoFit({ width: 3872, height: 2592 }, [tall, short])).toEqual({
+      mode: "cover",
+      ...tall,
+    });
+    // Ponderosa's 640 x 429 needs 1.59x for the tall box: the short one.
+    expect(photoFit({ width: 640, height: 429 }, [tall, short])).toEqual({
+      mode: "cover",
+      ...short,
+    });
+    // Goodrich's 450 x 300: a print, in the short box (the words get the rest).
+    const goodrich = photoFit({ width: 450, height: 300 }, [tall, short]);
+    expect(goodrich).toMatchObject({ mode: "print", width: 517, height: 345 });
+    expect(PHOTO_FILL_UPSCALE).toBe(1.5);
     // The same copy full bleed in 1080 x 1350: about 2x, so a print.
     const card = photoFit(
       { width: 1024, height: 685 },
@@ -93,8 +114,7 @@ describe("photoFit", () => {
     expect(photoFit({ width: 1278, height: 855 }, BOX).mode).toBe("cover");
     // The print, its mat and its room always fit inside the box.
     for (const src of [
-      { width: 640, height: 429 },
-      { width: 640, height: 480 },
+      { width: 560, height: 360 },
       { width: 450, height: 300 },
       { width: 300, height: 900 },
     ]) {

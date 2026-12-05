@@ -60,13 +60,14 @@ const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
  * can't read) draws the crayon card instead.
  *
  * The photo is cut once here, from the full file, to exactly the pixels
- * the slide draws (fit.ts photoFit): cropped to cover the box when that
- * needs at most a 1.15x enlargement, else kept near its own size as a
- * print. The slide then draws it 1:1, so it's never upscaled twice.
+ * the slide draws (fit.ts photoFit): cropped to fill the first box that
+ * needs at most a 1.5x enlargement, else kept near its own size (1.15x
+ * at most) as a print. The slide then draws it 1:1, never upscaled twice.
  */
 export async function loadPhoto(
   ref: PhotoRef | null,
-  box: Box,
+  /** The box it fills, or the slide's boxes, tallest first (photoBox). */
+  box: Box | readonly Box[],
   fetcher: PhotoFetcher = fetchPhoto,
 ): Promise<SlidePhoto | null> {
   if (!ref) return null;
@@ -177,7 +178,7 @@ export async function renderPost(
   return out;
 }
 
-/** The photo each slide names, cut for its box, loaded once per photo and box. */
+/** The photo each slide names, cut for its boxes, loaded once per photo and boxes. */
 export async function photosFor(
   spec: PostSpec,
 ): Promise<(SlidePhoto | null)[]> {
@@ -187,7 +188,7 @@ export async function photosFor(
       const ref = "photo" in s ? s.photo : null;
       const box = photoBox(spec.slides, i);
       if (!ref || !box) return null;
-      const key = `${ref.src}#${ref.sha256}#${box.width}x${box.height}`;
+      const key = `${ref.src}#${ref.sha256}#${box.map((b) => `${b.width}x${b.height}`).join(",")}`;
       if (!cache.has(key)) cache.set(key, loadPhoto(ref, box));
       return cache.get(key)!;
     }),

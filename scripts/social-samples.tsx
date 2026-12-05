@@ -323,7 +323,7 @@ const ponderosa: ParkInfo = {
   slug: "ponderosa-park-bend",
   name: "Ponderosa Park",
   city: "Bend",
-  address: "225 SE 15th St, Bend, OR 97702",
+  address: "225 SE 15th St, Bend, OR 97701",
   status: "active",
   approved: true,
   play: "playground",
@@ -333,11 +333,11 @@ const goodrich: ParkInfo = {
   slug: "goodrich-pasture-park-bend",
   name: "Goodrich Pasture Park",
   city: "Bend",
-  address: "NW Shevlin Park Rd, Bend, OR 97703",
+  address: "941 NE Quimby Ave, Bend, OR 97701",
   status: "active",
   approved: true,
   play: "playground",
-  features: ["climbing"],
+  features: ["shade", "restrooms", "picnic"],
 };
 const harvest: ParkInfo = {
   slug: "harvest-park-bend",
@@ -374,11 +374,17 @@ const goodrichPhoto = {
   credit: "Photo: Bend Park & Recreation District",
 };
 
+/** The same issue with another Wheel Pick (its own, true line). */
+const pickIssue = (park: string, why: string): Issue => ({
+  ...issue,
+  wheel_pick: { ...issue.wheel_pick, park, why_now: why },
+});
+
 const issue: Issue = {
   issue_date: "2026-11-26",
   subject: "A cold, sunny weekend",
   preview:
-    "Bundle up: Saturday is clear and crisp, and Harvest Park gets the sun first.",
+    "Bundle up: Saturday is clear and crisp, and the snow waits for Sunday.",
   hello: {
     text: "Happy Thanksgiving! A short one this week so you can get back to the pie.",
   },
@@ -416,7 +422,7 @@ const issue: Issue = {
   wheel_pick: {
     park: "harvest-park-bend",
     why_now:
-      "The morning sun hits the slides first, and the paths stay dry after a frost.",
+      "Two long slides on the big play structure, and a paved path curving past the lawn.",
     who_for: "Ages 2 to 10.",
     bring: "Mittens and a thermos.",
   },
@@ -501,6 +507,18 @@ async function atHomeSample() {
   return r.spec!;
 }
 
+/** True lines from each park's own profile (data/park-profiles.json). */
+const ponderosaIssue = () =>
+  pickIssue(
+    ponderosa.slug,
+    "A small sledding hill for little kids, and the Coyner Trail to Juniper Park.",
+  );
+const goodrichIssue = () =>
+  pickIssue(
+    goodrich.slug,
+    "Climbing boulders under towering old ponderosa pines, on a family pasture from the 1940s.",
+  );
+
 async function main() {
   await mkdir(out, { recursive: true });
   const posts = {
@@ -571,7 +589,7 @@ async function main() {
     teaser: composeTeaser(issue, harvest, false),
     teaser_photo: composeTeaser(issue, harvest, false, [], null, harvestPhoto),
     teaser_print: composeTeaser(
-      issue,
+      ponderosaIssue(),
       ponderosa,
       false,
       [],
@@ -579,7 +597,7 @@ async function main() {
       ponderosaPhoto,
     ),
     teaser_print_small: composeTeaser(
-      issue,
+      goodrichIssue(),
       goodrich,
       false,
       [],
@@ -588,8 +606,18 @@ async function main() {
     ),
     story: composeStory(issue, harvest, false),
     story_photo: composeStory(issue, harvest, false, harvestPhoto),
-    story_print: composeStory(issue, ponderosa, false, ponderosaPhoto),
-    story_print_small: composeStory(issue, goodrich, false, goodrichPhoto),
+    story_print: composeStory(
+      ponderosaIssue(),
+      ponderosa,
+      false,
+      ponderosaPhoto,
+    ),
+    story_print_small: composeStory(
+      goodrichIssue(),
+      goodrich,
+      false,
+      goodrichPhoto,
+    ),
     at_home: await atHomeSample(),
     events_week: roundupSample(),
     events_worst: worstSample(),

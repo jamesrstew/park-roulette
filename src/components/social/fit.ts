@@ -702,35 +702,42 @@ export function headlineFit(words: string, band: number): number {
 // --- Friday's Weekend Pick Story -------------------------------------------------
 
 /**
- * The Weekend Pick Story (Slides.tsx StorySlide), drawn inside STORY_SAFE.
- * The picture takes the room the words leave (between its least and
- * most), so a long park name or a wordy forecast never pushes the reply
- * button into Instagram's reply bar.
+ * The Weekend Pick Story (Slides.tsx StorySlide), drawn inside STORY_SAFE:
+ * the picture with "Weekend Pick" taped on its corner, the park and town,
+ * the weekend in one compact forecast box, then the invite and the reply
+ * button. The picture takes every pixel the words leave (at least
+ * picture.min, about 2:1), so a long name or a wordy forecast steps the
+ * name down first, and nothing ever reaches Instagram's bars.
  */
 export const STORY_PICK = {
   width: 920,
-  /** The taped "Weekend Pick" label pokes this far above the picture. */
-  tape: 44,
-  picture: { min: 250, max: 600 },
-  /** The picture's border (2 x 7), tilt and shadow, beyond its height. */
-  pictureChrome: 14 + 12 + 12,
-  /** The credit's gap under the picture: clear of its tilt and shadow. */
-  credit: 16 + 12,
+  picture: { min: 440, max: 640 },
+  /** The tilted picture's high corner, kept under Instagram's top bar. */
+  tilt: 12,
+  /** The picture's border (2 x 7), tilt (top and foot) and shadow. */
+  pictureChrome: 14 + 12 + 12 + 12,
+  /** The "Weekend Pick" label: opaque enough to read over a photo. */
+  label: 72,
   /** One line at the first size it fits; else two lines at the rest. */
-  name: { one: [104, 96, 88], two: [84, 76, 68, 60] },
+  name: { one: [104, 96, 88], two: [84, 76, 68, 60, 54] },
   nameLineHeight: 1.08,
   town: 50,
-  day: {
-    width: 420,
+  /** The weekend in one box: a half per day, a crayon line between. */
+  forecast: {
+    /** Border (2 x 6) and padding (2 x 16), top and bottom. */
+    chrome: 12 + 32,
+    /** Each half's inner width: the box less its border, padding, divider. */
+    half: Math.floor((920 - 12 - 48 - 28) / 2),
     label: 54,
-    glyph: 96,
-    /** The condition steps down to stay in two lines (NWS can be wordy). */
-    cond: [40, 36, 32] as const,
+    /** The scribble under the day's name. */
+    scribble: 12,
+    glyph: 80,
     temp: 58,
-    pop: 32,
-    /** The border, the padding and the scribble under the day's name. */
-    chrome: 12 + 16 + 22 + 26,
+    /** The condition (and the chance of rain or snow) steps down to two lines. */
+    cond: [34, 30] as const,
+    pop: 30,
     lineHeight: 1.2,
+    gap: 4,
   },
   line: 52,
   button: 76,
@@ -760,69 +767,85 @@ type StoryDay = {
   condition: string;
   high: number | null;
   precip?: number | null;
+  icon?: string;
   missing?: boolean;
 };
 
-const dayWords = (d: StoryDay) =>
-  !d.missing && d.high != null ? d.condition : "No forecast yet";
+const forecastOk = (d: StoryDay) => !d.missing && d.high != null;
 
-/**
- * The forecast row's condition size: the largest that keeps every day's
- * condition within two lines (one size for the row, so the cards match).
- */
+/** A day's condition line, with its chance of rain or snow when it's real. */
+export function storyCondLine(d: StoryDay): {
+  cond: string;
+  pop: string | null;
+} {
+  if (!forecastOk(d)) return { cond: "No forecast yet", pop: null };
+  const pop =
+    d.precip != null && d.precip >= 20
+      ? `${d.precip}% ${d.icon === "snow" ? "snow" : "rain"}`
+      : null;
+  return { cond: d.condition, pop };
+}
+
+/** The condition size for the box: the largest that keeps each day in two lines. */
 export function storyCondSize(days: readonly StoryDay[]): number {
-  const D = STORY_PICK.day;
-  const inner = D.width - 28;
+  const F = STORY_PICK.forecast;
+  const words = (d: StoryDay) => {
+    const c = storyCondLine(d);
+    return c.pop ? `${c.cond}, ${c.pop}` : c.cond;
+  };
   return (
-    D.cond.find((z) => days.every((d) => lines(dayWords(d), z, inner) <= 2)) ??
-    D.cond[D.cond.length - 1]
+    F.cond.find((z) => days.every((d) => lines(words(d), z, F.half) <= 2)) ??
+    F.cond[F.cond.length - 1]
   );
 }
 
-/** One forecast card's height (the row's cards all take the tallest). */
-export function storyDayHeight(d: StoryDay, cond: number): number {
-  const D = STORY_PICK.day;
-  const ok = !d.missing && d.high != null;
-  const n = lines(dayWords(d), cond, D.width - 28);
-  const pop = ok && d.precip != null && d.precip >= 20;
-  const words = D.label + n * cond + (ok ? D.temp : 0) + (pop ? D.pop : 0);
-  return D.chrome + D.glyph + words * D.lineHeight;
+/** The forecast box's height (its halves take the taller day). */
+export function storyForecastHeight(days: readonly StoryDay[]): number {
+  if (!days.length) return 0;
+  const F = STORY_PICK.forecast;
+  const z = storyCondSize(days);
+  const tallest = Math.max(
+    ...days.map((d) => {
+      const c = storyCondLine(d);
+      const n = lines(c.pop ? `${c.cond}, ${c.pop}` : c.cond, z, F.half);
+      return Math.min(2, n) * z * F.lineHeight;
+    }),
+  );
+  return Math.ceil(
+    F.chrome +
+      F.label * F.lineHeight +
+      F.scribble +
+      F.gap +
+      F.glyph +
+      F.gap +
+      tallest,
+  );
 }
 
 /**
  * The Story's picture height, and whether it all fits the safe band: the
- * band less the name, town, forecast row, invite line and button, and the
- * least gaps between them.
+ * band less the name, town, forecast box, invite line and button, and the
+ * least gaps between them. The credit sits on the picture (no height).
  */
-export function storyPickFit(s: {
-  park: string;
-  days: readonly StoryDay[];
-  /** A photo's credit line goes under the picture. */
-  photo?: { credit?: string | null } | null;
-}): {
+export function storyPickFit(s: { park: string; days: readonly StoryDay[] }): {
   picture: number;
   name: number;
   nameLines: number;
+  forecast: number;
   fits: boolean;
 } {
   const P = STORY_PICK;
-  const days = s.days.slice(0, 2);
-  const cond = storyCondSize(days);
-  const cards = days.length
-    ? Math.max(...days.map((d) => storyDayHeight(d, cond)))
-    : 0;
+  const forecast = storyForecastHeight(s.days.slice(0, 2));
   const roomFor = (name: { size: number; lines: number }) =>
     Math.floor(
       STORY_SAFE.bottom -
         STORY_SAFE.top -
-        (P.tape +
-          P.pictureChrome +
-          (s.photo?.credit ? P.credit + 34 * 1.25 : 0) +
+        (P.pictureChrome +
           SPACE.l +
           name.lines * name.size * P.nameLineHeight +
           SPACE.xs +
           P.town * 1.2 +
-          (cards ? SPACE.l + cards : 0) +
+          (forecast ? SPACE.l + forecast : 0) +
           SPACE.l +
           P.line * 1.2 +
           SPACE.s +
@@ -841,8 +864,14 @@ export function storyPickFit(s: {
     picture: Math.max(P.picture.min, Math.min(P.picture.max, room)),
     name: name.size,
     nameLines: name.lines,
+    forecast,
     fits: room >= P.picture.min && name.lines <= 2,
   };
+}
+
+/** The boxes the Story's photo may fill (one: the band the words leave). */
+export function storyPickBoxes(s: Parameters<typeof storyPickFit>[0]): Box[] {
+  return [{ width: STORY_PICK.width, height: storyPickFit(s).picture }];
 }
 
 // --- The teaser's park slide -----------------------------------------------------
@@ -852,12 +881,23 @@ export function storyPickFit(s: {
  * week's pick", the park and town (one or two lines), and why now. The
  * name steps down to stay in two lines, the why steps down to fit what's
  * left, and the picture gives up height last, so words never overprint.
+ * A photo fills the tallest box it can without going soft (photoFit),
+ * else the shorter one, else it's a print in the tallest.
  */
 export const PARK_PICK = {
   width: 890,
-  picture: { feed: 560, story: 760, min: 380 },
-  /** The border and the tilt's reach, beyond the picture's height. */
-  pictureChrome: 14 + 12,
+  picture: {
+    feed: 680,
+    story: 760,
+    /** The shorter box a smaller photo can still fill. */
+    feedShort: 560,
+    storyShort: 600,
+    min: 380,
+  },
+  /** The border, the tilt's reach and the shadow, beyond the picture. */
+  pictureChrome: 14 + 12 + 12,
+  /** The credit: right under the picture's shadow, small. */
+  credit: { gap: 10, size: 30 },
   label: 48,
   names: [84, 76, 68] as const,
   whys: [54, 46, 40, 36, 32] as const,
@@ -865,7 +905,12 @@ export const PARK_PICK = {
 
 export function parkPickFit(
   s: { park: string; town: string; why: string },
-  o: { story: boolean; credit: boolean },
+  o: {
+    story: boolean;
+    credit: boolean;
+    /** A shorter picture than the slide's tallest (a smaller photo). */
+    picture?: number;
+  },
 ): { picture: number; name: number; why: number; fits: boolean } {
   const P = PARK_PICK;
   const box = o.story ? STORY_CONTENT.height : CONTENT.height;
@@ -875,13 +920,16 @@ export function parkPickFit(
     P.names[P.names.length - 1];
   const fixed =
     P.pictureChrome +
-    (o.credit ? 14 + 34 * 1.25 : 0) +
+    (o.credit ? P.credit.gap + P.credit.size * 1.25 : 0) +
     SPACE.l +
     P.label * 1.2 +
     lines(title, name, P.width) * name * 1.04 +
     12;
   const whyH = (z: number) => lines(s.why, z, P.width) * z * 1.2;
-  const max = o.story ? P.picture.story : P.picture.feed;
+  const max = Math.min(
+    o.story ? P.picture.story : P.picture.feed,
+    o.picture ?? Infinity,
+  );
   for (const why of P.whys)
     if (box - fixed - whyH(why) >= max)
       return { picture: max, name, why, fits: true };
@@ -895,12 +943,34 @@ export function parkPickFit(
   };
 }
 
+/**
+ * The boxes the teaser's photo may fill, tallest first: the room the
+ * words leave, then the shorter box (when that's smaller).
+ */
+export function parkPickBoxes(
+  s: Parameters<typeof parkPickFit>[0],
+  story: boolean,
+): Box[] {
+  const P = PARK_PICK;
+  const h = parkPickFit(s, { story, credit: true }).picture;
+  const short = Math.min(h, story ? P.picture.storyShort : P.picture.feedShort);
+  return short < h
+    ? [
+        { width: P.width, height: h },
+        { width: P.width, height: short },
+      ]
+    : [{ width: P.width, height: h }];
+}
+
 // --- A photo in its box ----------------------------------------------------------
 
 /**
- * A photo is never drawn more than this much bigger than its own pixels:
- * past it the picture goes soft, so a small photo is shown as a print.
+ * A photo fills its box when that takes at most this much enlarging (a
+ * little softness reads fine at phone size); past it, it's a print.
  */
+export const PHOTO_FILL_UPSCALE = 1.5;
+
+/** A print is never drawn more than this much bigger than its own pixels. */
 export const PHOTO_MAX_UPSCALE = 1.15;
 
 /**
@@ -912,19 +982,24 @@ export const PRINT = { mat: 16, border: 6, room: 22 } as const;
 export type Box = { width: number; height: number };
 
 /**
- * How a photo of `src` pixels fills a `box` (the slide's picture, in its
- * own px): "cover" when cropping it to the box needs at most
- * PHOTO_MAX_UPSCALE, else a smaller "print" that fits inside the box with
- * its mat, never enlarged past the same limit. Either way the size is the
+ * How a photo of `src` pixels goes on a slide whose picture may be any of
+ * `boxes` (tallest first): it fills the first box it can cover with at
+ * most PHOTO_FILL_UPSCALE, else it's a smaller print inside the last (the
+ * words get the rest), with its mat, never enlarged past PHOTO_MAX_UPSCALE. The size is the
  * pixels to prepare (render.tsx loadPhoto), so the slide draws them 1:1.
  */
 export function photoFit(
   src: Box,
-  box: Box,
+  boxes: Box | readonly Box[],
 ): { mode: "cover" | "print"; width: number; height: number } {
-  const cover = Math.max(box.width / src.width, box.height / src.height);
-  if (cover <= PHOTO_MAX_UPSCALE)
-    return { mode: "cover", width: box.width, height: box.height };
+  const list: readonly Box[] = "width" in boxes ? [boxes] : boxes;
+  for (const box of list)
+    if (
+      Math.max(box.width / src.width, box.height / src.height) <=
+      PHOTO_FILL_UPSCALE
+    )
+      return { mode: "cover", width: box.width, height: box.height };
+  const box = list[list.length - 1];
   const edge = 2 * (PRINT.mat + PRINT.border + PRINT.room);
   const scale = Math.min(
     PHOTO_MAX_UPSCALE,
@@ -936,6 +1011,17 @@ export function photoFit(
     width: Math.max(1, Math.floor(src.width * scale)),
     height: Math.max(1, Math.floor(src.height * scale)),
   };
+}
+
+/**
+ * Where a prepared photo goes among a slide's boxes: the box it was cut
+ * to fill, or null when it's a print (it was cut smaller than them all).
+ */
+export function filledBox(photo: Box, boxes: readonly Box[]): Box | null {
+  return (
+    boxes.find((b) => b.width === photo.width && b.height === photo.height) ??
+    null
+  );
 }
 
 /**
