@@ -417,10 +417,10 @@ describe("publishing the weekly list reel (--auto)", () => {
     ).toBeNull();
   });
 
-  it("refuses a reel that isn't a list reel", async () => {
+  it("refuses a reel that isn't a list or pairing reel", async () => {
     const { d } = deps();
     await expect(publishReel({ ...real, auto: true }, d)).rejects.toThrow(
-      /Only a list reel/,
+      /Only a list or pairing reel/,
     );
     expect(d.upsert).not.toHaveBeenCalled();
   });

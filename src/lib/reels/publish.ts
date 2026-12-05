@@ -32,7 +32,7 @@ export type RenderSummary = {
   zones: unknown;
   /** sha256 of reel.mp4 and cover.png as encoded. */
   files?: { "reel.mp4"?: string; "cover.png"?: string };
-  /** "list" from the list renderer (scripts/reels/render-list.ts). */
+  /** "list" or "pairing" from the B-roll renderer (scripts/reels/render-list.ts). */
   kind?: string;
 };
 
@@ -49,10 +49,13 @@ export function renderProblem(
 ): string | null {
   if (!summary || summary.id !== spec.id)
     return `No finished render of ${spec.id} in ${outDir} (run pnpm reel:render first)`;
-  // A list reel goes out over B-roll from its own renderer, whose summary
-  // says so; any other render of it is an old one.
-  if (spec.kind === "list" && summary.kind !== "list")
-    return "That render isn't a list render (B-roll and all): re-render it";
+  // A list or pairing reel goes out over B-roll from its own renderer,
+  // whose summary says so; any other render of it is an old one.
+  if (
+    (spec.kind === "list" || spec.kind === "pairing") &&
+    summary.kind !== spec.kind
+  )
+    return `That render isn't a ${spec.kind} render (B-roll and all): re-render it`;
   if (summary.zones !== "clean")
     return "That render has ink under Instagram's overlays; fix and re-render";
   if (summary.specHash !== specHash(spec))
@@ -162,7 +165,7 @@ export async function publishReel(
     /** Replace a reel that's already posted. */
     forcePosted?: boolean;
     /**
-     * The weekly list reel, posted by the social publisher with no one in
+     * The weekly list reel or the pairing reel, posted by the social publisher with no one in
      * the loop (`reel:publish --auto`): no email, and `upsert` writes its
      * Instagram post too.
      */
@@ -230,8 +233,8 @@ export async function publishReel(
       `(dry run) would upload ${paths.video} (${video.length} bytes) and ${paths.cover}`,
     );
 
-  if (o.auto && spec.kind !== "list")
-    throw new Error("Only a list reel posts by itself (--auto)");
+  if (o.auto && spec.kind !== "list" && spec.kind !== "pairing")
+    throw new Error("Only a list or pairing reel posts by itself (--auto)");
   let replaced: string[] = [];
   let postId: number | null = null;
   // What the locked upsert decided wins over the early check.

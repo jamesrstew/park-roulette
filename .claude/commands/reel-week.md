@@ -8,6 +8,8 @@ You make ready-to-post reels for @park_roulette and hand them to James. His only
 
 Read first: `docs/reels.md` (the rules for reels; they win over everything else here), `docs/voice.md` (the voice) and `CLAUDE.md`.
 
+The weekly list reel and the every-other-Wednesday pairing reel are made and posted by the runner with no Claude step (docs/reels.md, "The list reel" and "The pairing reel"): never draft, edit, render or publish either one. A `<Monday>-list` or `<Monday>-pairing` spec isn't yours to touch.
+
 ## How you're started
 
 **On a schedule (most weeks).** James's Mac runs `scripts/reels/run.sh` from launchd (docs/reels.md, "The scheduler"). The runner does every step that touches production itself (finding flagged reels, the drafts, publishing), and you never can: there are no production secrets anywhere while you run. You get one job per start, named by the arguments ($ARGUMENTS):

@@ -106,8 +106,8 @@ async function main() {
   const problems = renderProblems(spec, isIconName);
   if (problems.length)
     fail(`the spec isn't ready to render:\n  ${problems.join("\n  ")}`);
-  // A list reel is an overlay over B-roll: its own renderer.
-  if (spec.kind === "list") {
+  // A list or pairing reel is an overlay over B-roll: its own renderer.
+  if (spec.kind === "list" || spec.kind === "pairing") {
     const { renderList } = await import("./render-list");
     return renderList(spec, out);
   }

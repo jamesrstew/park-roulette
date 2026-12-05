@@ -91,6 +91,7 @@ const GROUPS: { title: string; rows: Row[] }[] = [
     title: "Actions",
     rows: [
       ["directions", "🚗", "Let's go"],
+      ["footprints", "👣", "Short walk"],
       ["peek", "👀", "Peek"],
       ["pin", "📍", "Pin"],
       ["near_me", "📍", "Near me"],

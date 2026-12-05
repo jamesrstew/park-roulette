@@ -13,10 +13,12 @@ import {
 import { db } from "@/db";
 import { reelInsights, reels, socialPosts } from "@/db/schema";
 import {
+  type AutoKind,
   canReplace,
   canReschedule,
   canSkip,
   hasReel,
+  isAutoKind,
   neverWentOut,
   reelReport,
   reelSlot,
@@ -147,17 +149,25 @@ async function writeReel(
   return { replaced, version: plan.version, rewrote: plan.rewrote };
 }
 
-// --- The automatic list reel's Instagram post (lib/reels/autopost.ts) -------
+// --- The automatic reels' Instagram posts (lib/reels/autopost.ts) ----------
 
-/** A week's reel post (never a replaced one), locked inside a transaction. */
-async function reelPostRow(tx: Tx | typeof db, week: string, lock: boolean) {
+/**
+ * A week's reel post of a kind (never a replaced one), locked inside a
+ * transaction: the list reel's Thursday, the pairing reel's Wednesday.
+ */
+async function reelPostRow(
+  tx: Tx | typeof db,
+  week: string,
+  lock: boolean,
+  kind: AutoKind = "list",
+) {
   const q = tx
     .select()
     .from(socialPosts)
     .where(
       and(
         eq(socialPosts.kind, "reel"),
-        eq(socialPosts.slotDate, reelSlot(week).slotDate),
+        eq(socialPosts.slotDate, reelSlot(week, kind).slotDate),
         ne(socialPosts.status, "replaced"),
       ),
     );
@@ -178,8 +188,9 @@ const postView = (row: typeof socialPosts.$inferSelect): ReelPostView => ({
 /** A week's reel post, as check-week, the runbook and /admin read it. */
 export async function reelPost(
   week: string,
+  kind: AutoKind = "list",
 ): Promise<(ReelPostView & { body: ReelPostBody }) | null> {
-  const row = await reelPostRow(db, week, false);
+  const row = await reelPostRow(db, week, false, kind);
   return row ? (postView(row) as ReelPostView & { body: ReelPostBody }) : null;
 }
 
@@ -227,8 +238,18 @@ export async function upsertAutoReel(
   rewrote: number[];
   postId: number;
 }> {
+  const kind = o.spec.kind;
+  if (!isAutoKind(kind))
+    throw new Error("Only a list or pairing reel posts by itself (--auto)");
+  // A pairing reel replaces only a queued one, and never goes "now": a
+  // fresh render can't bring back one that gave way to its carousel.
+  if (kind === "pairing" && o.publishAt) noPairingResend(kind);
   return db.transaction(async (tx) => {
-    const post = await reelPostRow(tx, o.week, true);
+    const post = await reelPostRow(tx, o.week, true, kind);
+    if (kind === "pairing" && post && post.status !== "queued")
+      throw new ReelPostError(
+        `this week's pairing reel post (${post.id}) is ${post.status}: a pairing reel is replaced only while it's queued (its carousel goes in its place)`,
+      );
     if (!canReplace(post, { now: !!o.publishAt }))
       throw new ReelPostError(
         reelReport(post!.report).unconfirmed
@@ -236,7 +257,7 @@ export async function upsertAutoReel(
           : `this week's reel post (${post!.id}) is ${post!.status}, so it can't be replaced${neverWentOut(post!) ? " (add --at now to send a new one)" : ""}`,
       );
     const r = await writeReel(tx, o, true);
-    const slot = reelSlot(o.week);
+    const slot = reelSlot(o.week, kind);
     const body: ReelPostBody = {
       reelId: o.spec.id,
       version: r.version,
@@ -296,9 +317,10 @@ export async function skipReelWeek(
   week: string,
   reason: string,
   why: SkipWhy = "thin",
+  kind: AutoKind = "list",
 ): Promise<number> {
   return db.transaction(async (tx) => {
-    const post = await reelPostRow(tx, week, true);
+    const post = await reelPostRow(tx, week, true, kind);
     if (!canSkip(post))
       throw new ReelPostError(
         `this week's reel post (${post!.id}) is ${post!.status}, so it can't be skipped now`,
@@ -316,7 +338,7 @@ export async function skipReelWeek(
         .where(eq(socialPosts.id, post.id));
       return post.id;
     }
-    const slot = reelSlot(week);
+    const slot = reelSlot(week, kind);
     const body: ReelPostBody = { skip: true, week };
     const [row] = await tx
       .insert(socialPosts)
@@ -344,9 +366,11 @@ export async function skipReelWeek(
 export async function rescheduleReel(
   week: string,
   now = new Date(),
+  kind: AutoKind = "list",
 ): Promise<number> {
+  noPairingResend(kind);
   return db.transaction(async (tx) => {
-    const post = await reelPostRow(tx, week, true);
+    const post = await reelPostRow(tx, week, true, kind);
     if (!post) throw new ReelPostError("there's no reel post this week");
     if (!canReschedule(post))
       throw new ReelPostError(
@@ -426,7 +450,42 @@ export async function retryReelPost(postId: number, now = new Date()) {
   if (!week) throw new ReelPostError("that isn't a reel post with a reel");
   const reel = await getReel(week.reelId);
   if (!reel) throw new ReelPostError("its reel is gone");
-  return rescheduleReel(reel.week, now);
+  const kind = specOf(reel)?.kind;
+  return rescheduleReel(reel.week, now, isAutoKind(kind) ? kind : "list");
+}
+
+/** A pairing reel is never sent again: its carousel goes in its place. */
+function noPairingResend(kind: AutoKind) {
+  if (kind === "pairing")
+    throw new ReelPostError(
+      "a pairing reel isn't sent again: when it can't go, its carousel goes in its place",
+    );
+}
+
+/**
+ * The week's park pairings carousel (social_posts, kind mashup, on its
+ * Wednesday; never a replaced one): what a pairing reel is drafted from
+ * (lib/reels/pairing.ts pairingSource), and whether it's still queued.
+ */
+export async function pairingCarousel(week: string) {
+  const [row] = await db
+    .select({
+      id: socialPosts.id,
+      kind: socialPosts.kind,
+      status: socialPosts.status,
+      spec: socialPosts.spec,
+      createdAt: socialPosts.createdAt,
+      slotDate: socialPosts.slotDate,
+    })
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "mashup"),
+        eq(socialPosts.slotDate, reelSlot(week, "pairing").slotDate),
+        ne(socialPosts.status, "replaced"),
+      ),
+    );
+  return row ?? null;
 }
 
 /** James's email for this version went out. */

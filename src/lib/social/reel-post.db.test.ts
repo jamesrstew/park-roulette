@@ -560,10 +560,16 @@ describe.skipIf(!local)(
       await social.runSocial(T2000, { fetchImpl });
       const p = await post();
       expect(p.status).toBe("failed");
+      // Its publish may have gone through: never resent, no runbook.
+      expect(p.report.unconfirmed).toBe(true);
       expect(publishes()).toHaveLength(0);
       expect(reelAlerts().at(-1)!.subject).toMatch(/not sent/);
+      expect(reelAlerts().at(-1)!.text).toMatch(/Don't resend\.$/);
+      expect(reelAlerts().at(-1)!.text).not.toMatch(/Try again|--at now/);
       // And creating, switched to practice: FINISHED is staged, not published.
-      await setPostSql(`status = 'creating', container_id = 'C56'`);
+      await setPostSql(
+        `status = 'creating', container_id = 'C56', report = '{"errors":[],"warnings":[]}'`,
+      );
       await social.runSocial(T2000, { fetchImpl });
       expect((await post()).status).toBe("staged");
       expect(publishes()).toHaveLength(0);
