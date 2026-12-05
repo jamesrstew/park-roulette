@@ -718,6 +718,8 @@ export const STORY_PICK = {
   pictureChrome: 14 + 12 + 12 + 12,
   /** The "Weekend Pick" label: opaque enough to read over a photo. */
   label: 72,
+  /** The label on a small photo's print, smaller so it covers less. */
+  printLabel: 60,
   /** One line at the first size it fits; else two lines at the rest. */
   name: { one: [104, 96, 88], two: [84, 76, 68, 60, 54] },
   nameLineHeight: 1.08,
@@ -735,7 +737,7 @@ export const STORY_PICK = {
     temp: 58,
     /** The condition (and the chance of rain or snow) steps down to two lines. */
     cond: [34, 30] as const,
-    pop: 30,
+    pop: 34,
     lineHeight: 1.2,
     gap: 4,
   },
@@ -869,6 +871,15 @@ export function storyPickFit(s: { park: string; days: readonly StoryDay[] }): {
   };
 }
 
+/**
+ * Does the Story draw this prepared photo? Yes when it fills its band, or
+ * as a print at least half the band's width; a smaller print looks like
+ * a mistake there, so the crayon card goes instead.
+ */
+export function storyShowsPhoto(photo: Box, box: Box): boolean {
+  return !isPrint(photo, box) || photo.width >= box.width / 2;
+}
+
 /** The boxes the Story's photo may fill (one: the band the words leave). */
 export function storyPickBoxes(s: Parameters<typeof storyPickFit>[0]): Box[] {
   return [{ width: STORY_PICK.width, height: storyPickFit(s).picture }];
@@ -983,9 +994,12 @@ export type Box = { width: number; height: number };
 
 /**
  * How a photo of `src` pixels goes on a slide whose picture may be any of
- * `boxes` (tallest first): it fills the first box it can cover with at
- * most PHOTO_FILL_UPSCALE, else it's a smaller print inside the last (the
- * words get the rest), with its mat, never enlarged past PHOTO_MAX_UPSCALE. The size is the
+ * `boxes` (tallest first): it fills the tallest box it can cover with at
+ * most PHOTO_FILL_UPSCALE. With two boxes, the height between them is
+ * open too: a photo too short for the tallest fills as tall a box as 1.5x
+ * its height allows (never under the shorter). Else it's a smaller print
+ * inside the last (the words get the rest), with its mat, never enlarged
+ * past PHOTO_MAX_UPSCALE. The size is the
  * pixels to prepare (render.tsx loadPhoto), so the slide draws them 1:1.
  */
 export function photoFit(
@@ -993,13 +1007,20 @@ export function photoFit(
   boxes: Box | readonly Box[],
 ): { mode: "cover" | "print"; width: number; height: number } {
   const list: readonly Box[] = "width" in boxes ? [boxes] : boxes;
-  for (const box of list)
-    if (
-      Math.max(box.width / src.width, box.height / src.height) <=
-      PHOTO_FILL_UPSCALE
-    )
-      return { mode: "cover", width: box.width, height: box.height };
-  const box = list[list.length - 1];
+  const fits = (b: Box) =>
+    Math.max(b.width / src.width, b.height / src.height) <= PHOTO_FILL_UPSCALE;
+  const [tall, short] = [list[0], list[list.length - 1]];
+  if (fits(tall)) return { mode: "cover", ...tall };
+  if (list.length > 1) {
+    // As tall as the photo allows, between the two boxes.
+    const height = Math.max(
+      short.height,
+      Math.min(tall.height, Math.floor(src.height * PHOTO_FILL_UPSCALE)),
+    );
+    const between = { width: tall.width, height };
+    if (fits(between)) return { mode: "cover", ...between };
+  }
+  const box = short;
   const edge = 2 * (PRINT.mat + PRINT.border + PRINT.room);
   const scale = Math.min(
     PHOTO_MAX_UPSCALE,
@@ -1015,14 +1036,24 @@ export function photoFit(
 
 /**
  * Where a prepared photo goes among a slide's boxes: the box it was cut
- * to fill, or null when it's a print (it was cut smaller than them all).
+ * to fill (any height from the shorter box to the tallest, as photoFit
+ * cuts it), or null when it's a print (smaller than them all).
  */
 export function filledBox(photo: Box, boxes: readonly Box[]): Box | null {
-  return (
-    boxes.find((b) => b.width === photo.width && b.height === photo.height) ??
-    null
-  );
+  const [tall, short] = [boxes[0], boxes[boxes.length - 1]];
+  return photo.width === tall.width &&
+    photo.height <= tall.height &&
+    photo.height >= short.height
+    ? { width: photo.width, height: photo.height }
+    : null;
 }
+
+/**
+ * The height a print takes on the teaser: the print with its mat and
+ * edge, and its room for the tilt, shadow and tapes.
+ */
+export const printHeight = (photo: Box) =>
+  photo.height + 2 * (PRINT.mat + PRINT.border + PRINT.room);
 
 /**
  * A prepared photo drawn in `box`: a print when it's smaller than the box

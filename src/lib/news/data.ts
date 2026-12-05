@@ -88,8 +88,10 @@ export async function loadHistory(before: string): Promise<SentIssue[]> {
 }
 
 /**
- * Parks on Instagram in the 7 days before this issue (a park pairing, a
- * reel, an Unpack item), so the Wheel Pick isn't the same park again.
+ * Parks in Instagram posts and reels slotted in the 7 days before this
+ * issue, queued or out (cooldowns.ts instagramParks): last week's teaser
+ * and Story, the park pairings, Unpack park items and the reels' parks.
+ * The Wheel Pick gives way to them (softly, within its ring).
  */
 export async function recentInstagramParks(
   issueDate: string,

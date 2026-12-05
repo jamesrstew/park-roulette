@@ -326,24 +326,6 @@ export function skateLed(
 }
 
 /**
- * Code spins the wheel. Eligible: open, approved parks with a playground
- * (not nature-only, not a skate park first: skateLed), not a Wheel Pick
- * in 10 weeks, not featured in 6, not on the no-pick list (or changed to
- * closed since the last issue).
- *
- * Bend first (James, December 2026): the pool is the eligible Bend
- * parks; only when none is left does it move out a ring (lib/news/
- * rings.ts: the towns next door, then the far ones). The weather narrows
- * within that ring when it can (shade or a splash pad when hot, cleared
- * paths when snowy, trees when windy); when nothing in the ring fits, the
- * ring stays un-narrowed rather than the pick leaving town for the
- * weather. One park a week (James, December 2026): a park already on
- * Instagram this past week (a park pairing, a reel) gives way to another
- * in the same ring, but never pushes the pick out of town. Then a seeded spin picks a town in the ring, weighted toward
- * bigger towns but not swamped by them (square root of park count), then
- * a park in it: the same pick every time for the same issue date.
- */
-/**
  * The parks Instagram featured in these posts (social_posts rows): a
  * post's facts.parks, or a reel's park items. For the Wheel Pick's
  * one-park-a-week rule.
@@ -367,6 +349,24 @@ export function instagramParks(
   return out;
 }
 
+/**
+ * Code spins the wheel. Eligible: open, approved parks with a playground
+ * (not nature-only, not a skate park first: skateLed), not a Wheel Pick
+ * in 10 weeks, not featured in 6, not on the no-pick list (or changed to
+ * closed since the last issue).
+ *
+ * Bend first (James, December 2026): the pool is the eligible Bend
+ * parks; only when none is left does it move out a ring (lib/news/
+ * rings.ts: the towns next door, then the far ones). The weather narrows
+ * within that ring when it can (shade or a splash pad when hot, cleared
+ * paths when snowy, trees when windy); when nothing in the ring fits, the
+ * ring stays un-narrowed rather than the pick leaving town for the
+ * weather. One park a week (James, December 2026): a park already on
+ * Instagram this past week (a park pairing, a reel) gives way to another
+ * in the same ring, but never pushes the pick out of town. Then a seeded spin picks a town in the ring, weighted toward
+ * bigger towns but not swamped by them (square root of park count), then
+ * a park in it: the same pick every time for the same issue date.
+ */
 export function wheelPick(
   parks: readonly PickPark[],
   history: readonly SentIssue[],

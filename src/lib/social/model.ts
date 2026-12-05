@@ -79,16 +79,6 @@ export const PARK_POST_RETIRED = "2026-12-07";
 export const PARK_POST_RETIRED_WHY =
   "The Monday park post is retired: the Wheel Pick (Thursday's teaser and Friday's Story) is the week's one park feature.";
 
-/**
- * People checks count as clear only from this instant on: the Sunday
- * routine's full-size, four-quarter look (one park a week). A clear from
- * before it was a look at a smaller copy, made when someone still looked
- * at the rendered slide after, so it's ignored and the photo is offered
- * again. Flags from before it still count. If this lands after Sunday,
- * December 13, 2026, move it to the merge.
- */
-export const PHOTO_CHECK_CUTOVER = new Date("2026-12-07T12:00:00Z");
-
 /** Pacific weekday (0 = Sunday) and wall time of each post type. */
 export const SLOTS: Record<
   SlotKind,
@@ -122,6 +112,8 @@ export const PARK_COOLDOWN_WEEKS = 8;
  * each one properly.
  */
 export const PHOTO_CHECKS_PER_PLAN = 12;
+/** Cleared photos the Sunday plan fetches again to catch a swapped file. */
+export const PHOTO_REHASH_PER_PLAN = 6;
 /** An "at home" idea isn't repeated (by title similarity) for this many weeks. */
 export const IDEA_COOLDOWN_WEEKS = 12;
 /** Title similarity (stemmed content-word containment) that counts as a repeat. */

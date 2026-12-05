@@ -45,6 +45,7 @@ import {
   PRINT,
   parkPickBoxes,
   parkPickFit,
+  printHeight,
   SPACE,
   STORY_CONTENT,
   STORY_PAIR,
@@ -55,6 +56,7 @@ import {
   storyCondSize,
   storyPickBoxes,
   storyPickFit,
+  storyShowsPhoto,
   textWidth,
   TOP_ROW,
   venueSize,
@@ -505,6 +507,12 @@ export function CrayonParkArt({
   // (and any tape on it) and the sun clear of the swings.
   const z = Math.min(width, height * 1.28);
   const sky = [CRAYONS.blue, CRAYONS.teal, CRAYONS.purple][seed % 3];
+  const grass = tint(CRAYONS.green, 0.45);
+  // The hill: highest mid-picture, dipping toward both edges.
+  const dip = Math.round(height * 0.07);
+  const hill = `M -10 ${g + dip} Q ${width / 2} ${g - dip} ${width + 10} ${g + dip}`;
+  const skyTint = tint(sky, 0.14);
+  const edge = Math.round(((g + dip) / height) * 100);
   return (
     <div
       style={{
@@ -512,24 +520,31 @@ export function CrayonParkArt({
         height,
         display: "flex",
         position: "relative",
-        background: tint(sky, 0.14),
+        // Sky down to where the hill meets the edges, grass below it, so
+        // a tilted frame's edge shows the right color at every corner.
+        background: `linear-gradient(to bottom, ${skyTint} 0%, ${skyTint} ${edge}%, ${grass} ${edge}%, ${grass} 100%)`,
         overflow: "hidden",
       }}
     >
-      {/* grass */}
-      <div
-        style={{
-          position: "absolute",
-          left: -40,
-          right: -40,
-          top: g,
-          height: height - g + 40,
-          background: tint(CRAYONS.green, 0.45),
-          borderRadius: "50% 50% 0 0",
-          borderTop: `7px solid ${INK}`,
-          display: "flex",
-        }}
-      />
+      {/* the hill, with its crayon line */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", left: 0, top: 0 }}
+      >
+        <path
+          d={`${hill} L ${width + 10} ${height + 10} L -10 ${height + 10} Z`}
+          fill={grass}
+        />
+        <path
+          d={hill}
+          fill="none"
+          stroke={INK}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+      </svg>
       <div
         style={{
           position: "absolute",
@@ -670,7 +685,7 @@ function Print({
           background: CARD,
           border: `${PRINT.border}px solid ${INK}`,
           borderRadius: "12px 6px 14px 5px",
-          boxShadow: `8px 10px 0 ${INK}`,
+          boxShadow: `10px 12px 0 ${INK}`,
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
@@ -1875,11 +1890,15 @@ function ParkSlide({
   // picture (a smaller photo, a print) gives the words more.
   const fit = parkPickFit(s, {
     story: !!story,
-    credit: !!credit && !print,
-    picture:
-      filled?.height ?? (print ? boxes[boxes.length - 1].height : undefined),
+    credit: !!credit,
+    // A print takes only its own height (and its credit under it).
+    picture: filled?.height ?? (print ? printHeight(print) : undefined),
   });
   const h = fit.picture;
+  // A picture shorter than the tallest leaves room: it's shared above the
+  // picture and under the words (the Story frame always centers).
+  const loose = !!story || h < PARK_PICK.picture.feed;
+  const printW = print ? print.width + 2 * (PRINT.mat + PRINT.border) : w;
   return (
     <Frame page={page} color={CRAYONS.green} story={story}>
       {/* On a Story frame the picture and its words sit centered on the card. */}
@@ -1894,27 +1913,10 @@ function ParkSlide({
             alignSelf: "center",
             alignItems: "center",
             justifyContent: "center",
-            ...(story ? { marginTop: "auto" } : {}),
+            ...(loose ? { marginTop: "auto" } : {}),
           }}
         >
-          {/* The print, and its credit right under its right edge. */}
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <Print photo={print} tilt={-3} />
-            {credit ? (
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  fontSize: PARK_PICK.credit.size,
-                  lineHeight: 1.25,
-                  color: SOFT,
-                  marginTop: 12 + PARK_PICK.credit.gap,
-                }}
-              >
-                {credit}
-              </div>
-            ) : null}
-          </div>
+          <Print photo={print} tilt={-3} />
         </div>
       ) : (
         <div
@@ -1923,7 +1925,7 @@ function ParkSlide({
             position: "relative",
             flexShrink: 0,
             alignSelf: "center",
-            ...(story ? { marginTop: "auto" } : {}),
+            ...(loose ? { marginTop: "auto" } : {}),
           }}
         >
           <div
@@ -1946,7 +1948,8 @@ function ParkSlide({
           <Tape left={w / 2 - 95} top={-26} />
         </div>
       )}
-      {credit && !print ? <CreditLine credit={credit} width={w} /> : null}
+      {/* Under the picture, right-aligned to its right edge (a print's too). */}
+      {credit ? <CreditLine credit={credit} width={printW} /> : null}
       <div
         style={{
           display: "flex",
@@ -1977,7 +1980,8 @@ function ParkSlide({
           fontSize: fit.why,
           lineHeight: 1.2,
           marginTop: 12,
-          ...(story ? { marginBottom: "auto" } : {}),
+          textWrap: "balance",
+          ...(loose ? { marginBottom: "auto" } : {}),
         }}
       >
         {s.why}
@@ -2394,15 +2398,19 @@ function StoryForecast({
  * print, half off its top edge, so it covers less of a small photo).
  */
 function PickLabel({ print = false }: { print?: boolean }) {
+  const size = print ? STORY_PICK.printLabel : STORY_PICK.label;
+  // On a print: flush with its left edge, half above its top, so it
+  // covers only a sliver of the photo.
+  const height = size * 1.1 + 16;
   return (
     <div
       style={{
         position: "absolute",
-        left: print ? -26 : 22,
-        top: print ? -40 : 18,
+        left: print ? 0 : 22,
+        top: print ? -Math.round(height / 2) : 18,
         display: "flex",
         padding: "4px 30px 12px",
-        fontSize: STORY_PICK.label,
+        fontSize: size,
         lineHeight: 1.1,
         // Opaque enough to read over a photo; corner tapes stay sheer.
         background: LABEL_TAPE,
@@ -2415,7 +2423,13 @@ function PickLabel({ print = false }: { print?: boolean }) {
 }
 
 /** The credit on a small paper chip over the picture's low right corner. */
-function CreditChip({ credit }: { credit: string }) {
+function CreditChip({
+  credit,
+  print = false,
+}: {
+  credit: string;
+  print?: boolean;
+}) {
   return (
     <div
       style={{
@@ -2423,7 +2437,7 @@ function CreditChip({ credit }: { credit: string }) {
         right: 30,
         bottom: -20,
         display: "flex",
-        fontSize: 26,
+        fontSize: print ? 24 : 26,
         lineHeight: 1.2,
         color: SOFT,
         background: PAPER,
@@ -2463,7 +2477,7 @@ function StorySlide({
   const days = s.days.slice(0, 2);
   const box = { width: P.width, height: fit.picture };
   const fills = photo && !isPrint(photo, box) ? photo : null;
-  const print = photo && !fills && photo.width >= box.width / 2 ? photo : null;
+  const print = photo && !fills && storyShowsPhoto(photo, box) ? photo : null;
   const credit = (fills || print) && s.photo?.credit ? s.photo.credit : null;
   return (
     <div
@@ -2502,7 +2516,7 @@ function StorySlide({
           >
             <Print photo={print} tilt={0} tapes={false}>
               <PickLabel print />
-              {credit ? <CreditChip credit={credit} /> : null}
+              {credit ? <CreditChip credit={credit} print /> : null}
             </Print>
           </div>
         ) : (

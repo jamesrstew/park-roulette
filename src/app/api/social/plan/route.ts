@@ -4,6 +4,9 @@ import { isIsoDate } from "@/lib/news/time";
 import { mondayOf } from "@/lib/social/model";
 import { socialPlan } from "@/lib/social/store";
 
+/** The plan fetches a few cleared photos again (multi-MB files). */
+export const maxDuration = 120;
+
 /**
  * The Sunday routine's plan (bearer SOCIAL_TOKEN): the week's slots,
  * verified venues, events and parks by ID, breaks, recent posts, the park

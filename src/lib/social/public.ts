@@ -65,6 +65,7 @@ export async function verdictRows(srcs?: string[]): Promise<VerdictRow[]> {
       verdict: socialPhotoChecks.verdict,
       checkedAt: socialPhotoChecks.checkedAt,
       staleAt: socialPhotoChecks.staleAt,
+      method: socialPhotoChecks.method,
     })
     .from(socialPhotoChecks)
     .where(all ? inArray(socialPhotoChecks.src, all) : undefined)

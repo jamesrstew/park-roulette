@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
+  filledBox,
   PHOTO_FILL_UPSCALE,
   PHOTO_MAX_UPSCALE,
   photoFit,
@@ -94,14 +95,28 @@ describe("photoFit", () => {
       mode: "cover",
       ...tall,
     });
-    // Ponderosa's 640 x 429 needs 1.59x for the tall box: the short one.
-    expect(photoFit({ width: 640, height: 429 }, [tall, short])).toEqual({
-      mode: "cover",
-      ...short,
+    // Ponderosa's 640 x 429 needs 1.59x for the tall box: as tall as
+    // 1.5x its height allows (643), and the slide finds that same box.
+    const ponderosa = photoFit({ width: 640, height: 429 }, [tall, short]);
+    expect(ponderosa).toEqual({ mode: "cover", width: 890, height: 643 });
+    expect(filledBox(ponderosa, [tall, short])).toEqual({
+      width: 890,
+      height: 643,
     });
+    // Anywhere between the two: 380 px tall fills 570.
+    expect(photoFit({ width: 900, height: 380 }, [tall, short])).toEqual({
+      mode: "cover",
+      width: 890,
+      height: 570,
+    });
+    // Too short for even the short box at 1.5x: a print.
+    expect(photoFit({ width: 900, height: 360 }, [tall, short]).mode).toBe(
+      "print",
+    );
     // Goodrich's 450 x 300: a print, in the short box (the words get the rest).
     const goodrich = photoFit({ width: 450, height: 300 }, [tall, short]);
     expect(goodrich).toMatchObject({ mode: "print", width: 517, height: 345 });
+    expect(filledBox(goodrich, [tall, short])).toBeNull();
     expect(PHOTO_FILL_UPSCALE).toBe(1.5);
     // The same copy full bleed in 1080 x 1350: about 2x, so a print.
     const card = photoFit(
@@ -125,6 +140,42 @@ describe("photoFit", () => {
       expect(f.height + edge).toBeLessThanOrEqual(BOX.height);
       expect(f.width / src.width).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
     }
+  });
+});
+
+describe("the Friday Story and a small photo", () => {
+  it("draws the crayon card for a print under half the band's width, and the print above it", async () => {
+    const { slidePng } = await import("./render");
+    const { storyShowsPhoto, storyPickBoxes } =
+      await import("@/components/social/fit");
+    const s = {
+      t: "story" as const,
+      park: "Goodrich Pasture Park",
+      town: "Bend",
+      days: [],
+      photo: {
+        src: "https://x.test/p.jpg",
+        sha256: "a".repeat(64),
+        credit: null,
+      },
+      cta: "Link in bio",
+    };
+    const toData = async (w: number, h: number) => {
+      const b = Buffer.from(await jpeg(w, h));
+      return {
+        src: `data:image/jpeg;base64,${b.toString("base64")}`,
+        width: w,
+        height: h,
+      };
+    };
+    const box = storyPickBoxes(s)[0];
+    const narrow = await toData(300, 200);
+    const wide = await toData(517, 345);
+    expect(storyShowsPhoto(narrow, box)).toBe(false);
+    expect(storyShowsPhoto(wide, box)).toBe(true);
+    const crayon = await slidePng([s], 0, null);
+    expect((await slidePng([s], 0, narrow)).equals(crayon)).toBe(true);
+    expect((await slidePng([s], 0, wide)).equals(crayon)).toBe(false);
   });
 });
 

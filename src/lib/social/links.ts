@@ -198,6 +198,8 @@ export type VerdictRow = {
   verdict: string;
   checkedAt: Date;
   staleAt?: Date | null;
+  /** "full": the routine's full-size look (savePhotoChecks); null: older. */
+  method?: string | null;
 };
 
 /**
@@ -205,13 +207,13 @@ export type VerdictRow = {
  * or unsure) on any size of a catalog picture flags every size of it: a
  * person in the email's copy is in the full-size file too. `draw`: for
  * drawing a photo now (a new post, a Story frame), a clear counts only
- * from the full-size look on (PHOTO_CHECK_CUTOVER) and only while its
- * bytes still load (not stale). Without it (serving slides that already
- * went out), any clear on those exact bytes counts.
+ * when it was the full-size look (method "full") and its bytes still load
+ * (not stale). Without it (serving slides that already went out), any
+ * clear on those exact bytes counts.
  */
 export function verdictsOf(
   rows: readonly VerdictRow[],
-  { draw, cutover }: { draw?: boolean; cutover?: Date } = {},
+  { draw }: { draw?: boolean } = {},
 ): PhotoVerdicts {
   const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
   for (const r of rows) {
@@ -219,7 +221,7 @@ export function verdictsOf(
       for (const src of photoUrls(r.src)) v.flagged.add(src);
       continue;
     }
-    if (draw && (r.staleAt || (cutover && r.checkedAt < cutover))) continue;
+    if (draw && (r.staleAt || r.method !== "full")) continue;
     v.clear.add(`${r.src} ${r.sha256}`);
   }
   return v;

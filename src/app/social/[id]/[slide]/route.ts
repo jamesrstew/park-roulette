@@ -32,6 +32,9 @@ export async function GET(
   )
     return notFound();
   const s = spec.slides[i];
+  // TODO: this private preview draws the slide's photo without asking the
+  // people check again (keyed link only, never Instagram-facing); check
+  // verdictsOf here too if previews are ever shared wider.
   const photo = await loadSlidePhoto(
     spec.slides,
     i,

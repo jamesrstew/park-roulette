@@ -18,7 +18,6 @@ import { envKilled, getSocialSettings } from "./settings";
 import {
   DAILY_PUBLISH_LIMIT,
   ECHO_MAX_AGE_MIN,
-  PHOTO_CHECK_CUTOVER,
   type PhotoRef,
   type PostSpec,
 } from "./model";
@@ -159,15 +158,20 @@ export function framePhoto(
  * for drawing one now: a clear counts only from the full-size look on.
  */
 export async function verdictsFor(srcs: string[]): Promise<PhotoVerdicts> {
-  return verdictsOf(await verdictRows(srcs), {
-    draw: true,
-    cutover: PHOTO_CHECK_CUTOVER,
-  });
+  return verdictsOf(await verdictRows(srcs), { draw: true });
 }
 
-/** Would this frame show a photo that isn't clear now? */
-async function frameFlagged(f: EchoFrame): Promise<boolean> {
-  return !!f.photo && !photoClear(f.photo, await verdictsFor([f.photo.src]));
+/**
+ * Would this frame show a photo that can't be drawn now? "flagged": a
+ * person was seen (at any size). "stale": its clear look no longer counts
+ * (the file changed on its site since), but nobody saw a person in the
+ * bytes this frame shows. Null: fine.
+ */
+async function frameProblem(f: EchoFrame): Promise<"flagged" | "stale" | null> {
+  if (!f.photo) return null;
+  const v = await verdictsFor([f.photo.src]);
+  if (photoClear(f.photo, v)) return null;
+  return v.flagged.has(f.photo.src) ? "flagged" : "stale";
 }
 
 // --- Drawing -------------------------------------------------------------------
@@ -582,8 +586,9 @@ async function createFrame(
     notes.push(`${e.post.id}: echo waits (quota)`);
     return "stop";
   }
-  // The photo check, again: a flagged photo is redrawn as the crayon card.
-  if (await frameFlagged(e.frames[i]))
+  // The photo check, again: a photo that can't draw now is redrawn as the
+  // crayon card.
+  if (await frameProblem(e.frames[i]))
     e.frames[i] = await drawFrame(e.post.spec as PostSpec, i);
   // Recorded before Meta is asked, so a crash never draws a second one.
   await save(e);
@@ -619,13 +624,24 @@ async function safeToPublish(
   notes: string[],
   unanswered: boolean,
 ): Promise<boolean> {
-  if (!(await frameFlagged(e.frames[i]))) return true;
+  const problem = await frameProblem(e.frames[i]);
+  if (!problem) return true;
   Object.assign(e.frames[i], {
     status: "skipped",
-    reason: "Photo flagged after the Story was made; never published.",
+    reason:
+      problem === "flagged"
+        ? "Photo flagged after the Story was made; never published."
+        : "The photo's file changed on its site after the Story was made; never published.",
   });
   e.status = "creating";
   await save(e);
+  if (problem === "stale") {
+    // The bytes this frame shows were looked at and clear: nothing to undo.
+    notes.push(
+      `${e.post.id}: echo ${label(e, i)} skipped (photo file changed)`,
+    );
+    return false;
+  }
   if (unanswered)
     // An earlier publish didn't answer: it may be up.
     tellEcho(

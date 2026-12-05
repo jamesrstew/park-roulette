@@ -1,5 +1,5 @@
 {
-  "id": "4d72d19d-0c34-4efc-97f4-3ecdb4e7229d",
+  "id": "2d8f8a39-c518-43c6-ba0e-903f3de774a7",
   "prevId": "4bcba8f9-a22c-4842-9742-defdc2bdec60",
   "version": "7",
   "dialect": "postgresql",
@@ -4279,6 +4279,12 @@
         "stale_at": {
           "name": "stale_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

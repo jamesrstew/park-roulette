@@ -113,6 +113,7 @@ import {
   withPostLink,
 } from "./links";
 import { expireSocial, verdictRows } from "./public";
+import { storyPickBoxes, storyShowsPhoto } from "@/components/social/fit";
 import {
   COPY,
   CREATE_LEAD_MIN,
@@ -131,8 +132,8 @@ import {
   PARK_COOLDOWN_WEEKS,
   PARK_POST_RETIRED,
   PARK_POST_RETIRED_WHY,
-  PHOTO_CHECK_CUTOVER,
   PHOTO_CHECKS_PER_PLAN,
+  PHOTO_REHASH_PER_PLAN,
   SENTENCE_MAX_WORDS,
   photoCredit,
   type PhotoRef,
@@ -304,17 +305,25 @@ async function recentIdeas(
  * per URL, the sha256 of its newest clear look that still counts (from
  * the full-size look on, its bytes still loading).
  */
-type Verdicts = { draw: PhotoVerdicts; clearSha: Map<string, string> };
+type Verdicts = {
+  draw: PhotoVerdicts;
+  clearSha: Map<string, string>;
+  /** URLs whose clear look went stale (the file changed on its site). */
+  stale: Set<string>;
+};
 
 async function photoVerdicts(): Promise<Verdicts> {
   const rows = await verdictRows();
-  const draw = verdictsOf(rows, { draw: true, cutover: PHOTO_CHECK_CUTOVER });
+  const draw = verdictsOf(rows, { draw: true });
   const clearSha = new Map<string, string>();
+  const stale = new Set<string>();
   // Newest first: the first counting clear per URL is its newest.
-  for (const r of rows)
+  for (const r of rows) {
     if (draw.clear.has(`${r.src} ${r.sha256}`) && !clearSha.has(r.src))
       clearSha.set(r.src, r.sha256);
-  return { draw, clearSha };
+    if (r.verdict === "clear" && r.staleAt) stale.add(r.src);
+  }
+  return { draw, clearSha, stale };
 }
 
 const catalogPhoto = (catalog: Catalog, slug: string) =>
@@ -343,14 +352,16 @@ function clearedFor(verdicts: Verdicts, slug: string): PhotoRef | null {
 
 /**
  * Did the file behind a cleared photo change (BPRD replaced it)? Then its
- * clear look is marked stale, so it never draws again and the Sunday plan
- * offers the URL for a fresh look, and James hears once. A file that
- * just didn't load is a hiccup: nothing is marked.
+ * clear look is marked stale, so it never draws again and the Sunday
+ * plan offers the URL first for a fresh look, and James hears once. A
+ * file that just didn't load is a hiccup: nothing is marked. `what`
+ * names what found it ("Thursday's teaser for 2026-12-10").
  */
 async function photoSwapped(
   ref: PhotoRef,
   hash: (src: string) => Promise<string | null>,
   park: string,
+  what: string,
 ): Promise<boolean> {
   const now = await hash(ref.src).catch(() => null);
   if (!now || now === ref.sha256) return false;
@@ -366,7 +377,7 @@ async function photoSwapped(
   alertLater({
     key: `social:photo-changed:${ref.src}`,
     subject: `${park}'s photo changed on its site`,
-    text: `The file at ${ref.src} isn't the one the people check looked at, so this week's teaser and Story use the crayon card. The Sunday routine will look at the new file.`,
+    text: `The file at ${ref.src} isn't the one the people check looked at (found by ${what}), so it won't be drawn until a new look clears it: the crayon card goes instead. The Sunday plan offers the new file first in photos_to_check.`,
     everyMinutes: 30 * 24 * 60,
   });
   return true;
@@ -489,7 +500,12 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         })),
     )
     .sort((a, b) => a.day.localeCompare(b.day));
-  const photos = photosToCheck(verdicts, ctx.parks);
+  // A few cleared files fetched again: a swapped one goes back in line.
+  const swaps = await rehashCleared(verdicts, ctx.parks, weekOf).catch(() => 0);
+  const photos = photosToCheck(
+    swaps ? await photoVerdicts() : verdicts,
+    ctx.parks,
+  );
   // As the checker will print it: the calendar and the history.
   const planOpener = (kind: PostKind, day: string) =>
     openerFor(kind, day, {
@@ -704,17 +720,7 @@ function photosToCheck(
   batch: { park: string; src: string; sourceUrl: string }[];
   left: number;
 } {
-  const pickable = (slug: string) => {
-    const p = parks.get(slug);
-    const hint = CATALOG.parks.find((h) => h.slug === slug);
-    return (
-      !!p?.approved &&
-      p.status === "active" &&
-      p.play !== "none" &&
-      !hint?.no_pick &&
-      !isClosedPark(slug)
-    );
-  };
+  const pickable = (slug: string) => canBePicked(slug, parks);
   const todo = CATALOG.parks
     .flatMap((p) =>
       p.photo &&
@@ -729,8 +735,74 @@ function photosToCheck(
           ]
         : [],
     )
-    .sort((a, b) => Number(pickable(b.park)) - Number(pickable(a.park)));
+    // A file that changed on its site first (it was clear before), then
+    // the parks that can be a Wheel Pick.
+    .sort(
+      (a, b) =>
+        Number(verdicts.stale.has(b.src)) - Number(verdicts.stale.has(a.src)) ||
+        Number(pickable(b.park)) - Number(pickable(a.park)),
+    );
   return { batch: todo.slice(0, PHOTO_CHECKS_PER_PLAN), left: todo.length };
+}
+
+/** Could this park be a Wheel Pick (open on the map, playable, pickable)? */
+function canBePicked(
+  slug: string,
+  parks: ReadonlyMap<string, ParkInfo>,
+): boolean {
+  const p = parks.get(slug);
+  const hint = CATALOG.parks.find((h) => h.slug === slug);
+  return (
+    !!p?.approved &&
+    p.status === "active" &&
+    p.play !== "none" &&
+    !hint?.no_pick &&
+    !isClosedPark(slug)
+  );
+}
+
+/**
+ * Sunday: fetch a few cleared photos again and compare their bytes, so a
+ * file BPRD swapped is caught (marked stale, offered first) before a
+ * Wheel Pick lands on it. Bounded (PHOTO_REHASH_PER_PLAN, in parallel),
+ * rotating through the cleared photos week by week so each is seen in
+ * turn. Returns how many changed.
+ */
+async function rehashCleared(
+  verdicts: Verdicts,
+  parks: ReadonlyMap<string, ParkInfo>,
+  weekOf: string,
+): Promise<number> {
+  const cleared = CATALOG.parks
+    .flatMap((p) => {
+      if (!p.photo || !canBePicked(p.slug, parks)) return [];
+      const src = socialPhoto(p.photo).src;
+      const sha = verdicts.clearSha.get(src);
+      return sha && !photoFlagged(verdicts, p.photo)
+        ? [{ park: p.slug, ref: { src, sha256: sha, credit: null } }]
+        : [];
+    })
+    .sort((a, b) => a.ref.src.localeCompare(b.ref.src));
+  if (!cleared.length) return 0;
+  const week = Math.floor(Date.parse(`${weekOf}T00:00:00Z`) / (7 * 86_400_000));
+  const n = Math.min(PHOTO_REHASH_PER_PLAN, cleared.length);
+  const start = (week * PHOTO_REHASH_PER_PLAN) % cleared.length;
+  const turn = Array.from(
+    { length: n },
+    (_, i) => cleared[(start + i) % cleared.length],
+  );
+  const R = await render();
+  const swapped = await Promise.all(
+    turn.map((c) =>
+      photoSwapped(
+        c.ref,
+        R.photoHash,
+        parks.get(c.park)?.name ?? c.park,
+        `the Sunday plan for ${weekOf}`,
+      ),
+    ),
+  );
+  return swapped.filter(Boolean).length;
 }
 
 /** Insert, or replace the queued post in the same slot. Null if the slot is taken. */
@@ -905,6 +977,9 @@ export async function savePhotoChecks(
         sha256: c.sha256,
         verdict: c.verdict,
         note: c.note ?? null,
+        // The routine's full-size, four-quarter look: the only clear
+        // that draws a new post.
+        method: "full",
       })
       .onConflictDoUpdate({
         target: [socialPhotoChecks.src, socialPhotoChecks.sha256],
@@ -913,8 +988,9 @@ export async function savePhotoChecks(
           verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' then excluded.verdict else ${socialPhotoChecks.verdict} end`,
           note: c.note ?? null,
           checkedAt: sql`now()`,
-          // Those bytes loaded for this look.
+          // Those bytes loaded for this look, and it was a full one.
           staleAt: null,
+          method: "full",
         },
       });
     if (c.verdict !== "clear")
@@ -1061,9 +1137,28 @@ export async function ensureCodePost(
     spec = compose(null);
     photos = [];
     warnings.push(
-      (await photoSwapped(photo, R.photoHash, park.name))
-        ? "The park's photo changed on its site since the people check: the crayon card is used, and the new file is offered to the Sunday check."
+      (await photoSwapped(
+        photo,
+        R.photoHash,
+        park.name,
+        `${kind === "teaser" ? "Thursday's teaser" : "Friday's Story"} for ${date}`,
+      ))
+        ? "The park's photo changed on its site since the people check: the crayon card is used, and the Sunday plan offers the new file first."
         : "The checked photo didn't load with the bytes the vision check saw: the crayon card is used.",
+    );
+  }
+  // The Story shows a small photo only as a print at least half its width.
+  const storySlide = spec.slides[0];
+  if (
+    kind === "story" &&
+    storySlide?.t === "story" &&
+    photos[0] &&
+    !storyShowsPhoto(photos[0], storyPickBoxes(storySlide)[0])
+  ) {
+    spec = compose(null);
+    photos = [];
+    warnings.push(
+      "The park's photo is too small for the Story (under half its width as a print): the crayon card is used.",
     );
   }
   const media = await R.storeMedia(await R.renderPost(spec, photos));
@@ -1771,14 +1866,11 @@ export async function runSocial(
       if (
         post.kind === "park_post" &&
         post.slotDate >= PARK_POST_RETIRED &&
-        (post.status === "queued" ||
-          (post.status === "creating" &&
-            !post.containerId &&
-            !post.childIds?.length))
+        (post.status === "queued" || post.status === "creating")
       ) {
         // One park a week: a Monday park post queued (by the old routine)
-        // for a retired Monday never goes out, nor one claimed with no
-        // container made yet (this shipping mid-run).
+        // for a retired Monday never goes out, nor one claimed mid-run:
+        // its containers may exist, but nothing is public before publish.
         await setPost(post.id, { status: "skipped", reason: RETIRED });
         notes.push(`${post.id}: skipped (the Monday park post is retired)`);
         continue;
