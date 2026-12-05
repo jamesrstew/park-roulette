@@ -4,7 +4,6 @@ import type { Issue } from "@/lib/news/issue";
 import type { EventRow } from "@/lib/events/model";
 import {
   andList,
-  composeParkPost,
   composeStory,
   sentencesOf,
   composeTeaser,
@@ -29,8 +28,8 @@ import {
   COPY,
   igSource,
   mondayOf,
-  type ParkPostDraft,
   photoCredit,
+  SLOTS,
   slotFor,
   type UnpackDraft,
   WeekDraft,
@@ -51,7 +50,6 @@ import {
   textProblems,
   unbackedClaims,
   ungrounded,
-  validateParkPost,
   validateUnpack,
   voiceProblems,
 } from "./validate";
@@ -228,25 +226,12 @@ function ctx(over: Partial<SocialCtx> = {}): SocialCtx {
     events: new Map([["no-school-open-rec-swim", event()]]),
     recent: [],
     profiles: PROFILES_FIXTURE,
-    planParks: [p.slug],
     cooling: new Set(),
-    photoFor: () => null,
     dms: false,
     evidence: async () => false,
     ...over,
   };
 }
-
-const parkPost = (over: Partial<ParkPostDraft> = {}): ParkPostDraft => ({
-  type: "park_post",
-  park: "larkspur-park-bend",
-  story:
-    "This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones, plus a walking trail.",
-  who: "kids who want room to roam, little ones to big kids",
-  bring: "mittens and a snack",
-  hashtags: ["#BendOregon", "#CentralOregon", "#BendKids"],
-  ...over,
-});
 
 const HDM_EVIDENCE = {
   url: "https://www.highdesertmuseum.org/visit/visit-bend-oregon/",
@@ -348,8 +333,8 @@ describe("carousel intros", () => {
 
 describe("the calendar", () => {
   it("puts each post at its Pacific time, in PST and PDT", () => {
-    expect(slotFor("park_post", WEEK).publishAt.toISOString()).toBe(
-      "2026-11-23T20:15:00.000Z",
+    expect(slotFor("events_week", WEEK).publishAt.toISOString()).toBe(
+      "2026-11-24T15:30:00.000Z",
     );
     expect(slotFor("unpack", WEEK).publishAt.toISOString()).toBe(
       "2026-11-26T03:45:00.000Z",
@@ -361,9 +346,13 @@ describe("the calendar", () => {
       "2026-11-28T00:30:00.000Z",
     );
     expect(slotFor("unpack", WEEK, true).date).toBe("2026-11-22");
-    expect(slotFor("park_post", "2027-06-07").publishAt.toISOString()).toBe(
-      "2027-06-07T19:15:00.000Z",
+    expect(slotFor("teaser", "2027-06-07").publishAt.toISOString()).toBe(
+      "2027-06-10T14:15:00.000Z",
     );
+  });
+  it("has no Monday post: one park a week, the teaser and the Story", () => {
+    expect(Object.keys(SLOTS)).not.toContain("park_post");
+    expect(Object.values(SLOTS).some((s) => s.weekday === 1)).toBe(false);
   });
   it("finds the Monday", () => {
     expect(mondayOf("2026-11-26")).toBe(WEEK);
@@ -546,61 +535,8 @@ describe("holiday hours", () => {
   });
 });
 
-describe("the park post", () => {
-  it("a redraw keeps the opener the post was stored with", async () => {
-    const r = await validateParkPost(parkPost(), WEEK, {
-      ...ctx(),
-      redraw: true,
-      storedOpener: null,
-    });
-    expect(r.spec!.opener).toBeUndefined();
-    expect(r.spec!.caption!.startsWith("This week we're featuring")).toBe(true);
-  });
-  it("passes with a plan park and builds the caption from code facts", async () => {
-    const r = await validateParkPost(parkPost(), WEEK, ctx());
-    expect(r.errors).toEqual([]);
-    expect(r.ok).toBe(true);
-    const c = r.spec!.caption!;
-    // Thanksgiving week: code's greeting starts the story's paragraph.
-    expect(r.spec!.opener).toBe("Thanksgiving is almost here.");
-    expect(
-      c.startsWith(
-        "Thanksgiving is almost here. This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones",
-      ),
-    ).toBe(true);
-    expect(c).toContain(
-      "\n\nBest for: kids who want room to roam, little ones to big kids\nBring: mittens and a snack\nWhere: 1600 SE Reed Market Rd, Bend, OR 97701\n",
-    );
-    expect(c).toContain(COPY.captionClose.park_post);
-    expect(r.spec!.headline).toBe(
-      "This week we're featuring Larkspur Park, a Bend playground for all abilities.",
-    );
-    // Facebook links straight to the park (James, Nov 23).
-    expect(r.spec!.fbCaption).toContain(
-      "Details and links: https://parkroulette.quest/parks/larkspur-park-bend?from=fb",
-    );
-    expect(r.spec!.fbCaption).not.toContain(COPY.bio);
-    expect(c).toContain(COPY.bio);
-    expect(c).not.toContain("Comment PARK");
-    expect(c).not.toContain("Photo:");
-    expect(r.warnings[0]).toMatch(/crayon/);
-    expect(r.spec!.slides).toHaveLength(1);
-    expect(r.spec!.slides[0].t).toBe("parkcard");
-    expect(r.spec!.alts[0]).toMatch(/crayon drawing/);
-  });
-  it("credits a checked photo from its own source fields", async () => {
-    const r = await validateParkPost(
-      parkPost(),
-      WEEK,
-      ctx({
-        photoFor: () => ({
-          src: "https://www.bendparksandrec.org/x.jpg",
-          sha256: "a".repeat(64),
-          credit: BPRD,
-        }),
-      }),
-    );
-    expect(r.spec!.caption).toContain(BPRD);
+describe("photo credits and school-break words", () => {
+  it("credits a photo from its own source fields", () => {
     expect(
       photoCredit({ sourceUrl: "https://www.bendparksandrec.org/park/x/" }),
     ).toBe(BPRD);
@@ -613,41 +549,25 @@ describe("the park post", () => {
     ).toBe("Photo: Jane Doe, CC BY-SA 4.0, via Wikimedia Commons");
     expect(photoCredit({ sourceUrl: "https://example.com/x" })).toBeNull();
   });
-  it("refuses a park code didn't pick, a cooling park, claims (bring too) and too many words", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        park: "pine-nursery-park-bend",
-        story:
-          "This week we're featuring Pine Nursery Park, with a zipline and swings for all abilities and a long list of other things to try today.",
-        bring: "Swimsuits for the splash pad.",
-      }),
-      WEEK,
-      ctx({ cooling: new Set(["pine-nursery-park-bend"]) }),
-    );
-    expect(r.ok).toBe(false);
-    const all = r.errors.join(" ");
-    expect(all).toMatch(/plan's park candidates/);
-    expect(all).toMatch(/last 8 weeks/);
-    expect(all).toMatch(/zipline/);
-    expect(all).toMatch(/splash pad/);
-    expect(all).toMatch(/first sentence runs \d+ characters/);
-  });
-  it("needs a covering break, of the named town's district, to say school is out", async () => {
-    const r = await validateParkPost(
-      parkPost({ bring: "No school all week: an easy morning." }),
-      WEEK,
-      ctx(),
-    );
-    expect(r.errors.join(" ")).toMatch(/break_id/);
-    const ok = await validateParkPost(
-      parkPost({
-        bring: "No school all week: an easy morning.",
-        break_id: "break-bls-fall",
-      }),
-      WEEK,
-      ctx(),
-    );
-    expect(ok.ok).toBe(true);
+  it("needs a covering break, of the named town's district, to say school is out", () => {
+    expect(
+      schoolOutProblem(
+        "No school all week: an easy morning.",
+        undefined,
+        ctx(),
+        "2026-11-23",
+        "2026-11-27",
+      ),
+    ).toMatch(/break_id/);
+    expect(
+      schoolOutProblem(
+        "No school all week: an easy morning.",
+        "break-bls-fall",
+        ctx(),
+        "2026-11-23",
+        "2026-11-27",
+      ),
+    ).toBeNull();
     expect(
       schoolOutProblem(
         "Kids are off in Redmond all week",
@@ -666,27 +586,6 @@ describe("the park post", () => {
         "2026-12-04",
       ),
     ).toMatch(/break_id/);
-  });
-  it("refuses a repeat of a recent post", async () => {
-    const r = await validateParkPost(
-      parkPost(),
-      WEEK,
-      ctx({
-        recent: [
-          {
-            kind: "unpack",
-            slotDate: "2026-11-18",
-            modelText:
-              "A Bend playground for all abilities\nThree play zones for all abilities, plus a walking trail.\nKids who want room to roam, little ones to big kids.",
-          },
-        ],
-      }),
-    );
-    expect(r.errors.join(" ")).toMatch(/Too close/);
-  });
-  it("refuses a slot that has passed", async () => {
-    const r = await validateParkPost(parkPost(), "2026-11-16", ctx());
-    expect(r.errors.join(" ")).toMatch(/too soon/);
   });
 });
 
@@ -965,18 +864,6 @@ describe("Thursday's teaser and Friday's Story", () => {
     expect(s.opener).toBeUndefined();
     expect(s.caption!.match(/Happy Thanksgiving/g)).toHaveLength(1);
   });
-  it('the park post\'s greeting is calmed by a "!" in who or bring', () => {
-    const s = composeParkPost(
-      { ...parkPost(), bring: "mittens!" },
-      park(),
-      null,
-      false,
-      [],
-      "Merry Christmas! We hope today is warm and slow.",
-    );
-    expect(s.caption!.split("!").length - 1).toBe(1);
-    expect(s.caption!.startsWith("Merry Christmas. We hope today")).toBe(true);
-  });
   it("drops the weather slide without a forecast", () => {
     const s = composeTeaser(
       { ...issue, weekend_ahead: undefined },
@@ -1003,10 +890,20 @@ describe("Thursday's teaser and Friday's Story", () => {
       cta: "Reply PICK",
     });
   });
-  it("the park post's caption carries the credit only with a photo", () => {
-    expect(
-      composeParkPost(parkPost(), park(), null, false).caption,
-    ).not.toContain("Photo:");
+  it("draws a checked photo on the teaser's park slide and the Story, with the credit", () => {
+    const photo = {
+      src: "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2.jpg",
+      sha256: "a".repeat(64),
+      credit: BPRD,
+    };
+    const t = composeTeaser(issue, park(), false, [], null, photo);
+    expect(t.slides.find((x) => x.t === "park")).toMatchObject({ photo });
+    expect(t.caption).toContain(`\n\n${BPRD}\n`);
+    expect(t.alts.join(" ")).toContain(BPRD);
+    const s = composeStory(issue, park(), false, photo);
+    expect(s.slides[0]).toMatchObject({ photo });
+    // No photo: the crayon card, and no credit anywhere.
+    expect(composeTeaser(issue, park(), false).caption).not.toContain("Photo:");
   });
 });
 
@@ -1066,12 +963,10 @@ describe("parks closed for now (catalog closed)", () => {
       listableParks(new Map([[columbia.slug, columbia]]), CATALOG, new Set()),
     ).toEqual([]);
   });
-  it("cuts them from an Unpack, refuses a park post, and skips at publish", async () => {
+  it("cuts them from an Unpack, and skips at publish", async () => {
     const c = ctx({ catalog: closedCatalog });
     const u = await validateUnpack(unpack(), WEEK, c);
     expect(u.cut.join(" ")).toMatch(/Larkspur Park is closed for now/);
-    const r = await validateParkPost(parkPost(), WEEK, c);
-    expect(r.errors.join(" ")).toMatch(/closed for now/);
     const facts = { parks: ["larkspur-park-bend"], events: [], venues: [] };
     expect(stillTrue({ ...facts, issue: null }, ctx())).toBeNull();
     expect(stillTrue({ ...facts, issue: null }, c)).toMatch(/closed for now/);
@@ -1082,7 +977,7 @@ describe("the draft shape", () => {
   it("defaults hashtags and refuses unknown keys", () => {
     const d = WeekDraft.parse({
       week_of: WEEK,
-      posts: [{ ...parkPost(), hashtags: undefined }],
+      posts: [{ ...unpack(), hashtags: undefined }],
     });
     expect(d.posts[0].hashtags).toEqual([
       "#BendOregon",
@@ -1092,7 +987,25 @@ describe("the draft shape", () => {
     expect(
       WeekDraft.safeParse({
         week_of: WEEK,
-        posts: [{ ...parkPost(), caption: "x" }],
+        posts: [{ ...unpack(), caption: "x" }],
+      }).success,
+    ).toBe(false);
+  });
+  it("refuses a Monday park post: the routine writes the carousels only", () => {
+    const old = {
+      type: "park_post",
+      park: "larkspur-park-bend",
+      story: "This week we're featuring Larkspur Park.",
+      who: "kids",
+      bring: "mittens",
+    };
+    expect(WeekDraft.safeParse({ week_of: WEEK, posts: [old] }).success).toBe(
+      false,
+    );
+    expect(
+      WeekDraft.safeParse({
+        week_of: WEEK,
+        posts: [unpack(), unpack(), unpack()],
       }).success,
     ).toBe(false);
   });
@@ -1378,190 +1291,7 @@ describe("keyword DMs", () => {
   });
 });
 
-describe("a staple park is never introduced as new", () => {
-  const intro = parkPost({
-    story:
-      "This week we're featuring Larkspur Park, a Bend playground for all abilities. It's tucked away, with three play zones.",
-  });
-  it("refuses introduction words when the park is a staple", async () => {
-    const r = await validateParkPost(
-      intro,
-      WEEK,
-      ctx({ staples: new Set(["larkspur-park-bend"]) }),
-    );
-    expect(r.errors.join(" ")).toMatch(
-      /story: The story fails the check: "tucked away" sets up Larkspur Park as new/,
-    );
-  });
-  it("lets the words through for any other tier, or with no tiers", async () => {
-    expect((await validateParkPost(intro, WEEK, ctx())).errors).toEqual([]);
-    expect(
-      (
-        await validateParkPost(
-          intro,
-          WEEK,
-          ctx({ staples: new Set(["another-park-bend"]) }),
-        )
-      ).errors,
-    ).toEqual([]);
-  });
-  it("a staple written like readers know it passes", async () => {
-    const r = await validateParkPost(
-      parkPost(),
-      WEEK,
-      ctx({ staples: new Set(["larkspur-park-bend"]) }),
-    );
-    expect(r.errors).toEqual([]);
-  });
-});
-
-describe("signature traits lead the park post", () => {
-  it("refuses an opening sentence without a profile trait or the park's name", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park in Bend. It has three play zones for all abilities.",
-      }),
-      WEEK,
-      ctx(),
-    );
-    expect(r.errors.join(" ")).toMatch(
-      /first sentence opens the caption, so it must lead with one of the park's signature traits/,
-    );
-    const unnamed = await validateParkPost(
-      parkPost({
-        story:
-          "This week's park is a Bend playground for all abilities. It has three play zones.",
-      }),
-      WEEK,
-      ctx(),
-    );
-    expect(unnamed.errors.join(" ")).toMatch(
-      /first sentence must name the park exactly as post_parks\[\]\.name has it \(Larkspur Park\)/,
-    );
-  });
-  it("refuses generic phrases anywhere", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park, a playground built for all abilities fans. Three play zones sit side by side.",
-        who: "Something for everyone, fun for all ages.",
-        bring: "Snacks: a great place for a picnic.",
-      }),
-      WEEK,
-      ctx(),
-    );
-    const all = r.errors.join(" ");
-    expect(all).toMatch(/built for \.\.\. fans/);
-    expect(all).toMatch(/something for everyone/);
-    expect(all).toMatch(/fun for all ages/);
-    expect(all).toMatch(/great place/);
-  });
-  it("holds the story to a short paragraph that names the park first", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities, with three zones and a trail and picnic tables and a lot more besides that. One. Two. Three. Four!",
-        who: "Kids will love it!",
-      }),
-      WEEK,
-      ctx(),
-    );
-    const all = r.errors.join(" ");
-    expect(all).toMatch(/story: 5 sentences; 2 to 4/);
-    // Thanksgiving week: code's greeting takes its room before "more".
-    expect(all).toMatch(
-      /first sentence runs \d+ characters; 101 at most \(it shows before "more", after code's greeting/,
-    );
-    expect(all).toMatch(/runs \d+ words; keep each sentence to 22/);
-    expect(all).toMatch(/"will love it"/);
-    expect(all).toMatch(/2 exclamation points/);
-  });
-  it("refuses a story that says we visited, or names a feature the record lacks", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. We went last week and our kids loved the splash pad.",
-      }),
-      WEEK,
-      ctx(),
-    );
-    const all = r.errors.join(" ");
-    expect(all).toMatch(/never claims a visit/);
-    expect(all).toMatch(/doesn't list a splash pad/);
-  });
-  it("grounds the story, who and bring: no other names, days, times, prices, hours, superlatives, safety or events", async () => {
-    // The reviewer's six: each states something the park's record doesn't.
-    const cases: [Partial<ParkPostDraft>, RegExp][] = [
-      [
-        { bring: "cocoa from Thump Coffee across the street" },
-        /"Thump, Coffee" isn't the park, its town or in its traits/,
-      ],
-      [
-        {
-          story:
-            "This week we're featuring Larkspur Park, a Bend playground for all abilities. Santa visits on Saturday at 10 am.",
-        },
-        /a day of the week, a time, an event isn't in the park's record/,
-      ],
-      [
-        { who: "every family, since parking is free and it opens early" },
-        /"free", hours isn't in the park's record/,
-      ],
-      [
-        {
-          story:
-            "This week we're featuring Larkspur Park, a Bend playground for all abilities. It's the only one like it in Central Oregon.",
-        },
-        /a superlative/,
-      ],
-      [
-        { who: "toddlers, since the whole space is safe for little ones" },
-        /a safety promise/,
-      ],
-      [
-        {
-          story:
-            "This week we're featuring Larkspur Park, a Bend playground for all abilities. Skate at the rink next door for $8 after.",
-        },
-        /a price, an event isn't in the park's record/,
-      ],
-    ];
-    for (const [over, re] of cases) {
-      const r = await validateParkPost(parkPost(over), WEEK, ctx());
-      expect(r.errors.join(" "), JSON.stringify(over)).toMatch(re);
-    }
-    // Another park on the map, by name.
-    const other = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. It sits across town from Pine Nursery Park.",
-      }),
-      WEEK,
-      ctx({
-        parks: new Map([
-          ["larkspur-park-bend", park()],
-          [
-            "pine-nursery-park-bend",
-            park({ slug: "pine-nursery-park-bend", name: "Pine Nursery Park" }),
-          ],
-        ]),
-      }),
-    );
-    expect(other.errors.join(" ")).toMatch(
-      /names another place \(Pine Nursery Park\)/,
-    );
-    // The park's own words (its name, town and traits) and months are fine.
-    const ok = await validateParkPost(
-      parkPost({
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. A cold December afternoon suits it.",
-      }),
-      WEEK,
-      ctx(),
-    );
-    expect(ok.errors).toEqual([]);
-  });
+describe("park claims and the traits that back them", () => {
   it("never sends kids onto ice, and a splash pad is unbacked out of season", () => {
     for (const line of [
       "Skate on the pond after",
@@ -1587,20 +1317,6 @@ describe("signature traits lead the park post", () => {
     expect(
       unbackedClaims("Swimsuits for the splash pad", ["splash_pad"], [], 11),
     ).toEqual(["a splash pad"]);
-  });
-  it("refuses a park with fewer than 2 traits", async () => {
-    const r = await validateParkPost(
-      parkPost({
-        park: "pine-nursery-park-bend",
-        story:
-          "This week we're featuring Pine Nursery Park, with its fishing pond and a playground by the water.",
-      }),
-      WEEK,
-      ctx({ planParks: ["pine-nursery-park-bend"] }),
-    );
-    expect(r.errors.join(" ")).toMatch(
-      /signature traits of 1 kind this month; a park post needs 2/,
-    );
   });
   it("lets a verified trait of the right kind back a claim the feature list lacks", () => {
     const creek = trait("Shady spot on Ochoco Creek", "water", [
@@ -1744,16 +1460,15 @@ describe("Unpack event chips (lesson 50)", () => {
     expect(JSON.stringify(r.spec)).not.toMatch(/Start time/);
   });
 
-  it("the Sunday writer picks the park from the plan it fetches after the photo checks (lessons 48, 52)", async () => {
+  it("the Sunday writer checks every park photo at full size and writes no Monday park post", async () => {
     const { readFileSync } = await import("node:fs");
     const cmd = readFileSync(".claude/commands/social-week.md", "utf8");
     const photo = cmd.slice(cmd.indexOf("## 2."), cmd.indexOf("## 3."));
-    expect(photo).toMatch(
-      /Then fetch the plan again:\*\* `GET https:\/\/parkroulette\.quest\/api\/social\/plan\?week_of=/,
-    );
-    const monday = cmd.slice(cmd.indexOf("## 3."), cmd.indexOf("## 4."));
-    expect(monday).toMatch(/from the plan you fetched after the photo checks/);
-    expect(cmd).not.toMatch(/from the plan fetched in step 1/);
+    expect(photo).toMatch(/full-size file/);
+    expect(photo).toMatch(/photos_unchecked/);
+    expect(photo).toMatch(/four quarters/);
+    expect(cmd).toMatch(/no Monday park post/);
+    expect(cmd).not.toMatch(/post_parks|<park post>|## \d+\. Monday/);
   });
 });
 

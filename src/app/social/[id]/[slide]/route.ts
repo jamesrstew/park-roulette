@@ -1,6 +1,6 @@
 import { previewKeyOk } from "@/lib/social/key";
 import type { PostSpec } from "@/lib/social/model";
-import { loadPhoto, slidePng } from "@/lib/social/render";
+import { loadSlidePhoto, slidePng } from "@/lib/social/render";
 import { postById } from "@/lib/social/store";
 
 /**
@@ -32,7 +32,12 @@ export async function GET(
   )
     return notFound();
   const s = spec.slides[i];
-  const photo = await loadPhoto("photo" in s ? s.photo : null);
+  const photo = await loadSlidePhoto(
+    spec.slides,
+    i,
+    "feed",
+    "photo" in s ? s.photo : null,
+  );
   const png = await slidePng(spec.slides, i, photo);
   return new Response(new Uint8Array(png), {
     headers: {

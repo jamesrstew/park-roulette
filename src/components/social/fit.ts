@@ -714,6 +714,8 @@ export const STORY_PICK = {
   picture: { min: 250, max: 600 },
   /** The picture's border (2 x 7), tilt and shadow, beyond its height. */
   pictureChrome: 14 + 12 + 12,
+  /** The credit's gap under the picture: clear of its tilt and shadow. */
+  credit: 16 + 12,
   /** One line at the first size it fits; else two lines at the rest. */
   name: { one: [104, 96, 88], two: [84, 76, 68, 60] },
   nameLineHeight: 1.08,
@@ -815,7 +817,7 @@ export function storyPickFit(s: {
         STORY_SAFE.top -
         (P.tape +
           P.pictureChrome +
-          (s.photo?.credit ? SPACE.s + 34 * 1.25 : 0) +
+          (s.photo?.credit ? P.credit + 34 * 1.25 : 0) +
           SPACE.l +
           name.lines * name.size * P.nameLineHeight +
           SPACE.xs +
@@ -892,3 +894,53 @@ export function parkPickFit(
     fits: room >= P.picture.min,
   };
 }
+
+// --- A photo in its box ----------------------------------------------------------
+
+/**
+ * A photo is never drawn more than this much bigger than its own pixels:
+ * past it the picture goes soft, so a small photo is shown as a print.
+ */
+export const PHOTO_MAX_UPSCALE = 1.15;
+
+/**
+ * A print's paper mat and ink edge, and the room its tilt, shadow and
+ * tape take, on each side, inside the box it sits in.
+ */
+export const PRINT = { mat: 16, border: 6, room: 22 } as const;
+
+export type Box = { width: number; height: number };
+
+/**
+ * How a photo of `src` pixels fills a `box` (the slide's picture, in its
+ * own px): "cover" when cropping it to the box needs at most
+ * PHOTO_MAX_UPSCALE, else a smaller "print" that fits inside the box with
+ * its mat, never enlarged past the same limit. Either way the size is the
+ * pixels to prepare (render.tsx loadPhoto), so the slide draws them 1:1.
+ */
+export function photoFit(
+  src: Box,
+  box: Box,
+): { mode: "cover" | "print"; width: number; height: number } {
+  const cover = Math.max(box.width / src.width, box.height / src.height);
+  if (cover <= PHOTO_MAX_UPSCALE)
+    return { mode: "cover", width: box.width, height: box.height };
+  const edge = 2 * (PRINT.mat + PRINT.border + PRINT.room);
+  const scale = Math.min(
+    PHOTO_MAX_UPSCALE,
+    (box.width - edge) / src.width,
+    (box.height - edge) / src.height,
+  );
+  return {
+    mode: "print",
+    width: Math.max(1, Math.floor(src.width * scale)),
+    height: Math.max(1, Math.floor(src.height * scale)),
+  };
+}
+
+/**
+ * A prepared photo drawn in `box`: a print when it's smaller than the box
+ * (photoFit made it so), else it covers the box.
+ */
+export const isPrint = (photo: Box, box: Box) =>
+  photo.width < box.width || photo.height < box.height;

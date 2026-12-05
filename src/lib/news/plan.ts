@@ -1,5 +1,5 @@
 import "server-only";
-import { CATALOG, type WeatherLabel } from "./catalog";
+import { CATALOG, emailPhoto, type WeatherLabel } from "./catalog";
 import { weekHello } from "./hello";
 import {
   closerToHome,
@@ -277,8 +277,9 @@ async function buildPlan(
           // TODO: catalog photos have no season, so a summer splash-pad
           // shot can lead a December issue; pick by month once photos
           // carry one (review U9, December 2026).
-          photo:
-            CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo ?? null,
+          photo: emailPhoto(
+            CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo,
+          ),
         }
       : null,
     plan_b: {

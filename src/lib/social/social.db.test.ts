@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PhotoRef, PostSpec, SlideSpec } from "./model";
 
 /**
  * The Instagram publisher, drafts, the code posts and keyword DMs against a
@@ -22,6 +23,8 @@ let photoLoads = true;
 let onStore: (() => Promise<void>) | null = null;
 vi.mock("./render", () => ({
   loadPhoto: async (ref: unknown) =>
+    ref && photoLoads ? "data:image/jpeg;base64,AA" : null,
+  loadSlidePhoto: async (_s: unknown, _i: number, _f: string, ref: unknown) =>
     ref && photoLoads ? "data:image/jpeg;base64,AA" : null,
   photosFor: async (spec: { slides: { photo?: unknown }[] }) =>
     spec.slides.map((s) =>
@@ -271,10 +274,14 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
 const WEEK = "2026-11-23";
 /** Sunday, November 22, 2026, 6 pm Pacific (the routine). */
 const SUNDAY = new Date("2026-11-23T02:00:00Z");
-/** Monday 11:50 am Pacific: 25 minutes before the park post. */
+/** Monday 11:50 am Pacific: 25 minutes before the (old) park post. */
 const MON_1150 = new Date("2026-11-23T19:50:00Z");
 const MON_1215 = new Date("2026-11-23T20:15:00Z");
+/** Larkspur's photo as Instagram draws it: the full-size original. */
 const LARKSPUR_PHOTO =
+  "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2.jpg";
+/** The same picture as the email shows it (WordPress's 1024 copy). */
+const LARKSPUR_EMAIL =
   "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2-1024x685.jpg";
 
 describe.skipIf(!local)("Instagram, against Postgres", () => {
@@ -345,27 +352,95 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(`insert into news_settings (id) values (1)`);
   });
 
-  const postDraft = () => ({
-    week_of: WEEK,
-    posts: [
-      {
-        type: "park_post",
-        park: "larkspur-park-bend",
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones, plus picnic tables.",
-        who: "Universal-design play for every ability.",
-        bring: "Mittens and a snack.",
-      },
-    ],
-  });
-
-  async function draftPost() {
-    const { WeekDraft } = await import("./model");
-    const r = await store.handleDrafts(WeekDraft.parse(postDraft()), SUNDAY, {
-      store: true,
+  /**
+   * A Monday park post queued before the post was retired (one park a
+   * week): the single-image feed post these tests publish, as the routine
+   * stored them (its checked photo with the credit, else the crayon card;
+   * the park's operator tagged). Rows like it must still go out, draw and
+   * echo.
+   */
+  async function draftPost(): Promise<number> {
+    const { parkTag, mentionLines, withoutMentions } =
+      await import("./handles");
+    const { slideAlt } = await import("./compose");
+    const R = await import("./render");
+    const op = parkTag("larkspur-park-bend");
+    const tags = op ? [op] : [];
+    const make = (photo: PhotoRef | null): PostSpec => {
+      const slide: SlideSpec = {
+        t: "parkcard",
+        park: "Larkspur Park",
+        town: "Bend",
+        photo,
+      };
+      const caption = [
+        "This week we're featuring Larkspur Park, a Bend playground for all abilities. There are three play zones, plus picnic tables.",
+        "",
+        "Best for: universal-design play for every ability",
+        "Bring: mittens and a snack",
+        "Where: 1600 SE Reed Market Rd, Bend, OR 97701",
+        "",
+        ...(photo?.credit ? [photo.credit] : []),
+        ...mentionLines("park_post", tags),
+        "Have a good time out there. Every Thursday we send one weekend plan, free.",
+        "Link in bio.",
+        "",
+        "#BendOregon #CentralOregon #BendKids",
+      ].join("\n");
+      return {
+        kind: "park_post",
+        size: "feed",
+        slides: [slide],
+        alts: [slideAlt(slide)],
+        caption,
+        fbCaption: withoutMentions(caption).replace(
+          "Link in bio.",
+          "Details and links: https://parkroulette.quest/parks/larkspur-park-bend",
+        ),
+        headline: "This week we're featuring Larkspur Park.",
+        modelText: "Larkspur Park, a Bend playground for all abilities.",
+        facts: {
+          parks: ["larkspur-park-bend"],
+          events: [],
+          venues: [],
+          issue: null,
+        },
+        ...(tags.length ? { tags } : {}),
+      };
+    };
+    const photo = await store.checkedPhoto("larkspur-park-bend");
+    let spec = make(photo);
+    let photos = await R.photosFor(spec);
+    if (photo && !photos[0]) {
+      spec = make(null);
+      photos = [];
+    }
+    const media = await R.storeMedia(await R.renderPost(spec, photos));
+    const id = await store.upsertPost({
+      kind: "park_post",
+      slotDate: WEEK,
+      publishAt: MON_1215,
+      origin: "writer",
+      body: { type: "park_post", park: "larkspur-park-bend" },
+      spec,
+      media,
+      report: { errors: [], warnings: [], cut: [] },
     });
+    expect(id).not.toBeNull();
+    return id!;
+  }
+
+  /** A queued writer post (Saturday's at home), for redraws. */
+  async function draftWriterPost(): Promise<number> {
+    const { WeekDraft } = await import("./model");
+    const r = await store.handleDrafts(
+      WeekDraft.parse(
+        atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+      ),
+      SUNDAY,
+      { store: true },
+    );
     expect(r[0].errors).toEqual([]);
-    expect(r[0].error).toBeUndefined();
     expect(r[0].stored).toBe(true);
     return r[0].id!;
   }
@@ -686,8 +761,8 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("a re-draft replaces the queued post; a published slot refuses it", async () => {
-    const first = await draftPost();
-    const second = await draftPost();
+    const first = await draftWriterPost();
+    const second = await draftWriterPost();
     expect(second).not.toBe(first);
     const rows = await q(`select status from social_posts order by id`);
     expect(rows.map((r) => r.status)).toEqual(["replaced", "queued"]);
@@ -695,10 +770,35 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       `update social_posts set status = 'published' where id = ${second}`,
     );
     const { WeekDraft } = await import("./model");
-    const r = await store.handleDrafts(WeekDraft.parse(postDraft()), SUNDAY, {
-      store: true,
-    });
+    const r = await store.handleDrafts(
+      WeekDraft.parse(
+        atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+      ),
+      SUNDAY,
+      { store: true },
+    );
     expect(r[0].stored).toBe(false);
+  });
+
+  it("never publishes a park post queued for a retired Monday; older rows still go out", async () => {
+    const id = await draftPost();
+    // The old routine queued one for the first retired Monday.
+    await q(
+      `update social_posts set slot_date = '2026-12-07', publish_at = '2026-12-07T20:15:00Z' where id = ${id}`,
+    );
+    const r = await store.runSocial(new Date("2026-12-07T19:50:00Z"), {
+      fetchImpl,
+    });
+    expect(r.notes).toContain(
+      `${id}: skipped (the Monday park post is retired)`,
+    );
+    const [row] = await q(
+      `select status, reason from social_posts where id = ${id}`,
+    );
+    expect(row.status).toBe("skipped");
+    expect(String(row.reason)).toMatch(/one park feature/);
+    expect(calls).toEqual([]);
+    expect((await store.redrawQueued(id, { apply: false })).ok).toBe(false);
   });
 
   it("a verdict is never upgraded to clear, and only catalog photos are taken", async () => {
@@ -717,30 +817,59 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "clear" },
     ]);
     expect(again.saved).toBe(0);
-    expect(
-      (await store.socialCtx(WEEK, SUNDAY)).photoFor("larkspur-park-bend"),
-    ).toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
     const plan = await store.socialPlan(SUNDAY, WEEK);
     expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
       LARKSPUR_PHOTO,
     );
-    expect(plan.post_parks[0].photo?.check).toBe("people");
-    // Familiarity rides along live; with no key it's unknown, and the
-    // guidance is in the rules.
-    expect(plan.post_parks[0].familiarity).toBeNull();
-    expect(["ok", "no_key"]).toContain(plan.familiarity_status);
-    expect(plan.rules.familiarity.staple).toMatch(
-      /trait that fits this season/,
+    // One park a week: the plan offers no Monday post.
+    expect(plan.slots).not.toHaveProperty("park_post");
+    expect(plan.openers).not.toHaveProperty("park_post");
+    expect(plan).not.toHaveProperty("post_parks");
+  });
+
+  it("checks the file Instagram draws: the full size, a batch a week, never one flagged at any size", async () => {
+    const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
+    const full = CATALOG.parks.flatMap((p) =>
+      p.photo ? [socialPhoto(p.photo).src] : [],
     );
+    let plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check).toHaveLength(12);
+    expect(plan.photos_unchecked).toBe(full.length);
+    for (const p of plan.photos_to_check) expect(full).toContain(p.src);
+    // Larkspur is on the map (a Wheel Pick could land there): it goes first.
+    expect(plan.photos_to_check[0].src).toBe(LARKSPUR_PHOTO);
+    // The email's copy is no catalog photo for Instagram.
+    expect(
+      (
+        await store.savePhotoChecks([
+          { src: LARKSPUR_EMAIL, sha256: "a".repeat(64), verdict: "clear" },
+        ])
+      ).saved,
+    ).toBe(0);
+    // A person once seen in the email's copy (checked before full-size
+    // files): the full size stays out too, and isn't asked about again.
+    await q(`insert into social_photo_checks (src, sha256, verdict)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people')`);
+    plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
+      LARKSPUR_PHOTO,
+    );
+    expect(plan.photos_unchecked).toBe(full.length - 1);
+    const refused = await store.savePhotoChecks([
+      { src: LARKSPUR_PHOTO, sha256: "c".repeat(64), verdict: "clear" },
+    ]);
+    expect(refused.saved).toBe(0);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
   });
 
   it("a clear photo is drawn with its credit; one that doesn't load falls back to the card", async () => {
     await store.savePhotoChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
-    const ctx = await store.socialCtx(WEEK, SUNDAY);
-    expect(ctx.photoFor("larkspur-park-bend")).toMatchObject({
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
       src: LARKSPUR_PHOTO,
+      sha256: "d".repeat(64),
       credit: "Photo: Bend Park & Recreation District",
     });
     let id = await draftPost();
@@ -771,19 +900,16 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(row.photo).toBeNull();
     expect(String(row.caption)).not.toContain("Photo:");
     expect(drawn.at(-1)).toEqual([null]);
-    expect(
-      (await store.socialCtx(WEEK, SUNDAY)).photoFor("larkspur-park-bend"),
-    ).toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
     await q(`update social_posts set status = 'published' where id = ${id}`);
     expect((await store.downgradeToCrayon(id, undefined)).ok).toBe(false);
   });
 
   it("a redraw keeps the downgrade mark (the post never shows on /social)", async () => {
-    await store.savePhotoChecks([
-      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
-    ]);
-    const id = await draftPost();
-    expect((await store.downgradeToCrayon(id, "a person")).ok).toBe(true);
+    const id = await draftWriterPost();
+    await q(
+      `update social_posts set report = report || '{"downgraded": "a person"}'::jsonb where id = ${id}`,
+    );
     // Far from its slot, so the redraw may apply.
     await q(
       `update social_posts set publish_at = now() + interval '3 days' where id = ${id}`,
@@ -886,7 +1012,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(await store.evidenceSeen(url, quote, page(404, quote))).toBe(false);
   });
 
-  it("makes Thursday's teaser from the sent issue once, on the crayon card", async () => {
+  it("makes Thursday's teaser from the sent issue once, with the park's checked photo", async () => {
     const thu = new Date("2026-11-26T15:30:00Z");
     expect(await store.ensureCodePost("teaser", thu)).toBe(
       "waiting for the issue",
@@ -912,7 +1038,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     };
     await q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
       values ('2026-11-26', 'sent', '{}', '${JSON.stringify(issue).replace(/'/g, "''")}'::jsonb, now(), now())`);
-    expect(await store.ensureCodePost("teaser", thu)).toBe("made");
+    expect(await store.ensureCodePost("teaser", thu)).toBe(
+      "made (with the park's photo)",
+    );
     expect(await store.ensureCodePost("teaser", thu)).toBe("already made");
     const [row] = await q(
       `select caption, origin, status from social_posts where kind = 'teaser'`,
@@ -932,9 +1060,28 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       "Happy Thanksgiving! The weekend plan is ready when you are.",
     );
     expect(String(row.caption)).toContain("Link in bio.");
-    expect(drawn.at(-1)!.every((p) => p === null)).toBe(true);
+    // The week's one park feature: the Wheel Pick's photo, clear on its
+    // bytes, on the park slide, with the credit.
+    expect(String(row.caption)).toContain(
+      "\nPhoto: Bend Park & Recreation District\n",
+    );
+    const [teaser] = await q(
+      `select spec->'slides' as slides from social_posts where kind = 'teaser'`,
+    );
+    const slides = teaser.slides as { t: string; photo?: unknown }[];
+    expect(slides.find((s) => s.t === "park")?.photo).toMatchObject({
+      src: LARKSPUR_PHOTO,
+      sha256: "d".repeat(64),
+    });
+    expect(drawn.at(-1)!.filter(Boolean)).toHaveLength(1);
     const fri = new Date("2026-11-28T00:40:00Z");
-    expect(await store.ensureCodePost("story", fri)).toBe("made");
+    expect(await store.ensureCodePost("story", fri)).toBe(
+      "made (with the park's photo)",
+    );
+    const [story] = await q(
+      `select spec->'slides'->0->'photo'->>'src' as src from social_posts where kind = 'story'`,
+    );
+    expect(story.src).toBe(LARKSPUR_PHOTO);
     expect(
       await store.ensureCodePost("teaser", new Date("2026-12-03T18:00:00Z")),
     ).toMatch(/No issue/);
@@ -2305,7 +2452,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("redrawQueued re-validates a queued writer post and replaces its media in place, never once claimed", async () => {
-    const id = await draftPost();
+    const id = await draftWriterPost();
     const [before] = await q(
       `select media, spec from social_posts where id = ${id}`,
     );
@@ -2341,7 +2488,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   });
 
   it("redrawQueued refuses when the publisher claims the post mid-redraw, or it's about to go out", async () => {
-    const id = await draftPost();
+    const id = await draftWriterPost();
     await q(
       `update social_posts set publish_at = now() + interval '2 days' where id = ${id}`,
     );

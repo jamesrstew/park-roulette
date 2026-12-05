@@ -19,6 +19,7 @@ import {
   commonBody,
   CONTENT,
   COVER,
+  type Box,
   coverFit,
   coverLabelWidth,
   coverTopHeight,
@@ -30,6 +31,7 @@ import {
   hostSize,
   IDEA,
   ideaFit,
+  isPrint,
   ITEM,
   lines,
   itemFit,
@@ -39,6 +41,7 @@ import {
   PAIR,
   pairFit,
   PARK_PICK,
+  PRINT,
   parkPickFit,
   SPACE,
   STORY_CONTENT,
@@ -566,25 +569,36 @@ export function CrayonParkArt({
 }
 
 /** A photo (cover-cropped), or the crayon card when there's none. */
+/**
+ * A checked photo, ready to draw: a data: URL already cut to its box
+ * (render.tsx loadPhoto, by fit.ts photoFit), with its pixel size.
+ */
+export type SlidePhoto = { src: string; width: number; height: number };
+
 function Picture({
-  src,
+  photo,
   width,
   height,
   seed,
   ground,
   sunTop,
+  printAt = "center",
 }: {
-  src: string | null;
+  photo: SlidePhoto | null;
   width: number;
   height: number;
   seed: number;
   ground?: number;
   sunTop?: number;
+  /** Where a print sits: "end" keeps it clear of a label on the left. */
+  printAt?: "center" | "end";
 }) {
-  return src ? (
+  if (photo && isPrint(photo, { width, height }))
+    return <Print photo={photo} width={width} height={height} at={printAt} />;
+  return photo ? (
     // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
     <img
-      src={src}
+      src={photo.src}
       width={width}
       height={height}
       style={{ width, height, objectFit: "cover" }}
@@ -597,6 +611,69 @@ function Picture({
       ground={ground}
       sunTop={sunTop}
     />
+  );
+}
+
+/**
+ * A small photo as a print: kept near its own size (never past fit.ts
+ * PHOTO_MAX_UPSCALE), on a paper mat with an ink edge, tilted and taped
+ * to a crayon-washed board that fills the picture's box.
+ */
+function Print({
+  photo,
+  width,
+  height,
+  at,
+}: {
+  photo: SlidePhoto;
+  width: number;
+  height: number;
+  at: "center" | "end";
+}) {
+  const w = photo.width + 2 * (PRINT.mat + PRINT.border);
+  const h = photo.height + 2 * (PRINT.mat + PRINT.border);
+  return (
+    <div
+      style={{
+        width,
+        height,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: at === "end" ? "flex-end" : "center",
+        paddingRight: at === "end" ? 3 * PRINT.room : 0,
+        background: tint(CRAYONS.yellow, 0.22),
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          position: "relative",
+          transform: "rotate(2deg)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            padding: PRINT.mat,
+            background: CARD,
+            border: `${PRINT.border}px solid ${INK}`,
+            borderRadius: "12px 6px 14px 5px",
+            boxShadow: `6px 8px 0 ${INK}`,
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+          <img
+            src={photo.src}
+            width={photo.width}
+            height={photo.height}
+            style={{ width: photo.width, height: photo.height }}
+          />
+        </div>
+        {/* Taped at two corners, clear of the frame's own tape. */}
+        <Tape left={-34} top={-8} width={110} rotate={-38} />
+        <Tape left={w - 76} top={h - 46} width={110} rotate={-38} />
+      </div>
+    </div>
   );
 }
 
@@ -1736,7 +1813,7 @@ function ParkSlide({
   story,
 }: Where & {
   s: Extract<SlideSpec, { t: "park" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   const w = PARK_PICK.width;
   const credit = !!(photo && s.photo?.credit);
@@ -1765,7 +1842,7 @@ function ParkSlide({
             transform: "rotate(-1.5deg)",
           }}
         >
-          <Picture src={photo} width={w} height={h} seed={1} />
+          <Picture photo={photo} width={w} height={h} seed={1} />
         </div>
         <Tape left={w / 2 - 95} top={-26} />
       </div>
@@ -1821,12 +1898,12 @@ function ParkSlide({
   );
 }
 
-// --- The park post and the Story ---------------------------------------------
+// --- The retired park post, and the Story ---------------------------------------
 
 /**
- * Monday's park post: the checked photo (or the crayon park card) full
- * bleed, a taped crayon label, and the credit only when the photo itself
- * is drawn.
+ * The retired Monday park post (its old rows still draw, and echo): the
+ * checked photo (or the crayon park card) full bleed, a taped crayon
+ * label, and the credit only when the photo itself is drawn.
  */
 function ParkCardSlide({
   s,
@@ -1834,7 +1911,7 @@ function ParkCardSlide({
   story,
 }: {
   s: Extract<SlideSpec, { t: "parkcard" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
   story?: boolean;
 }) {
   if (story) return <ParkCardStory s={s} photo={photo} />;
@@ -1851,7 +1928,7 @@ function ParkCardSlide({
         background: PAPER,
       }}
     >
-      <Picture src={photo} width={FEED.width} height={FEED.height} seed={0} />
+      <Picture photo={photo} width={FEED.width} height={FEED.height} seed={0} />
       {/*
         The label, and the credit SPACE.m under it, as one column on the
         photo's foot. Without a credit the label keeps its place, about
@@ -1960,7 +2037,7 @@ function ParkCardStory({
   photo,
 }: {
   s: Extract<SlideSpec, { t: "parkcard" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   return (
     <div
@@ -1984,7 +2061,7 @@ function ParkCardStory({
         }}
       >
         <Picture
-          src={photo}
+          photo={photo}
           width={STORY.width}
           height={PARKCARD_STORY.picture}
           seed={0}
@@ -2169,7 +2246,7 @@ function StorySlide({
   photo,
 }: {
   s: Extract<SlideSpec, { t: "story" }>;
-  photo: string | null;
+  photo: SlidePhoto | null;
 }) {
   const P = STORY_PICK;
   const fit = storyPickFit(s);
@@ -2223,10 +2300,12 @@ function StorySlide({
             }}
           >
             <Picture
-              src={photo}
+              photo={photo}
               width={P.width}
               height={fit.picture}
               seed={2}
+              // Clear of the "Weekend Pick" tape across the top left.
+              printAt="end"
             />
           </div>
           {/* "Weekend Pick", taped across the picture's corner. */}
@@ -2253,7 +2332,8 @@ function StorySlide({
               flexShrink: 0,
               fontSize: 34,
               color: SOFT,
-              marginTop: SPACE.s,
+              // Clear of the tilted picture's low corner and its shadow.
+              marginTop: STORY_PICK.credit,
             }}
           >
             {s.photo.credit}
@@ -2355,6 +2435,35 @@ export function slideSize(
 
 /** How a slide is drawn: as the feed post's slide, or as a Story frame. */
 export type SlideFrame = "feed" | "story";
+
+/**
+ * The box slide `i`'s photo fills, in px, as the slide will lay it out
+ * (with the photo's credit), or null for a slide with no picture. The
+ * photo is cut for exactly this box (render.tsx loadPhoto).
+ */
+export function photoBox(
+  slides: SlideSpec[],
+  i: number,
+  frame: SlideFrame = "feed",
+): Box | null {
+  const story = frame === "story";
+  const s = story ? storySizes(slides)[i] : slides[i];
+  switch (s?.t) {
+    case "park":
+      return {
+        width: PARK_PICK.width,
+        height: parkPickFit(s, { story, credit: !!s.photo?.credit }).picture,
+      };
+    case "story":
+      return { width: STORY_PICK.width, height: storyPickFit(s).picture };
+    case "parkcard":
+      return story
+        ? { width: STORY.width, height: PARKCARD_STORY.picture }
+        : { width: FEED.width, height: FEED.height };
+    default:
+      return null;
+  }
+}
 
 /**
  * A carousel's slides with their Story-frame type sizes: one body (and
@@ -2471,7 +2580,7 @@ export function Slide({
 }: {
   slides: SlideSpec[];
   i: number;
-  photo: string | null;
+  photo: SlidePhoto | null;
   frame?: SlideFrame;
 }) {
   const story = frame === "story";

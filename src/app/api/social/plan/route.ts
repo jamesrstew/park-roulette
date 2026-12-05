@@ -6,8 +6,8 @@ import { socialPlan } from "@/lib/social/store";
 
 /**
  * The Sunday routine's plan (bearer SOCIAL_TOKEN): the week's slots,
- * the code-picked park-post parks, verified venues, events and parks by ID,
- * breaks, recent posts, the photos still to look at, and the rules.
+ * verified venues, events and parks by ID, breaks, recent posts, the park
+ * photos still to look at (a batch a week), and the rules.
  * ?week_of=YYYY-MM-DD (a Monday) picks a week; default: the coming one.
  */
 export async function GET(req: Request) {

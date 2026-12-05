@@ -403,7 +403,7 @@ export function calmOpener(opener: string, rest: string): string {
 
 /**
  * The caption with its opener: its own first line (right above the
- * headline), or for the park post, the start of the story's paragraph.
+ * headline), or inline, the start of a paragraph (the retired park post's).
  * A caption whose words already greet (a sent issue's preview) gets none.
  * `words`: every word of the post's own, for the exclamation point
  * (default: the lines).

@@ -8,7 +8,7 @@ import { handleDrafts } from "@/lib/social/store";
 export const maxDuration = 300;
 
 /**
- * The Sunday routine hands in Monday's park post and Wednesday's carousel
+ * The Sunday routine hands in Wednesday's and Saturday's carousels
  * (bearer SOCIAL_TOKEN). Each post is validated on its own; a good
  * one is rendered, stored in Blob by hash and queued (replacing a queued
  * post in the same slot). The answer lists each post with its report and,

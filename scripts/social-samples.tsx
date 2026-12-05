@@ -15,7 +15,6 @@ import { ageTags } from "../src/lib/events/ages";
 import type { EventRow } from "../src/lib/events/model";
 import {
   composeEventsWeek,
-  composeParkPost,
   composeStory,
   composeTeaser,
   composeUnpack,
@@ -25,7 +24,11 @@ import { AtHomeDraft, slotFor } from "../src/lib/social/model";
 import { renderFrame } from "../src/lib/social/echo-render";
 import { CATALOG } from "../src/lib/news/catalog";
 import { validateAtHome } from "../src/lib/social/validate";
-import { photosFor, renderPost } from "../src/lib/social/render";
+import {
+  loadSlidePhoto,
+  photosFor,
+  renderPost,
+} from "../src/lib/social/render";
 import { pickWeekEvents, roundupWindow } from "../src/lib/social/roundup";
 
 const out = process.argv[2] ?? "/tmp/social-samples";
@@ -316,15 +319,25 @@ function roundupSample() {
   return composeEventsWeek(pick.events, w, false);
 }
 
-const larkspur: ParkInfo = {
-  slug: "larkspur-park-bend",
-  name: "Larkspur Park",
+const ponderosa: ParkInfo = {
+  slug: "ponderosa-park-bend",
+  name: "Ponderosa Park",
   city: "Bend",
-  address: "1600 SE Reed Market Rd, Bend, OR 97701",
+  address: "225 SE 15th St, Bend, OR 97702",
   status: "active",
   approved: true,
   play: "playground",
-  features: ["accessible", "shade", "picnic", "trail"],
+  features: ["picnic", "shade"],
+};
+const goodrich: ParkInfo = {
+  slug: "goodrich-pasture-park-bend",
+  name: "Goodrich Pasture Park",
+  city: "Bend",
+  address: "NW Shevlin Park Rd, Bend, OR 97703",
+  status: "active",
+  approved: true,
+  play: "playground",
+  features: ["climbing"],
 };
 const harvest: ParkInfo = {
   slug: "harvest-park-bend",
@@ -336,10 +349,28 @@ const harvest: ParkInfo = {
   play: "playground",
   features: ["shade", "picnic"],
 };
-/** Looked at for this sample: a playground, no person visible. */
+/**
+ * Looked at for this sample: a playground, no person visible. The
+ * full-size original (3872 x 2592), as Instagram draws it.
+ */
 const harvestPhoto = {
-  src: "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harvest-Park-11-1024x685.jpg",
-  sha256: "5af5895fc4b874a1caa00e2a8d97bd4c5a68f9ea177ced301b8c68499f25c941",
+  src: "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Harvest-Park-11.jpg",
+  sha256: "2b8f37afa5a4d415a58042812c596021595b255f52c20d90f3a9f2caa019a6a7",
+  credit: "Photo: Bend Park & Recreation District",
+};
+/**
+ * Small photos, drawn as prints. Ponderosa's (640 x 429) shows people at
+ * the shelter, so it would never pass the people check: here only to see
+ * the print at its size. Goodrich's WordPress crop (450 x 300) shows none.
+ */
+const ponderosaPhoto = {
+  src: "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Ponderosa-Picnic-Shelter-Reservation-100921-11-e1710196282625.jpg",
+  sha256: "1aadb3e4abae17d511209d710da661dec11532d2ba57f6113735528f86a6228d",
+  credit: "Photo: Bend Park & Recreation District",
+};
+const goodrichPhoto = {
+  src: "https://www.bendparksandrec.org/wp-content/uploads/2021/06/Goodrich-Park-062521-63-scaled-e1625069303229.jpg",
+  sha256: "ebdc49f2582a678705f7fdaf629181162891c3da033b5c11d23fad1856a8a3c8",
   credit: "Photo: Bend Park & Recreation District",
 };
 
@@ -460,9 +491,7 @@ async function atHomeSample() {
     profiles: new Map(),
     events: new Map(),
     recent: [],
-    planParks: [],
     cooling: new Set(),
-    photoFor: () => null,
     dms: false,
     recentIdeas: [],
   });
@@ -475,34 +504,6 @@ async function atHomeSample() {
 async function main() {
   await mkdir(out, { recursive: true });
   const posts = {
-    park_crayon: composeParkPost(
-      {
-        type: "park_post",
-        park: larkspur.slug,
-        story:
-          "This week we're featuring Larkspur Park, a Bend playground for all abilities. Three play zones sit side by side, at the Larkspur Trail trailhead.",
-        who: "kids of every age and ability, side by side",
-        bring: "mittens, and a snack for the picnic tables",
-        hashtags: ["#BendOregon", "#CentralOregon", "#BendKids"],
-      },
-      larkspur,
-      null,
-      false,
-    ),
-    park_photo: composeParkPost(
-      {
-        type: "park_post",
-        park: harvest.slug,
-        story:
-          "This week we're featuring Harvest Park, a sunny Bend playground for little legs. Slides, shade trees and picnic tables, all close together.",
-        who: "toddlers to big kids",
-        bring: "snacks for the picnic tables",
-        hashtags: ["#BendOregon"],
-      },
-      harvest,
-      harvestPhoto,
-      false,
-    ),
     unpack: composeUnpack(
       {
         type: "unpack",
@@ -568,7 +569,27 @@ async function main() {
       },
     ),
     teaser: composeTeaser(issue, harvest, false),
+    teaser_photo: composeTeaser(issue, harvest, false, [], null, harvestPhoto),
+    teaser_print: composeTeaser(
+      issue,
+      ponderosa,
+      false,
+      [],
+      null,
+      ponderosaPhoto,
+    ),
+    teaser_print_small: composeTeaser(
+      issue,
+      goodrich,
+      false,
+      [],
+      null,
+      goodrichPhoto,
+    ),
     story: composeStory(issue, harvest, false),
+    story_photo: composeStory(issue, harvest, false, harvestPhoto),
+    story_print: composeStory(issue, ponderosa, false, ponderosaPhoto),
+    story_print_small: composeStory(issue, goodrich, false, goodrichPhoto),
     at_home: await atHomeSample(),
     events_week: roundupSample(),
     events_worst: worstSample(),
@@ -590,12 +611,19 @@ async function main() {
         "bytes",
       );
     }
-    // The Story echo: every slide again as a 9:16 Story frame, in order.
+    // The Story echo: every slide again as a 9:16 Story frame, in order,
+    // its photo cut for the Story frame's box.
     if (spec.kind !== "story") {
-      const photos = await photosFor(spec);
       await mkdir(storyOut, { recursive: true });
       for (let i = 0; i < spec.slides.length; i++) {
-        const f = await renderFrame(spec.slides, i, photos[i] ?? null);
+        const s = spec.slides[i];
+        const photo = await loadSlidePhoto(
+          spec.slides,
+          i,
+          "story",
+          "photo" in s ? s.photo : null,
+        );
+        const f = await renderFrame(spec.slides, i, photo);
         const file = `${name}-story-${i + 1}.jpg`;
         await writeFile(join(storyOut, file), f.bytes);
         console.log(file, f.file.width, "x", f.file.height);

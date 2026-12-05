@@ -1,31 +1,39 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { PHOTO_MAX_UPSCALE, photoFit, PRINT } from "@/components/social/fit";
 import { loadPhoto, sha256 } from "./render";
+
+const jpeg = async (width: number, height: number) =>
+  new Uint8Array(
+    await sharp({
+      create: { width, height, channels: 3, background: "#3aa35b" },
+    })
+      .jpeg()
+      .toBuffer(),
+  );
+const BOX = { width: 890, height: 560 };
 
 /** loadPhoto with real JPEG bytes (no render mock): the hash pins the photo. */
 describe("loadPhoto", () => {
   it("draws the photo only when the bytes hash to what the vision check saw", async () => {
-    const bytes = new Uint8Array(
-      await sharp({
-        create: { width: 40, height: 30, channels: 3, background: "#3aa35b" },
-      })
-        .jpeg()
-        .toBuffer(),
-    );
+    const bytes = await jpeg(40, 30);
     const src = "https://www.bendparksandrec.org/x.jpg";
     const fetcher = async () => ({ bytes, type: "image/jpeg" });
     const ok = await loadPhoto(
       { src, sha256: sha256(bytes), credit: null },
+      BOX,
       fetcher,
     );
-    expect(ok).toMatch(/^data:image\/jpeg;base64,/);
+    expect(ok?.src).toMatch(/^data:image\/jpeg;base64,/);
     const swapped = await loadPhoto(
       { src, sha256: "0".repeat(64), credit: null },
+      BOX,
       fetcher,
     );
     expect(swapped).toBeNull();
     const gone = await loadPhoto(
       { src, sha256: sha256(bytes), credit: null },
+      BOX,
       async () => null,
     );
     expect(gone).toBeNull();
@@ -33,10 +41,70 @@ describe("loadPhoto", () => {
     expect(
       await loadPhoto(
         { src, sha256: sha256(junk), credit: null },
+        BOX,
         async () => ({ bytes: junk, type: "image/jpeg" }),
       ),
     ).toBeNull();
-    expect(await loadPhoto(null)).toBeNull();
+    expect(await loadPhoto(null, BOX)).toBeNull();
+  });
+
+  it("cuts a big photo to exactly its box, and keeps a small one a print", async () => {
+    const load = async (w: number, h: number) => {
+      const bytes = await jpeg(w, h);
+      const got = await loadPhoto(
+        { src: "https://x.test/p.jpg", sha256: sha256(bytes), credit: null },
+        BOX,
+        async () => ({ bytes, type: "image/jpeg" }),
+      );
+      const meta = await sharp(
+        Buffer.from(got!.src.split(",")[1], "base64"),
+      ).metadata();
+      return { got: got!, meta };
+    };
+    // A full-size original: down to the box, never the old 1600 px.
+    const big = await load(3872, 2592);
+    expect([big.got.width, big.got.height]).toEqual([890, 560]);
+    expect([big.meta.width, big.meta.height]).toEqual([890, 560]);
+    // Ponderosa's 640 x 429: a print no bigger than 1.15x its pixels.
+    const small = await load(640, 429);
+    expect(small.got.width).toBeLessThan(BOX.width);
+    expect(small.got.width / 640).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
+    expect([small.meta.width, small.meta.height]).toEqual([
+      small.got.width,
+      small.got.height,
+    ]);
+  });
+});
+
+describe("photoFit", () => {
+  it("covers the box up to 1.15x, and prints anything smaller", () => {
+    // WordPress's 1024 copy in the Story echo's 890 x 760 box: 1.11x.
+    expect(
+      photoFit({ width: 1024, height: 685 }, { width: 890, height: 760 }),
+    ).toEqual({ mode: "cover", width: 890, height: 760 });
+    // The same copy full bleed in 1080 x 1350: about 2x, so a print.
+    const card = photoFit(
+      { width: 1024, height: 685 },
+      { width: 1080, height: 1350 },
+    );
+    expect(card.mode).toBe("print");
+    expect(card.width / 1024).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
+    // Farewell Bend's 1278 x 855 covers the teaser's box.
+    expect(photoFit({ width: 1278, height: 855 }, BOX).mode).toBe("cover");
+    // The print, its mat and its room always fit inside the box.
+    for (const src of [
+      { width: 640, height: 429 },
+      { width: 640, height: 480 },
+      { width: 450, height: 300 },
+      { width: 300, height: 900 },
+    ]) {
+      const f = photoFit(src, BOX);
+      expect(f.mode).toBe("print");
+      const edge = 2 * (PRINT.mat + PRINT.border + PRINT.room);
+      expect(f.width + edge).toBeLessThanOrEqual(BOX.width);
+      expect(f.height + edge).toBeLessThanOrEqual(BOX.height);
+      expect(f.width / src.width).toBeLessThanOrEqual(PHOTO_MAX_UPSCALE);
+    }
   });
 });
 

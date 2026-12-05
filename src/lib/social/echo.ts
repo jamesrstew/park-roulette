@@ -192,7 +192,9 @@ async function drawFrame(
   const ref = named
     ? framePhoto(spec, i, verdicts ?? (await verdictsFor([named.src])))
     : null;
-  const photo = ref ? await (await render()).loadPhoto(ref) : null;
+  const photo = ref
+    ? await (await render()).loadSlidePhoto(spec.slides, i, "story", ref)
+    : null;
   const E = await echoRender();
   const file = await E.storeFrame(await E.renderFrame(spec.slides, i, photo));
   return {

@@ -295,21 +295,6 @@ export const FAMILIARITY_GUIDANCE = {
     "Unknown this time (null): neutral words. Name it plainly; don't introduce it, and don't assume everyone's been.",
 } as const;
 
-/**
- * The Instagram park post's guidance (rules.familiarity). The park post
- * refuses events, days and superlatives, so nothing about this weekend,
- * what changed or the drive.
- */
-export const SOCIAL_FAMILIARITY_GUIDANCE = {
-  staple: `A local staple. Lead with the trait that fits this season. No setup, no introduction. ${NO_TEMPLATES}`,
-  known:
-    "Known around town. Name it plainly. A one-clause pointer to where it is (its neighborhood trait) is fine.",
-  discovery:
-    "Less well known: you may introduce it. Say where it is (its neighborhood trait) and what it has. Never hidden gem.",
-  unknown:
-    "Unknown this time (null): neutral words. Name it plainly; don't introduce it, and don't assume everyone's been.",
-} as const;
-
 // --- The checkers' rule --------------------------------------------------
 
 type PhraseRule = { re: RegExp; unless?: RegExp };

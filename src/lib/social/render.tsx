@@ -4,7 +4,14 @@ import { put } from "@vercel/blob";
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { handFont } from "@/components/me/og-card";
-import { Slide, type SlideFrame, slideSize } from "@/components/social/Slides";
+import { type Box, photoFit } from "@/components/social/fit";
+import {
+  photoBox,
+  Slide,
+  type SlideFrame,
+  type SlidePhoto,
+  slideSize,
+} from "@/components/social/Slides";
 import { fetchImage } from "@/lib/news/fetcher";
 import {
   mediaPath,
@@ -47,27 +54,60 @@ type PhotoFetcher = (
 const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
 
 /**
- * A checked photo as a data: URL for the slide, or null. The bytes must
- * hash to what the vision check looked at; anything else (a swapped file,
- * a failed fetch, bytes sharp can't read) draws the crayon card instead.
+ * A checked photo cut for the box it fills on the slide, as a data: URL
+ * with its size, or null. The bytes must hash to what the vision check
+ * looked at; anything else (a swapped file, a failed fetch, bytes sharp
+ * can't read) draws the crayon card instead.
+ *
+ * The photo is cut once here, from the full file, to exactly the pixels
+ * the slide draws (fit.ts photoFit): cropped to cover the box when that
+ * needs at most a 1.15x enlargement, else kept near its own size as a
+ * print. The slide then draws it 1:1, so it's never upscaled twice.
  */
 export async function loadPhoto(
   ref: PhotoRef | null,
+  box: Box,
   fetcher: PhotoFetcher = fetchPhoto,
-): Promise<string | null> {
+): Promise<SlidePhoto | null> {
   if (!ref) return null;
   const got = await fetcher(ref.src).catch(() => null);
   if (!got || sha256(got.bytes) !== ref.sha256) return null;
   try {
+    // The size we see: EXIF orientations 5 to 8 turn it a quarter.
+    const meta = await sharp(got.bytes).metadata();
+    if (!meta.width || !meta.height) return null;
+    const turned = (meta.orientation ?? 1) >= 5;
+    const fit = photoFit(
+      turned
+        ? { width: meta.height, height: meta.width }
+        : { width: meta.width, height: meta.height },
+      box,
+    );
     const jpg = await sharp(got.bytes)
       .rotate()
-      .resize({ width: 1600, withoutEnlargement: true })
+      .resize({ width: fit.width, height: fit.height, fit: "cover" })
       .jpeg({ quality: 86 })
       .toBuffer();
-    return `data:image/jpeg;base64,${jpg.toString("base64")}`;
+    return {
+      src: `data:image/jpeg;base64,${jpg.toString("base64")}`,
+      width: fit.width,
+      height: fit.height,
+    };
   } catch {
     return null;
   }
+}
+
+/** Slide `i`'s photo, cut for the box that slide (or its Story frame) draws. */
+export async function loadSlidePhoto(
+  slides: SlideSpec[],
+  i: number,
+  frame: SlideFrame,
+  ref: PhotoRef | null,
+  fetcher?: PhotoFetcher,
+): Promise<SlidePhoto | null> {
+  const box = photoBox(slides, i, frame);
+  return box ? loadPhoto(ref, box, fetcher) : null;
 }
 
 /**
@@ -77,7 +117,7 @@ export async function loadPhoto(
 export async function slidePng(
   slides: SlideSpec[],
   i: number,
-  photo: string | null,
+  photo: SlidePhoto | null,
   frame: SlideFrame = "feed",
 ): Promise<Buffer> {
   const res = new ImageResponse(
@@ -99,12 +139,12 @@ export async function toJpeg(pngBytes: Buffer): Promise<Buffer> {
 export type Rendered = { bytes: Buffer; file: MediaFile };
 
 /**
- * Every slide of a post as a JPEG. `photos` are the data: URLs the caller
- * already loaded (loadPhoto), one per slide, null for the crayon card.
+ * Every slide of a post as a JPEG. `photos` are the photos the caller
+ * already loaded (photosFor), one per slide, null for the crayon card.
  */
 export async function renderPost(
   spec: PostSpec,
-  photos: (string | null)[] = [],
+  photos: (SlidePhoto | null)[] = [],
 ): Promise<Rendered[]> {
   const out: Rendered[] = [];
   for (let i = 0; i < spec.slides.length; i++) {
@@ -125,15 +165,18 @@ export async function renderPost(
   return out;
 }
 
-/** The photo each slide names, loaded once per photo. */
-export async function photosFor(spec: PostSpec): Promise<(string | null)[]> {
-  const cache = new Map<string, Promise<string | null>>();
+/** The photo each slide names, cut for its box, loaded once per photo and box. */
+export async function photosFor(
+  spec: PostSpec,
+): Promise<(SlidePhoto | null)[]> {
+  const cache = new Map<string, Promise<SlidePhoto | null>>();
   return Promise.all(
-    spec.slides.map((s) => {
+    spec.slides.map((s, i) => {
       const ref = "photo" in s ? s.photo : null;
-      if (!ref) return null;
-      const key = `${ref.src}#${ref.sha256}`;
-      if (!cache.has(key)) cache.set(key, loadPhoto(ref));
+      const box = photoBox(spec.slides, i);
+      if (!ref || !box) return null;
+      const key = `${ref.src}#${ref.sha256}#${box.width}x${box.height}`;
+      if (!cache.has(key)) cache.set(key, loadPhoto(ref, box));
       return cache.get(key)!;
     }),
   );

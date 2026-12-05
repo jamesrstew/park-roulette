@@ -3,7 +3,7 @@
  * redrawQueued): its stored draft is validated again against today's
  * facts, drawn again, and, with --apply, its spec, media and caption are
  * replaced in place while it's still queued (never once the publisher has
- * claimed it). Writer posts only (park post, Unpack, at home).
+ * claimed it). Writer posts only (Unpack, at home).
  *
  * Dry run (the default): nothing is stored or uploaded. The new slides go
  * to --out (default /tmp/redraw-<id>) with the caption, for review.
