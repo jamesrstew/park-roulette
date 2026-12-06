@@ -417,7 +417,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(await news.refuseNewsItem(1, null)).toMatchObject({
       ok: false,
       error: expect.stringMatching(
-        /^Too late: it left the queue at the 7 am run/,
+        /^Too late: it's publishing \(since \d{1,2}:\d{2} [ap]m\)/,
       ),
     });
   });
@@ -630,6 +630,182 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     ]);
   });
 
+  it("a refusal survives a re-hand-in, and the old email's links act on the live post", async () => {
+    await queued();
+    const keys = (
+      (await store.postById(1))!.spec as PostSpec
+    ).facts.news!.items.map((it) => it.key!);
+    expect(await news.refuseNewsItem(1, keys[0])).toEqual({ ok: true });
+    // The routine hands the same stories in again an hour later.
+    const r = await news.handleNewsDraft(
+      draft(),
+      new Date("2026-12-06T23:00:00Z"),
+      { store: true, deps: deps() },
+    );
+    expect(r.status).toBe(200);
+    const id = (r.body as { id: number }).id;
+    expect(id).toBe(2);
+    const spec = ((await store.postById(2))!.spec as PostSpec).facts.news!;
+    // The refused story never comes back: the next one leads.
+    expect(spec.items.map((it) => it.headline)).toEqual([
+      "Juniper Park playground closes for work",
+      "Pine Nursery Park playground closes for work",
+    ]);
+    const post = (await store.postById(2))!;
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toBeNull();
+    // Backup 2's link in the first email still vetoes it, on the live row.
+    expect(await news.refuseNewsItem(1, keys[2])).toEqual({ ok: true });
+    expect(
+      ((await store.postById(2))!.spec as PostSpec).facts.news!.items[1]
+        .refused,
+    ).toBe(true);
+    // A refused story that isn't in the live post: the newest email has it.
+    expect(await news.refuseNewsItem(1, keys[0])).toEqual({
+      ok: false,
+      error: "This preview was replaced; use the newest email.",
+    });
+    // A routine that changed the key (same page, same headline) can't bring
+    // it back either.
+    expect(
+      news.sameCandidate(
+        {
+          key: "aaaaaaaaaaaa",
+          headline: "Harmon Park playground closes for work!",
+          source: { name: "", url: `${BASE}news-0`, quotes: [] },
+        },
+        {
+          key: keys[0],
+          headline: "Harmon Park playground closes for work",
+          source: { name: "", url: `${BASE}news-0/`, quotes: [] },
+        },
+      ),
+    ).toBe(true);
+    // Every story refused: a hand-in of only those is refused.
+    const only = { ...draft(0), story: story(0) };
+    expect(
+      (
+        await news.handleNewsDraft(only, new Date("2026-12-07T00:00:00Z"), {
+          store: true,
+          deps: deps(),
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it("the veto stops a post being made until its post container exists", async () => {
+    await queued();
+    await q("update social_posts set status = 'creating'");
+    expect(await news.refuseNewsItem(1, null)).toEqual({
+      ok: true,
+      note: "Stopped before it went up.",
+    });
+    expect((await q("select status from social_posts"))[0].status).toBe(
+      "skipped",
+    );
+    // The story alone, while it's being made: skipped too.
+    await q("update social_posts set status = 'creating', reason = null");
+    const key = ((await store.postById(1))!.spec as PostSpec).facts.news!
+      .items[0].key!;
+    expect(await news.refuseNewsItem(1, key)).toEqual({
+      ok: true,
+      note: "Stopped before it went up.",
+    });
+    expect((await q("select status from social_posts"))[0].status).toBe(
+      "skipped",
+    );
+    // With its post container made, it's too late, and says when.
+    await q(
+      "update social_posts set status = 'creating', container_id = 'C1', spec = jsonb_set(spec, '{facts,news,items,0,refused}', 'false')",
+    );
+    const late = await news.refuseNewsItem(1, null);
+    expect(late.ok).toBe(false);
+    expect(late.ok ? "" : late.error).toMatch(
+      /^Too late: it's creating \(since \d{1,2}:\d{2} [ap]m\)/,
+    );
+  });
+
+  it("a veto while the slides go up stops the post container", async () => {
+    await settings.setSocialSettings({ enabled: true, dryRun: false });
+    process.env.VERCEL_ENV = "production";
+    process.env.IG_ACCESS_TOKEN = "test-token";
+    process.env.IG_USER_ID = "17841400000000";
+    try {
+      await queued();
+      let vetoed = false;
+      const metaVeto = async (u: RequestInfo | URL, init?: RequestInit) => {
+        const res = await meta(u, init);
+        if (!vetoed && init?.method === "POST") {
+          vetoed = true;
+          // The story's refusal lands mid-run (its status not yet moved):
+          // the re-read before the post container sees it.
+          await q(
+            "update social_posts set spec = jsonb_set(spec, '{facts,news,items,0,refused}', 'true')",
+          );
+        }
+        return res;
+      };
+      vi.stubGlobal("fetch", metaVeto);
+      const r = await store.runSocial(MONDAY, {
+        fetchImpl: metaVeto as typeof fetch,
+        newsFetch: fetchStub,
+      });
+      expect(r.notes.join(" ")).toMatch(/1: no longer creating/);
+      expect(calls.some((c) => c.body.get("media_type") === "CAROUSEL")).toBe(
+        false,
+      );
+      expect((await q("select status from social_posts"))[0].status).toBe(
+        "skipped",
+      );
+      // Its slides already up from an earlier run, its story refused
+      // since: the read just before the post container stops it.
+      await q(
+        `update social_posts set status = 'creating', reason = null, child_ids = array['c1','c2','c3'], spec = jsonb_set(spec, '{facts,news,items,0,refused}', 'true')`,
+      );
+      calls.length = 0;
+      vetoed = true;
+      const r2 = await store.runSocial(new Date("2026-12-07T15:10:00Z"), {
+        fetchImpl: metaVeto as typeof fetch,
+        newsFetch: fetchStub,
+      });
+      expect(r2.notes.join(" ")).toMatch(/1: no longer creating/);
+      expect(calls.some((c) => c.body.get("media_type") === "CAROUSEL")).toBe(
+        false,
+      );
+      expect((await q("select status from social_posts"))[0].status).toBe(
+        "skipped",
+      );
+    } finally {
+      await settings.setSocialSettings({ dryRun: true });
+      delete process.env.VERCEL_ENV;
+      delete process.env.IG_ACCESS_TOKEN;
+      delete process.env.IG_USER_ID;
+    }
+  });
+
+  it("a pinned story whose day passed comes off quietly", async () => {
+    await queued();
+    await q(
+      "update social_posts set status = 'published', published_at = '2026-12-07T15:31:00Z'",
+    );
+    alerts.length = 0;
+    expect(
+      await news.bendNewsPinCheck(new Date("2026-12-12T17:00:00Z"), fetchStub),
+    ).toEqual(["1: still pinned"]);
+    // Dec 19: it ran through Dec 18.
+    expect(
+      await news.bendNewsPinCheck(new Date("2026-12-19T17:00:00Z"), fetchStub),
+    ).toEqual([]);
+    await q(
+      'update social_posts set slot_date = \'2026-12-14\', spec = jsonb_set(spec, \'{facts,news,items,0,when}\', \'{"kind":"until","to":"2026-12-15"}\')',
+    );
+    expect(
+      await news.bendNewsPinCheck(new Date("2026-12-16T17:00:00Z"), fetchStub),
+    ).toEqual(["1: unpinned (date passed)"]);
+    const [row] = await q("select spec from social_posts");
+    expect((row.spec as PostSpec).facts.news?.unpinned).toBe("date passed");
+    expect(alerts.some((a) => /unpinned/.test(a.subject))).toBe(false);
+  });
+
   it("unpins the week's story once a day if its page stops holding it", async () => {
     await queued();
     await q(
@@ -653,6 +829,15 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(
       await news.bendNewsPinCheck(new Date("2026-12-10T17:00:00Z"), fetchStub),
     ).toEqual([]);
+    // Unpinned for something that isn't plans changing (a banned word in
+    // the page's opening): off the pin, but no email.
+    await q("update social_posts set spec = spec #- '{facts,news,unpinned}'");
+    alerts.length = 0;
+    pages[`${BASE}news-0/`] = `Police news. ${quote(0)} More text.`;
+    expect(
+      await news.bendNewsPinCheck(new Date("2026-12-11T17:00:00Z"), fetchStub),
+    ).toEqual(["1: unpinned"]);
+    expect(alerts.some((a) => /unpinned/.test(a.subject))).toBe(false);
   });
 
   it("the plan reads each source's front page: walled, moved, empty or fine", async () => {

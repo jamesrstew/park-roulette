@@ -45,8 +45,10 @@ const CHROME_PART =
  * Only a list of sibling stories ("Related News", "More Stories"), never a
  * project page's own "Latest updates".
  */
+/** Headings read for their sections, at most (a page has dozens). */
+const MAX_HEADINGS = 400;
 const MORE_NEWS =
-  /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*)*(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles)\s*(?:<[^>]+>\s*)*<\/h[1-6]>/i;
+  /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*){0,6}(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles)\s*(?:<[^>]+>\s*){0,6}<\/h[1-6]>/i;
 
 function attr(attrs: string, name: string): string {
   const m = new RegExp(
@@ -281,10 +283,21 @@ export function mainPage(html: string, url?: string): MainPage {
   const main = pageText(body);
   // Where each heading starts in the main content: a date's year comes
   // from its own section ("2026-27 Calendar"), not elsewhere on the page.
+  // One pass, linear even on broken HTML: a heading inside the last one
+  // is skipped, one with no close ends the scan, and there are at most
+  // MAX_HEADINGS.
   const headAt: number[] = [];
+  const lower = body.toLowerCase();
   let from = 0;
-  for (const h of body.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)) {
-    const text = pageText(h[1]);
+  let closed = 0;
+  for (const h of body.matchAll(/<h([1-6])\b[^>]*>/gi)) {
+    if (headAt.length >= MAX_HEADINGS) break;
+    if (h.index < closed) continue;
+    const start = h.index + h[0].length;
+    const end = lower.indexOf(`</h${h[1]}`, start);
+    if (end < 0) break;
+    closed = end;
+    const text = pageText(body.slice(start, end));
     const at = text ? main.indexOf(text, from) : -1;
     if (at < 0) continue;
     headAt.push(at);

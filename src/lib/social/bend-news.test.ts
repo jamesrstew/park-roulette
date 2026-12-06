@@ -11,6 +11,7 @@ import {
   BendNewsDraft,
   captionLead,
   composeBendNews,
+  DATE_PASSED,
   echoSlides,
   headlineWords,
   itemWordProblems,
@@ -1110,5 +1111,43 @@ describe("round 4: sources", () => {
     const late = { previewedAt: "2026-12-07T15:10:00Z" };
     expect(previewSeen(late, pa, at("2026-12-07T15:40:00Z"))).toBe(false);
     expect(previewSeen(late, pa, at("2026-12-07T16:10:00Z"))).toBe(true);
+  });
+});
+
+describe("round 5: the post page after a re-check", () => {
+  it("says plans changed when the story stopped holding, not when its day passed", () => {
+    const spec = composeBendNews(regItem(), { slotDate: SLOT });
+    const at = (unpinned?: string) =>
+      newsView(
+        {
+          ...spec,
+          facts: { ...spec.facts, news: { ...spec.facts.news!, unpinned } },
+        },
+        SLOT,
+      )!.plansChanged;
+    expect(at()).toBe(false);
+    expect(at(DATE_PASSED)).toBe(false);
+    expect(at('https://x/ now says "canceled".')).toBe(true);
+  });
+});
+
+describe("round 5: the chip's time", () => {
+  it("is printed to the minute and a.m./p.m.", () => {
+    const probs = (time: string) =>
+      itemWordProblems(
+        BendNewsDraft.parse({
+          type: "bend_news",
+          week_of: SLOT,
+          story: {
+            ...draftOf(regItem()),
+            when: { kind: "on", from: "2026-12-08", time },
+          },
+        }).story,
+        0,
+        { month: 12, sourceName: "Bend Park & Recreation District" },
+      ).join(" ");
+    expect(probs("6 pm")).toMatch(/when\.time: no quote prints 6 pm/);
+    expect(probs("6:45 am")).toMatch(/when\.time: no quote prints 6:45 am/);
+    expect(probs("6 am")).not.toMatch(/when\.time/);
   });
 });

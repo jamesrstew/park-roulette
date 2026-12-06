@@ -9,6 +9,7 @@ import {
   type FactsInput,
   hasSubstance,
   moreChanges,
+  newsTimeIn,
   placeProblem,
   quotePrintsDate,
   seriousChange,
@@ -561,5 +562,69 @@ describe("words that are the story for its topic (round 4)", () => {
       /Dec 8 isn't a Monday/,
     );
     expect(claimProblems("Sign-ups open Dec 8 (Tuesday).", w)).toEqual([]);
+  });
+});
+
+describe("the final review's probes (round 5)", () => {
+  const q = [
+    "Registration for winter swim lessons opens Tuesday, December 8 at 6:00 a.m. for ages 6-12. Lessons cost $45 per child.",
+  ];
+  const w = { when: { kind: "on" as const, from: "2026-12-08" }, quotes: q };
+  const p = (s: string) => claimProblems(s, w).join(" ");
+  it("a time matches to the hour, minute and a.m./p.m.", () => {
+    expect(p("Sign-ups open Dec 8 at 6 pm.")).toMatch(/"6 pm" isn't printed/);
+    expect(p("Sign-ups open at 6:45 am.")).toMatch(/"6:45 am" isn't printed/);
+    expect(p("Sign-ups open at 18:00.")).toMatch(/"18:00" isn't printed/);
+    expect(p("Sign-ups open at 6 am.")).toBe("");
+    expect(p("Sign-ups open at 6:00 AM.")).toBe("");
+    expect(p("Sign-ups open at 6 in the morning.")).toBe("");
+    expect(newsTimeIn("Open 4:00-6:00 p.m. daily", "6 pm")).toBe(true);
+    expect(newsTimeIn("Open 4:00-6:00 p.m. daily", "4 am")).toBe(false);
+    expect(newsTimeIn("Open at noon", "12 pm")).toBe(true);
+    expect(newsTimeIn("Doors at 18:00", "6 pm")).toBe(true);
+  });
+  it("a price's group on either side of it", () => {
+    expect(p("Lessons cost $45 for adults.")).toMatch(
+      /"\$45" isn't in your quotes for adults/,
+    );
+    expect(p("Lessons cost $45 per child.")).toBe("");
+  });
+  it("dates as words, never numbers or days relative to now", () => {
+    expect(p("Sign-ups open 12/9 at 6 am.")).toMatch(/"12\/9": write a date/);
+    expect(p("Sign-ups open the 9th at 6 am.")).toMatch(/"the 9th"/);
+    expect(p("Sign-ups open tomorrow at 6 am.")).toMatch(/"tomorrow"/);
+    expect(p("It starts next Tuesday.")).toMatch(/"next Tuesday"/);
+    expect(p("Come this weekend.")).toMatch(/"this weekend"/);
+  });
+  it("ages, counts and money words, as the quotes print them", () => {
+    expect(p("Lessons for ages 2-4.")).toMatch(/age 2 isn't an age/);
+    expect(p("For 6- to 12-year-olds.")).toBe("");
+    expect(p("For kids under 5.")).toMatch(/age 5 isn't an age/);
+    expect(p("Lessons are 45 bucks per kid.")).toMatch(
+      /"bucks" isn't in your quotes/,
+    );
+    expect(p("Classes are half price.")).toMatch(/"half price"/);
+    expect(p("There are 500 spots.")).toMatch(/"500 spots" isn't printed/);
+    expect(p("Lessons cost $45 per child, 2 per week.")).toMatch(
+      /"2" isn't printed in one quote sentence/,
+    );
+  });
+});
+
+describe("round 5: what our words may count", () => {
+  it("each price keeps to its own group, past a comma or an and", () => {
+    const q = [
+      "The fee for an Adult (19-64) is $10.00; and Youth (3-18) fee is $8.00.",
+    ];
+    const w = { when: { kind: "as_of" as const }, quotes: q };
+    expect(claimProblems("Youth pay $8, and adults pay $10.", w)).toEqual([]);
+  });
+  it("a number with what it counts, in one sentence", () => {
+    const q = ["About 500 people came last year. Only 20 spots are left."];
+    const w = { when: { kind: "as_of" as const }, quotes: q };
+    expect(claimProblems("There are 500 spots.", w).join(" ")).toMatch(
+      /"500 spots" isn't printed in one quote sentence with "spot"/,
+    );
+    expect(claimProblems("There are 20 spots left.", w)).toEqual([]);
   });
 });

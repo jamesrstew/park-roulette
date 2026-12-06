@@ -8,6 +8,9 @@ import { socialOk } from "@/lib/social/settings";
  * never a source), the primary sources we accept, recent news to avoid,
  * and the rules (lib/social/bend-news.ts).
  */
+/** Reading every source's front page takes a while (each has its own budget). */
+export const maxDuration = 120;
+
 export async function GET(req: Request) {
   if (!socialOk(req)) return nope();
   return json(await newsPlan(new Date()));

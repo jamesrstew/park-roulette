@@ -2309,6 +2309,27 @@ async function createStep(
     notes.push(`${post.id}: no longer queued`);
     return;
   }
+  // It moved on, or James refused its story while it was being made: a
+  // refused one is skipped here (nothing of it is public before publish).
+  const stop = async () => {
+    const done = await db
+      .update(socialPosts)
+      .set({
+        status: "skipped",
+        reason: "James said don't post this one (stopped before it went up).",
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(socialPosts.id, post.id),
+          eq(socialPosts.status, "creating"),
+          sql`${socialPosts.spec} #>> '{facts,news,items,0,refused}' = 'true'`,
+        ),
+      )
+      .returning({ id: socialPosts.id });
+    if (done.length) expireSocial();
+    notes.push(`${post.id}: no longer creating`);
+  };
   const final = await publishCaption(post, {
     // Fresh answers (each post publishes once), within a small budget.
     discover: (h) => businessDiscovery(h, o),
@@ -2336,30 +2357,26 @@ async function createStep(
             o,
           ),
         );
-      if (!(await movePost(post.id, "creating", { childIds }))) {
-        notes.push(`${post.id}: no longer creating`);
-        return;
-      }
+      if (!(await movePost(post.id, "creating", { childIds }))) return stop();
     }
-    // Read its status again right before the container that can publish.
+    // Read its status again right before the container that can publish,
+    // and its story: James's veto works until this moment.
     const [still] = await db
-      .select({ status: socialPosts.status })
+      .select({
+        status: socialPosts.status,
+        refused: sql<boolean>`coalesce(${socialPosts.spec} #>> '{facts,news,items,0,refused}', 'false') = 'true'`,
+      })
       .from(socialPosts)
       .where(eq(socialPosts.id, post.id));
-    if (still?.status !== "creating") {
-      notes.push(`${post.id}: no longer creating`);
-      return;
-    }
+    if (still?.status !== "creating" || still.refused) return stop();
     const containerId = await createContainer(
       plan.parent.kind === "carousel"
         ? { kind: "carousel", children: childIds, caption: plan.parent.caption }
         : plan.parent,
       o,
     );
-    if (!(await movePost(post.id, "creating", { containerId, reason: null }))) {
-      notes.push(`${post.id}: no longer creating`);
-      return;
-    }
+    if (!(await movePost(post.id, "creating", { containerId, reason: null })))
+      return stop();
     notes.push(`${post.id}: container ${containerId}`);
   } catch (e) {
     const err = e as GraphError;

@@ -85,7 +85,7 @@ Then add **up to 3 backups**, best first. On Monday morning the app re-reads the
 
 - If the page changed in a way that breaks the story (a quote gone, "postponed" or "canceled" added, a new "updated" next to it), the first backup that still holds is posted instead. Without one, the week is skipped.
 - If the page simply doesn't answer (a timeout, a 5xx, a bot check), it tries again on the next run. A page that now redirects to another site is final: the next backup goes.
-- If James said "Don't post this one" about the story, the first backup he didn't refuse goes instead.
+- If James said "Don't post this one" about the story, the first backup he didn't refuse goes instead. His "no" sticks for that Monday: a new hand-in can't bring back a story he refused (same key, or the same page and headline), and if every story you hand in was refused, the hand-in gets a 409.
 
 Backups follow every rule below. A backup that fails is dropped (you'll see a warning), and the story still goes.
 
@@ -106,10 +106,14 @@ The post is `{"type": "bend_news", "week_of": "<plan.week_of>", "story": {...}, 
   - No 6 words in a row from the source page: the quotes carry their words, and the slides carry ours.
 - **What your words may claim** (all of them: headline, `what`, details):
   - every date or weekday is the story's own, or one your quotes print, and a weekday beside a date ("Tue, Dec 8") is that date's own;
-  - every clock time is printed in the same sentence or listing line as the story's date (for an `as_of` story, its dated line). "Juniper ...: open at 5:30 a.m." beside "District Office: ... 6:00 a.m. (Dec. 8 only)" doesn't back "5:30 am on Dec 8";
-  - a price or "free" is printed in one quote sentence for the same people or thing (kids, adults, rentals, admission, lessons), and each group you name needs its own ("Kids and adults pay $10" needs both). Kids carry the ages the page gives: "Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free". "Youth pay $8" can use the page's own word for the group;
+  - every clock time is printed, to the minute and a.m. or p.m. ("6 am" is "6:00 a.m.", never "6 p.m."), in the same sentence or listing line as the story's date (for an `as_of` story, its dated line). "Juniper ...: open at 5:30 a.m." beside "District Office: ... 6:00 a.m. (Dec. 8 only)" doesn't back "5:30 am on Dec 8";
+  - a price or "free" is printed in one quote sentence for the same people or thing named beside it (kids, adults, rentals, admission, lessons), and each group you name needs its own ("Kids and adults pay $10" needs both). Kids carry the ages the page gives: "Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free". "Youth pay $8" can use the page's own word for the group;
   - "every Tuesday", "weekly" and "daily" only when a quote says so;
   - a place you name with a date ("at The Pavilion on Friday") is printed with that date in one quote sentence;
+  - dates are words ("Dec 9"), never "12/9", "tomorrow", "this weekend", "next Tuesday" or "the 9th";
+  - every age you give ("ages 6-12", "under 3", "6- to 12-year-olds") is an age a quote gives;
+  - every other number is printed in one quote sentence with what it counts ("500 spots" needs "500" and "spots" together);
+  - "bucks", "half price" and "percent off" only when the page prints them;
   - numbers are digits ("2 weeks", never "two weeks"; "borrow one" is fine).
 - `when`: one of these:
   - `{"kind":"on"|"starts"|"by","from":"YYYY-MM-DD","time":"6 am"}`. `time` is optional and must be printed in a quote. The detail chip reads "Sign-ups open Tue, Dec 8 · 6 am", and slide 1's "Opens Tue, Dec 8 · 6 am" (code picks the verb from the topic).

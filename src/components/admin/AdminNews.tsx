@@ -378,8 +378,10 @@ function StopNews({ id, itemKey }: { id: number; itemKey?: string }) {
           start(async () => {
             setError(null);
             const r = await stopNewsPost(id, itemKey);
-            if (r.ok) setDone(true);
-            else setError(r.error);
+            if (r.ok) {
+              setDone(true);
+              if ("note" in r && r.note) setError(r.note);
+            } else setError(r.error);
           })
         }
       >

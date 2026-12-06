@@ -82,7 +82,7 @@ export async function setReelsModeAction(mode: string): Promise<ActionResult> {
 export async function stopNewsPostAction(
   id: number,
   key?: string,
-): Promise<ActionResult> {
+): Promise<ActionResult & { note?: string }> {
   try {
     await requireAdmin();
     const n = z.number().int().positive().parse(id);
@@ -95,7 +95,7 @@ export async function stopNewsPostAction(
     const r = await refuseNewsItem(n, k ?? null);
     if (!r.ok) return { ok: false, error: r.error };
     refresh();
-    return { ok: true };
+    return { ok: true, ...(r.note ? { note: r.note } : {}) };
   } catch (e) {
     return fail("stopNewsPost", e);
   }

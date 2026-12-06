@@ -24,6 +24,9 @@ import {
   type NewsReport,
   healthUrl,
   newsRules,
+  DATE_PASSED,
+  PLANS_CHANGED,
+  whenProblem,
   sourceHealth,
   PREVIEW_BY_MIN,
   PREVIEW_LEAD_MIN,
@@ -200,12 +203,22 @@ export async function newsDeps(
  * parallel): which ones read, and which are walled, moved, empty or too
  * big this week, so the routine doesn't spend its tries on them.
  */
+/** How long one source's front page may take, in the plan. */
+const SOURCE_BUDGET_MS = 20_000;
+
 export async function sourcesHealth(
   fetch: (url: string) => Promise<NewsPage> = newsFetch,
 ): Promise<Map<string, ReturnType<typeof sourceHealth>>> {
   const read = await Promise.all(
     NEWS_SOURCES.map(async (s) => {
-      const page = await fetch(healthUrl(s)).catch(() => null);
+      // Each source gets 20 seconds at most; a slow one reads as unreachable.
+      const page = await Promise.race([
+        fetch(healthUrl(s)).catch(() => null),
+        new Promise<null>((r) => {
+          const t = setTimeout(() => r(null), SOURCE_BUDGET_MS);
+          t.unref?.();
+        }),
+      ]);
       return [s.host, sourceHealth(page)] as const;
     }),
   );
@@ -359,6 +372,19 @@ export async function handleNewsDraft(
   );
   if (!r.ok || !r.spec || !store)
     return { status: r.ok ? 200 : 422, body: { ...r, stored: false } };
+  // A hand-in never brings back a story James refused this week.
+  const kept = await keepRefusals(r.spec, slotDate, draft.hashtags);
+  if (!kept)
+    return {
+      status: 409,
+      body: {
+        ...r,
+        stored: false,
+        error:
+          "James said don't post every one of these stories this week (the preview's veto). Pick others, or stop.",
+      },
+    };
+  r.spec = kept;
   const R = await render();
   const media = await R.storeMedia(await R.renderPost(r.spec));
   const id = await upsertPost({
@@ -701,7 +727,7 @@ export function previewText(
   });
   lines.push(
     "",
-    "Slides (the story):",
+    "Slides (the story; a backup's slides aren't shown, only its words above):",
     ...previews,
     "",
     "Caption:",
@@ -803,37 +829,145 @@ export async function bendNewsPreviews(now: Date): Promise<string[]> {
   return out;
 }
 
-/** What James's veto came to: done, or why it couldn't be. */
-export type VetoResult = { ok: true } | { ok: false; error: string };
+/** What James's veto came to: done (and how), or why it couldn't be. */
+export type VetoResult =
+  { ok: true; note?: string } | { ok: false; error: string };
+
+const normHeadline = (h: string) =>
+  h
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * The same candidate across hand-ins: its key, or (the routine may change
+ * keys) its page and its headline. A refusal follows it.
+ */
+export function sameCandidate(
+  a: Pick<NewsItem, "key" | "headline" | "source">,
+  b: Pick<NewsItem, "key" | "headline" | "source">,
+): boolean {
+  return (
+    (!!a.key && a.key === b.key) ||
+    (sameUrl(a.source.url) === sameUrl(b.source.url) &&
+      normHeadline(a.headline) === normHeadline(b.headline))
+  );
+}
+
+/** Every candidate James refused for this Monday, in any hand-in. */
+async function refusedFor(slotDate: string): Promise<NewsItem[]> {
+  const rows = await db
+    .select({ spec: socialPosts.spec })
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "bend_news"),
+        eq(socialPosts.slotDate, slotDate),
+      ),
+    );
+  return rows.flatMap(
+    (r) =>
+      (r.spec as PostSpec).facts?.news?.items?.filter((it) => it.refused) ?? [],
+  );
+}
+
+/**
+ * A new hand-in keeps James's refusals: a candidate he refused in an
+ * earlier hand-in for the same Monday stays refused. If that's the story,
+ * the first one he didn't refuse leads; with none left, null.
+ */
+export async function keepRefusals(
+  spec: PostSpec,
+  slotDate: string,
+  hashtags: readonly string[],
+): Promise<PostSpec | null> {
+  const refused = await refusedFor(slotDate);
+  const items = (spec.facts.news?.items ?? []).map((it) =>
+    refused.some((x) => sameCandidate(x, it)) ? { ...it, refused: true } : it,
+  );
+  const at = items.findIndex((it) => !it.refused);
+  if (at < 0) return null;
+  if (at === 0)
+    return {
+      ...spec,
+      facts: { ...spec.facts, news: { ...spec.facts.news!, items } },
+    };
+  return composeBendNews(items[at], {
+    slotDate,
+    hashtags,
+    backups: items.slice(at + 1),
+  });
+}
+
+/** Where James's veto still stops a post: queued, or made but not yet up. */
+const STOPPABLE = sql`(${socialPosts.status} = 'queued' or (${socialPosts.status} = 'creating' and ${socialPosts.containerId} is null))`;
 
 /**
  * James's "Don't post this one" (/admin, from the preview email): one
- * candidate (by its key), or the whole post (no key). Only while the post
- * is queued: once the 7 am run has started it on Instagram, nothing here
- * can stop it, and James is told so. The caller checks he's an admin.
+ * candidate (by its key), or the whole post (no key). While the post is
+ * queued, or being made with no post container yet ("Stopped before it
+ * went up"). A link from a replaced preview acts on the live post for
+ * the same Monday (the same candidate, by key or page and headline). Once
+ * it's on its way up, nothing here can stop it, and James is told so.
+ * The caller checks he's an admin.
  */
 export async function refuseNewsItem(
   id: number,
   key: string | null,
 ): Promise<VetoResult> {
-  const left = async (): Promise<VetoResult> => {
-    const [r] = await db
-      .select({ status: socialPosts.status })
+  const [row] = await db
+    .select()
+    .from(socialPosts)
+    .where(and(eq(socialPosts.id, id), eq(socialPosts.kind, "bend_news")));
+  if (!row) return { ok: false, error: "There's no such news post." };
+  if (row.status === "replaced") {
+    const [live] = await db
+      .select()
       .from(socialPosts)
-      .where(and(eq(socialPosts.id, id), eq(socialPosts.kind, "bend_news")));
-    if (!r) return { ok: false, error: "There's no such news post." };
-    if (r.status === "queued")
+      .where(
+        and(
+          eq(socialPosts.kind, "bend_news"),
+          eq(socialPosts.slotDate, row.slotDate),
+          sql`${socialPosts.status} <> 'replaced'`,
+        ),
+      );
+    const old = key
+      ? (row.spec as PostSpec).facts.news?.items.find((it) => it.key === key)
+      : null;
+    const target =
+      live && old
+        ? (live.spec as PostSpec).facts.news?.items.find((it) =>
+            sameCandidate(old, it),
+          )
+        : null;
+    if (live && (!key || target))
+      return refuseNewsItem(live.id, key ? (target!.key ?? null) : null);
+    return {
+      ok: false,
+      error: "This preview was replaced; use the newest email.",
+    };
+  }
+  const stopped =
+    row.status === "creating" ? "Stopped before it went up." : undefined;
+  const why = async (): Promise<VetoResult> => {
+    const [r] = await db
+      .select({ status: socialPosts.status, at: socialPosts.updatedAt })
+      .from(socialPosts)
+      .where(eq(socialPosts.id, id));
+    if (r?.status === "queued")
       return {
         ok: false,
         error:
           "That story isn't in this post any more (it was handed in again). Check the newest preview.",
       };
+    if (r?.status === "skipped" || r?.status === "dry_run")
+      return {
+        ok: false,
+        error: `It's already ${r.status.replace("_", " ")}: nothing will go out.`,
+      };
     return {
       ok: false,
-      error:
-        r.status === "skipped" || r.status === "dry_run"
-          ? `It's already ${r.status.replace("_", " ")}: nothing will go out.`
-          : `Too late: it left the queue at the 7 am run (it's ${r.status}). If it went out, delete it on Instagram.`,
+      error: `Too late: it's ${r?.status ?? "gone"} (since ${r ? clock(r.at) : "?"}). If it went out, delete it on Instagram.`,
     };
   };
   if (!key) {
@@ -844,19 +978,17 @@ export async function refuseNewsItem(
         reason: "James said don't post this one.",
         updatedAt: sql`now()`,
       })
-      .where(
-        and(
-          eq(socialPosts.id, id),
-          eq(socialPosts.kind, "bend_news"),
-          eq(socialPosts.status, "queued"),
-        ),
-      )
+      .where(and(eq(socialPosts.id, id), STOPPABLE))
       .returning({ id: socialPosts.id });
-    if (!done.length) return left();
+    if (!done.length) return why();
     expireSocial();
-    return { ok: true };
+    return { ok: true, ...(stopped ? { note: stopped } : {}) };
   }
-  const done = await db.execute<{ id: number; open: number }>(sql`
+  const done = await db.execute<{
+    id: number;
+    open: number;
+    head: boolean;
+  }>(sql`
     update ${socialPosts} set
       spec = jsonb_set(spec, '{facts,news,items}', (
         select jsonb_agg(
@@ -866,14 +998,15 @@ export async function refuseNewsItem(
         from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items')
           with ordinality as t(x, n))),
       updated_at = now()
-    where id = ${id} and kind = 'bend_news' and status = 'queued'
+    where id = ${id} and kind = 'bend_news' and ${STOPPABLE}
       and spec -> 'facts' -> 'news' -> 'items' @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
     returning id, (
       select count(*) from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items') as y(x)
-      where coalesce(x ->> 'refused', 'false') <> 'true')::int as open`);
-  if (!done.length) return left();
-  // Every story refused: the week is skipped now.
-  if (Number(done[0].open) === 0)
+      where coalesce(x ->> 'refused', 'false') <> 'true')::int as open,
+      coalesce(spec #>> '{facts,news,items,0,refused}', 'false') = 'true' as head`);
+  if (!done.length) return why();
+  // Every story refused, or the one being made: it's skipped now.
+  if (Number(done[0].open) === 0 || (stopped && done[0].head))
     await db
       .update(socialPosts)
       .set({
@@ -881,19 +1014,20 @@ export async function refuseNewsItem(
         reason: "James said don't post these (the preview's veto).",
         updatedAt: sql`now()`,
       })
-      .where(and(eq(socialPosts.id, id), eq(socialPosts.status, "queued")));
+      .where(and(eq(socialPosts.id, id), STOPPABLE));
   expireSocial();
-  return { ok: true };
+  return { ok: true, ...(stopped && done[0].head ? { note: stopped } : {}) };
 }
 
 // --- While it's pinned ------------------------------------------------------------
 
 /**
  * Once a day while a published story is pinned atop /social (7 days):
- * its page is read again (recheckItem, with today's date). If it no
- * longer holds (the date passed, it says canceled, the quote's gone), it
- * isn't pinned any more and James hears. A page that didn't answer is
- * tried again tomorrow.
+ * a story whose date simply passed is unpinned quietly. Otherwise its
+ * page is read again (recheckItem, with today's date); if it no longer
+ * holds, it isn't pinned any more, and James hears when it's news
+ * (canceled or postponed, the quotes gone, the page moved off its site).
+ * A page that didn't answer is tried again on the next run.
  */
 export async function bendNewsPinCheck(
   now: Date,
@@ -913,9 +1047,23 @@ export async function bendNewsPinCheck(
       ),
     );
   const out: string[] = [];
+  const unpin = async (id: number, why: string) => {
+    await db.execute(sql`
+      update ${socialPosts} set
+        spec = jsonb_set(spec, '{facts,news,unpinned}', to_jsonb(${why.slice(0, 300)}::text)),
+        updated_at = now()
+      where id = ${id}`);
+    expireSocial();
+  };
   for (const row of rows) {
     const it = (row.spec as PostSpec).facts.news?.items[0];
     if (!it) continue;
+    // Its day came and went: that's no news, and no email.
+    if (whenProblem(it.when, today)) {
+      await unpin(row.id, DATE_PASSED);
+      out.push(`${row.id}: unpinned (date passed)`);
+      continue;
+    }
     const [fresh] = await db
       .insert(alertLog)
       .values({
@@ -928,7 +1076,7 @@ export async function bendNewsPinCheck(
     if (!fresh) continue;
     const page = await fetch(it.source.url).catch(() => null);
     if (transientPage(page)) {
-      // Tomorrow's check tries again (today's marker goes).
+      // The next run tries again (today's marker goes).
       await db
         .delete(alertLog)
         .where(eq(alertLog.key, `bend_news:pin-check:${row.id}:${today}`));
@@ -945,17 +1093,13 @@ export async function bendNewsPinCheck(
       out.push(`${row.id}: still pinned`);
       continue;
     }
-    await db.execute(sql`
-      update ${socialPosts} set
-        spec = jsonb_set(spec, '{facts,news,unpinned}', to_jsonb(${bad.slice(0, 300)}::text)),
-        updated_at = now()
-      where id = ${row.id}`);
-    expireSocial();
-    tell(
-      row,
-      "unpinned",
-      `It's no longer pinned atop /social: ${bad} The post itself stays up on Instagram; delete it there if it's wrong now.`,
-    );
+    await unpin(row.id, bad);
+    if (PLANS_CHANGED.test(bad))
+      tell(
+        row,
+        "unpinned",
+        `It's no longer pinned atop /social, and its page says "Plans changed": ${bad} The post itself stays up on Instagram; delete it there if it's wrong now.`,
+      );
     out.push(`${row.id}: unpinned`);
   }
   return out;

@@ -149,14 +149,16 @@ async function deliverOrRelease(a: Alert): Promise<AlertOutcome> {
   return "failed";
 }
 
-/** True if Resend took it (or there's no key: log-only, nothing to retry). */
+/** True if Resend took it (or there's no key: log-only, nothing to retry, but never for a priority alert). */
 async function deliver(a: Alert): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   const to = alertEmail();
   const text = `${a.text}\n\nAdmin: ${SITE_URL}/admin\n(Park Roulette alert: ${a.key})`;
   if (!key) {
     console.warn(`[alert] ${a.subject} (no RESEND_API_KEY, not emailed)`);
-    return true;
+    // Log-only counts as delivered, except an email James must get (a
+    // priority alert): that one never counts as sent without Resend.
+    return !a.priority;
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

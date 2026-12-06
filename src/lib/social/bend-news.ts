@@ -2,12 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { monthDay, shortDate } from "@/lib/events/model";
 import { addDays, daysBetween } from "@/lib/news/time";
-import {
-  blockedLink,
-  normalizeText,
-  quoteHasPrice,
-  quoteHasTime,
-} from "@/lib/news/validate";
+import { blockedLink, normalizeText, quoteHasPrice } from "@/lib/news/validate";
 import {
   detailFits,
   detailSizes,
@@ -32,6 +27,7 @@ import {
   claimProblems,
   factsProblem,
   headsBanned,
+  newsTimeIn,
   MONTH_WORDS,
   moreChanges,
   seriousChange,
@@ -802,14 +798,14 @@ export function itemWordProblems(
     "time" in it.when &&
     it.when.time &&
     !it.source.quotes.some((q) =>
-      quoteHasTime(
-        normalizeText(q),
+      newsTimeIn(
+        q,
         it.when.kind !== "as_of" && "time" in it.when ? it.when.time! : "",
       ),
     )
   )
     out.push(
-      `${label}.when.time: no quote prints ${it.when.time}. Leave the time out, or quote it.`,
+      `${label}.when.time: no quote prints ${it.when.time} (the same hour, minutes and a.m. or p.m.). Leave the time out, or quote it.`,
     );
   return out;
 }
@@ -1674,7 +1670,7 @@ export function newsRules() {
     what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's second line).`,
     details: `1 or 2 sections, each a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, what to do ("Sign-ups open at 6 am on Tuesday, Dec 8"). Up to ${ONE_SLIDE_POINTS} points together share one slide.`,
     claims:
-      'Every date or weekday in your words is the story\'s or printed in a quote, and a weekday beside a date is that date\'s own. Every clock time is printed in the sentence or listing line that gives the story\'s date (an as_of story: its dated line). A price or "free" is printed in one quote sentence for the same people or thing (kids, adults, rentals, admission, lessons), each group its own, and kids with the ages the page gives ("Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free"). "Every Tuesday", "weekly" and "daily" only when a quote says so. A place you name with a date is printed with that date in one quote sentence. Numbers are digits, never words.',
+      'Every date or weekday in your words is the story\'s or printed in a quote, and a weekday beside a date is that date\'s own. Dates are words ("Dec 9"), never "12/9", "tomorrow", "this weekend", "next Tuesday" or "the 9th". Every clock time is printed, to the minute and a.m. or p.m., in the sentence or listing line that gives the story\'s date (an as_of story: its dated line). A price or "free" is printed in one quote sentence for the same people or thing named on either side of it (kids, adults, rentals, admission, lessons), each group its own, and kids with the ages the page gives ("Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free"). Every age you give ("ages 6-12", "under 3") is an age a quote gives. Every other number is printed in one quote sentence with the thing it counts ("500 spots"). "Bucks", "half price" and "percent off" only when printed. "Every Tuesday", "weekly" and "daily" only when a quote says so. A place you name with a date is printed with that date in one quote sentence. Numbers are digits, never words.',
     names:
       "Capitalize only place names. A capitalized word that isn't a place, town, month, weekday or the source's name reads as a person's name and is refused, even when the page uses it.",
     quotes:
@@ -1694,6 +1690,16 @@ export function newsRules() {
   };
 }
 
+/** Why a pinned story came off the pin when its day simply passed. */
+export const DATE_PASSED = "date passed";
+/**
+ * A re-check that says plans changed (canceled or postponed, the quotes
+ * gone, the page moved off its site): James hears, and the post's page
+ * says so.
+ */
+export const PLANS_CHANGED =
+  /now says|isn't in the page's main content|moved off its site|redirects off|answered 40[0-9]|answered 410|main content couldn't be found/;
+
 /** Days a post page keeps its "Just in" stamp. */
 export const JUST_IN_PAGE_DAYS = 7;
 
@@ -1710,6 +1716,9 @@ export function newsView(spec: PostSpec, slotDate: string, today?: string) {
       const left = d.points.filter((p) => !repeatsChip(p, it.whenLabel));
       return { title: d.title, points: left.length ? left : d.points };
     }),
+    // The daily re-check found it no longer holds (not just its day passing).
+    plansChanged:
+      !!spec.facts.news?.unpinned && spec.facts.news.unpinned !== DATE_PASSED,
     // Sign-ups have nowhere to "go".
     goNote: it.topic !== "registration",
     when: it.whenLabel,

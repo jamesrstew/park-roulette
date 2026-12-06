@@ -114,3 +114,16 @@ describe("a project page's own updates", () => {
     expect(p.headAt).toEqual([0, p.main.indexOf("Latest updates")]);
   });
 });
+
+describe("broken HTML", () => {
+  it("reads 1 MB of unclosed headings in well under a second, not minutes", () => {
+    const adv = `<div class=main>${"<h2><span><b><i>".repeat(60000)}${"x".repeat(100)}</div>`;
+    const t = performance.now();
+    mainPage(adv, "https://x.org/");
+    expect(performance.now() - t).toBeLessThan(2000);
+    const adv2 = `<div>${"<a href='x'>".repeat(300000)}`;
+    const t2 = performance.now();
+    mainPage(adv2, "https://x.org/");
+    expect(performance.now() - t2).toBeLessThan(2000);
+  });
+});

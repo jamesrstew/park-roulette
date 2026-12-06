@@ -1,9 +1,5 @@
 import { addDays, daysBetween, weekdayOf } from "@/lib/news/time";
-import {
-  normalizeText,
-  quoteHasPrice,
-  quoteHasTime,
-} from "@/lib/news/validate";
+import { normalizeText, quoteHasPrice } from "@/lib/news/validate";
 import type { NewsWhen } from "./bend-news-types";
 
 /**
@@ -477,8 +473,74 @@ const MONTH_DAY = new RegExp(
 const monthIndex = (w: string) =>
   MONTH_WORDS.findIndex((re) => new RegExp(`^${re}$`, "i").test(w)) + 1;
 const WEEKDAY_TOKEN = new RegExp(`\\b${ANY_WEEKDAY}\\b(?!\\.?\\s*\\d)`, "gi");
+/**
+ * A clock time in our words: "6 am", "6:45 p.m.", "noon", "18:00", "6 in
+ * the morning", "6 o'clock". Each is checked to the minute (newsTimeIn).
+ */
 const TIME_TOKEN =
-  /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\bnoon\b|\bmidnight\b/gi;
+  /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\bnoon\b|\bmidnight\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}\s+(?:o'clock|in the (?:morning|afternoon|evening)|at night)\b/gi;
+
+/** "a.m." or "pm" as 0 or 12 hours, or null. */
+const meridiem = (s: string | undefined) =>
+  !s ? null : /^a/i.test(s) ? 0 : /^p/i.test(s) ? 12 : null;
+
+/** A time as minutes after midnight: hour, minutes (":00" is none) and a.m./p.m. */
+function minutesOf(h: number, m: number, mer: number | null): number | null {
+  if (m > 59) return null;
+  if (mer == null) return h <= 23 ? h * 60 + m : null;
+  if (h < 1 || h > 12) return null;
+  return ((h % 12) + mer) * 60 + m;
+}
+
+/**
+ * Every clock time a text prints, as minutes after midnight. A range
+ * shares its a.m./p.m. ("4:00-6:00 p.m." is 4 pm and 6 pm); a bare
+ * "18:00" is 24-hour; a bare "6:00" with no a.m./p.m. is no time at all.
+ */
+export function timesIn(text: string): number[] {
+  const out: number[] = [];
+  let t = text;
+  const RANGE =
+    /\b(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])/gi;
+  t = t.replace(RANGE, (...g: string[]) => {
+    const mer = meridiem(g[5]);
+    for (const x of [
+      minutesOf(Number(g[1]), Number(g[2] ?? 0), mer),
+      minutesOf(Number(g[3]), Number(g[4] ?? 0), mer),
+    ])
+      if (x != null) out.push(x);
+    return " ";
+  });
+  for (const m of t.matchAll(
+    /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\b(noon)\b|\b(midnight)\b|\b(\d{1,2}):(\d{2})\b|\b(\d{1,2})\s+(?:(o'clock)|in the (morning)|in the (afternoon|evening)|at (night))\b/gi,
+  )) {
+    let x: number | null = null;
+    if (m[1]) x = minutesOf(Number(m[1]), Number(m[2] ?? 0), meridiem(m[3]));
+    else if (m[4]) x = 12 * 60;
+    else if (m[5]) x = 0;
+    else if (m[6] && Number(m[6]) >= 13)
+      x = minutesOf(Number(m[6]), Number(m[7]), null);
+    else if (m[8])
+      x = m[10]
+        ? minutesOf(Number(m[8]), 0, 0)
+        : m[11] || m[12]
+          ? minutesOf(Number(m[8]), 0, 12)
+          : null;
+    if (x != null) out.push(x);
+  }
+  return out;
+}
+
+/**
+ * Does a quote print this exact time: the same hour, minutes and
+ * a.m./p.m. ("6 am" is "6:00 a.m.", never "6 p.m." or "6:45 a.m.")?
+ * The newsletter's quoteHasTime is looser; this is Bend family news's.
+ */
+export function newsTimeIn(quote: string, time: string): boolean {
+  const want = timesIn(time);
+  if (want.length !== 1) return false;
+  return timesIn(normalizeText(quote)).includes(want[0]);
+}
 const PRICE_TOKEN = /\$\s?(\d+(?:\.\d{2})?)|\b(\d+)\s+dollars?\b/gi;
 const FREE_WORDS =
   /\b(free|no cost|no charge|at no charge|no fee|at no (additional )?(cost|fee|charge))\b/i;
@@ -510,7 +572,7 @@ const AGE_QUAL =
   /\(\s*(\d{1,2})\s*(?:\+|[-–]\s*(\d{1,2}))?\s*\)|\bunder\s+(\d{1,2})\b|\bages?\s+(\d{1,2})(?:\s*(?:[-–]|to|through)\s*(\d{1,2}))?|\b(\d{1,2})\s*(?:years?(?:\s+old)?\s*)?(?:and|&)\s+(?:under|younger|up|older)\b|\b(\d{1,2})\+/gi;
 /** "with a paying adult": a condition, not who the price is for. */
 const CONDITION =
-  /\bwith (?:a |an |one )?pay(?:ing|ed) [\w-]+|\b(?:when|if) (?:an? )?(?:adult|parent|grown-?up)s? (?:accompan\w+|pays?)\b[^.;]*|\baccompanied by [^.;]*/gi;
+  /\bwith (?:a |an |one |their |your )?(?:pay(?:ing|ed) [\w-]+|(?:adult|grown-?up|parent|guardian)s?\b)|\b(?:when|if) (?:an? )?(?:adult|parent|grown-?up)s? (?:accompan\w+|pays?)\b[^.;]*|\baccompanied by [^.;]*/gi;
 
 /** Abbreviations a period doesn't end a sentence after. */
 const ABBREV =
@@ -613,10 +675,11 @@ function priceHits(c: string): { at: number; end: number; hit: string }[] {
 function stretch(c: string, hits: { at: number; end: number }[], i: number) {
   return {
     before: c.slice(i ? hits[i - 1].end : 0, hits[i].at),
-    after: c.slice(
-      hits[i].end,
-      i + 1 < hits.length ? hits[i + 1].at : c.length,
-    ),
+    after: c
+      .slice(hits[i].end, i + 1 < hits.length ? hits[i + 1].at : c.length)
+      // Only the words that belong to this price ("$45 for adults"), never
+      // the next group's (", and kids ...").
+      .split(/[,;]|\band\b|\bor\b/)[0],
   };
 }
 
@@ -677,6 +740,45 @@ function recursIn(all: string, m: RegExpMatchArray): boolean {
     "i",
   ).test(all);
 }
+
+/** "12/9", "12/9/26": a date our words must write as "Dec 9". */
+const NUMERIC_DATE = /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/;
+const NUMERIC_DATE_G = new RegExp(NUMERIC_DATE.source, "g");
+/** Days relative to when it's read: the post stays up for a week. */
+const RELATIVE = new RegExp(
+  `\\b(?:today|tonight|tomorrow|yesterday|this (?:week|weekend|morning|afternoon|evening)|(?:next|last) (?:week|weekend|month|${WEEKDAY_WORDS.join("|")})|the \\d{1,2}(?:st|nd|rd|th))\\b`,
+  "i",
+);
+/** Money words the quotes must print themselves. */
+const MONEY_WORDS =
+  /\bbucks?\b|\bhalf[- ](?:price|off)\b|\b\d+\s*(?:%|percent)\s*off\b|\bbogo\b|\bbuy one,? get one\b/gi;
+/** A date with its range ("Dec 14 to 18"): checked as dates, not numbers. */
+const MONTH_DAY_RANGE = new RegExp(
+  `\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:-|–|to|through|and)\\s*(?:(?:${MONTH_WORDS.join("|")})\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th)?)?`,
+  "gi",
+);
+/** Ages in our words: "ages 2-4", "under 5", "6- to 12-year-olds", "kids 6-12". */
+const AGE_OURS = new RegExp(
+  [
+    AGE_QUAL.source,
+    "\\b(\\d{1,2})-?\\s*(?:to|-|–)\\s*(\\d{1,2})-?\\s*years?-?olds?\\b",
+    "\\b(\\d{1,2})-?\\s*years?-?olds?\\b",
+    "\\b(?:kids?|children|youth|teens?)\\s+(\\d{1,2})\\s*[-–]\\s*(\\d{1,2})\\b",
+  ].join("|"),
+  "gi",
+);
+/** Every age a text gives. */
+function agesIn(text: string): number[] {
+  return [...text.matchAll(AGE_OURS)].flatMap((m) =>
+    m.slice(1).filter(Boolean).map(Number),
+  );
+}
+/** Words after a number that aren't what it counts ("2 per week"). */
+const NUMBER_STOP = new Set(
+  "a an the and or of to for in on at by per is are was be get gets got will can from with each every more less than about up all more".split(
+    " ",
+  ),
+);
 
 /** A named place in our words: "The Pavilion", "Larkspur Community Center". */
 const PLACE_RUN =
@@ -754,8 +856,7 @@ export function claimProblems(
         )
       : qClauses.filter((c) => days.some((d) => dateHits(c, d).length));
   for (const m of t.matchAll(TIME_TOKEN)) {
-    const time = m[0].toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
-    if (!anchors.some((c) => quoteHasTime(c.toLowerCase(), time)))
+    if (!anchors.some((c) => newsTimeIn(c, m[0])))
       out.push(
         `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line)`,
       );
@@ -765,9 +866,9 @@ export function claimProblems(
     const hits = priceHits(c);
     for (const [i, h] of hits.entries()) {
       const { before, after } = stretch(c, hits, i);
-      // Who it's for: named before the price, else after ("$10 for adults").
-      let groups = groupsIn(before);
-      if (!groups.length) groups = groupsIn(after);
+      // Who it's for: named on either side ("Lessons cost $45 for adults":
+      // lessons and adults, each needing its own).
+      const groups = groupsIn(`${before} ${after}`);
       const nums = numbersIn(`${before} ${after}`);
       const free = FREE_WORDS.test(h.hit);
       const price = free ? "" : `$${/\d+(?:\.\d{2})?/.exec(h.hit)![0]}`;
@@ -824,6 +925,49 @@ export function claimProblems(
           `no quote puts ${place.replace(/\b\w/g, (x) => x.toUpperCase())} and that day together ("${c.slice(0, 60)}")`,
         );
     }
+  }
+  // (6a) Dates as words: never "12/9", "tomorrow" or "the 9th".
+  const numeric = NUMERIC_DATE.exec(t);
+  if (numeric)
+    out.push(`"${numeric[0]}": write a date as "Dec 9", so it's checked`);
+  const rel = RELATIVE.exec(t);
+  if (rel)
+    out.push(
+      `"${rel[0]}": say the date ("Dec 9"), not a day relative to when it's read`,
+    );
+  // (6b) Ages: every age we give is one the quotes give.
+  const quoteAges = new Set(quotes.flatMap(agesIn));
+  for (const a of agesIn(t))
+    if (!quoteAges.has(a)) out.push(`age ${a} isn't an age your quotes give`);
+  // (6c) Money words the quotes don't print.
+  for (const m of t.matchAll(MONEY_WORDS))
+    if (!all.toLowerCase().includes(m[0].toLowerCase()))
+      out.push(`"${m[0]}" isn't in your quotes`);
+  // (6d) Every other number: printed in a quote sentence, with the same
+  // thing it counts ("500 spots" needs "500" and "spots" in one).
+  const rest = t
+    .replace(MONTH_DAY_RANGE, " ")
+    .replace(new RegExp(TIME_TOKEN.source, "gi"), " ")
+    .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
+    .replace(AGE_OURS, " ")
+    .replace(NUMERIC_DATE_G, " ")
+    .replace(/\b20\d{2}(?:\s*[-–]\s*\d{2,4})?\b/g, " ");
+  for (const m of rest.matchAll(/\b(\d+(?:\.\d+)?)(?:\s+([a-z][a-z-]*))?/gi)) {
+    const n = m[1];
+    const unit = m[2]?.toLowerCase();
+    const counted =
+      unit && !NUMBER_STOP.has(unit) ? unit.replace(/s$/, "") : null;
+    const ok = qClauses.some(
+      (c) =>
+        new RegExp(`(^|[^\\d.])${n.replace(".", "\\.")}(?![\\d.]*\\d)`).test(
+          c,
+        ) &&
+        (!counted || c.toLowerCase().includes(counted)),
+    );
+    if (!ok)
+      out.push(
+        `"${counted ? m[0] : n}" isn't printed in one quote sentence${counted ? ` with "${counted}"` : ""}`,
+      );
   }
   // (6) Spelled-out numbers can't be checked.
   const sp = SPELLED.exec(t);

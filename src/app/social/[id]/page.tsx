@@ -453,6 +453,15 @@ function BendNews({ post }: { post: PublicPost }) {
   );
   return (
     <article className="doodle-box flex flex-col gap-3 px-4 py-4">
+      {v.plansChanged ? (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-lg border-2 border-crayon-red px-3 py-2 font-hand text-xl text-crayon-red"
+        >
+          <Icon name="heads_up" size={24} /> Plans changed: check the source
+          before you go.
+        </p>
+      ) : null}
       <p className="flex flex-wrap items-center gap-2 font-hand text-lg">
         {v.isNew ? (
           <span className="rounded-md border-2 border-crayon-red px-2 text-crayon-red">
