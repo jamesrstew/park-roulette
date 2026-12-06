@@ -4,25 +4,58 @@ import { weekendDataProblems } from "./events";
 import { listProblems } from "./list-format";
 import type { ReelAudio } from "./music";
 import { parseSpec } from "./spec";
+import { SLOTS } from "@/lib/social/model";
 
 /**
- * The weekly list reel as an Instagram post (docs/reels.md, "Posting"):
- * a social_posts row of kind "reel" that the social publisher
+ * The automatic reels as Instagram posts (docs/reels.md, "Posting"): a
+ * social_posts row of kind "reel" that the social publisher
  * (lib/social/store.ts runSocial) creates 30 minutes ahead and publishes
- * on Thursday at 7:45 pm Pacific. The Mac writes it
- * (`reel:publish --auto`), the server posts it. Pure.
+ * at its slot: the weekly list reel Thursday at 7:45 pm Pacific, and the
+ * pairing reel Wednesday at 7:45 pm on park pairings weeks (the
+ * carousel's slot, in its place). The Mac writes it (`reel:publish
+ * --auto`), the server posts it. Pure.
  */
 
-/** Thursday, 7:45 pm Pacific: the evening before the weekend. */
-export const REEL_SLOT = { hh: 19, mm: 45 } as const;
+/** The reels that post themselves. */
+export type AutoKind = "list" | "pairing";
+export const isAutoKind = (k: unknown): k is AutoKind =>
+  k === "list" || k === "pairing";
 
-/** A week's (its Monday's) reel post: its Thursday and the instant. */
-export function reelSlot(week: string): { slotDate: string; publishAt: Date } {
-  const slotDate = addDays(week, 3);
-  return {
-    slotDate,
-    publishAt: pacificInstant(slotDate, REEL_SLOT.hh, REEL_SLOT.mm),
-  };
+/**
+ * Each automatic reel's slot: its day of the week (Monday is 0) and
+ * Pacific time. The list reel goes Thursday, the evening before the
+ * weekend; the pairing reel Wednesday, the park pairings carousel's slot.
+ */
+export const REEL_SLOTS: Record<
+  AutoKind,
+  { day: number; hh: number; mm: number }
+> = {
+  list: { day: 3, hh: 19, mm: 45 },
+  // The park pairings carousel's slot (lib/social/model.ts SLOTS.mashup):
+  // the reel goes in its place. That line sets the day and time in code
+  // (this slot, pairingDay, ensureMashup's day and the 6 pm week check);
+  // moving the day also means: the launchd plist's Weekday
+  // (launchd/quest.parkroulette.reels-pairing.plist), pairing_too_late in
+  // scripts/reels/runlib.sh, the morning cron window in vercel.json, the
+  // "10:37 am" last Mac run in store.ts's 6 pm alert, the wording
+  // ("every other Wednesday": PAIRING_FOLLOW, admin labels) and the docs.
+  pairing: {
+    day: SLOTS.mashup.weekday - 1,
+    hh: SLOTS.mashup.hh,
+    mm: SLOTS.mashup.mm,
+  },
+};
+/** The list reel's time (Thursday, 7:45 pm Pacific). */
+export const REEL_SLOT = { hh: REEL_SLOTS.list.hh, mm: REEL_SLOTS.list.mm };
+
+/** A week's (its Monday's) reel post of a kind: its day and the instant. */
+export function reelSlot(
+  week: string,
+  kind: AutoKind = "list",
+): { slotDate: string; publishAt: Date } {
+  const s = REEL_SLOTS[kind];
+  const slotDate = addDays(week, s.day);
+  return { slotDate, publishAt: pacificInstant(slotDate, s.hh, s.mm) };
 }
 
 /**
@@ -81,8 +114,12 @@ export type ReelReport = {
   why?: SkipWhy;
 };
 
-/** Why a reel post was skipped. */
-export type SkipWhy = "facts" | "late" | "quota" | "off" | "james" | "thin";
+/**
+ * Why a reel post was skipped. "carousel": a pairing reel whose carousel
+ * went out in its place (or changed under it).
+ */
+export type SkipWhy =
+  "facts" | "late" | "quota" | "off" | "james" | "thin" | "carousel";
 
 export const reelReport = (r: unknown): ReelReport => ({
   errors: [],
@@ -145,6 +182,8 @@ export function reelFactsProblem(
   if (!parsed.ok)
     return `Its spec doesn't parse (${parsed.problems.slice(0, 2).join("; ")}).`;
   const spec = parsed.spec;
+  // A pairing reel's facts are its carousel's and its anchors' (the
+  // server checks those: lib/social/store.ts pairingReelProblem).
   if (spec.kind !== "list") return "It isn't a list reel.";
   const bad = [
     ...listProblems(spec, () => true),

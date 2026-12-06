@@ -599,6 +599,19 @@ export const DRAWINGS = {
 
   // ===== actions =====
   directions: car("blue").map((p) => ({ ...p, t: "translate(0 -1)" })),
+  // Two sneaker prints, one step ahead of the other: a short walk.
+  footprints: [
+    ...shape(
+      "orange",
+      "M7.2 2.6 C9.5 2.6 10.3 5 10.1 7.8 C9.9 10 9.1 11.4 7.3 11.4 C5.5 11.4 4.5 10 4.5 7.6 C4.5 4.8 5.2 2.6 7.2 2.6 Z",
+    ),
+    ...shape("orange", ellipse(7.4, 14.2, 2.1, 1.7)),
+    ...shape(
+      "orange",
+      "M16.8 8.6 C19.1 8.6 19.7 11 19.5 13.8 C19.3 16 18.5 17.4 16.7 17.4 C14.9 17.4 13.9 16 13.9 13.6 C13.9 10.8 14.7 8.6 16.8 8.6 Z",
+    ),
+    ...shape("orange", ellipse(16.8, 20.2, 2.1, 1.6)),
+  ],
   peek: [
     ...shape("paper", ellipse(7.6, 12, 4.6, 6.4)),
     ...shape("paper", ellipse(16.6, 12, 4.6, 6.4)),

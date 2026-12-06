@@ -6,7 +6,7 @@
 #
 #   bash scripts/reels/install.sh             install (or reinstall)
 #   bash scripts/reels/install.sh --print      say what it would do, change nothing
-#   bash scripts/reels/install.sh --uninstall  remove the four jobs
+#   bash scripts/reels/install.sh --uninstall  remove the five jobs
 #
 # It:
 #   1. makes ~/park-roulette-data/reels and its logs folder;
@@ -16,7 +16,7 @@
 #      touches ~/Documents;
 #   3. checks the vercel CLI is signed in (its login lives in
 #      ~/Library/Application Support/com.vercel.cli);
-#   4. copies the weekly, redraft, daily and check jobs to ~/Library/LaunchAgents and
+#   4. copies the weekly, redraft, daily, pairing and check jobs to ~/Library/LaunchAgents and
 #      loads them (the check job has no schedule: it's for
 #      `launchctl kickstart gui/$(id -u)/quest.parkroulette.reels-check`).
 set -euo pipefail
@@ -24,7 +24,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 DATA="$HOME/park-roulette-data/reels"
 AGENTS="$HOME/Library/LaunchAgents"
-JOBS="weekly redraft daily check"
+JOBS="weekly redraft daily pairing check"
 UID_="$(id -u)"
 
 case "${1:-}" in

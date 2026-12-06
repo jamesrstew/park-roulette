@@ -12,7 +12,9 @@ import type { Tag } from "./handles";
  *
  *   Tue  7:30 am  events_week  family events this week (code only, from kid_events)
  *   Wed  7:45 pm  unpack       the Unpack carousel (@nowbam pattern), every other week
- *   Wed  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks
+ *   Wed  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks:
+ *                              made that morning, and posted only when the pairing reel
+ *                              (lib/reels/pairing.ts) made from it doesn't go
  *   Thu  7:15 am  teaser       the issue teaser (code only, from the sent issue)
  *   Fri  4:30 pm  story        the Weekend Pick Story (code only)
  *   Sat  7:45 am  at_home      things to do at home (the Sunday routine, 6 days ahead)
@@ -126,10 +128,12 @@ export const EVENTS_MAX = 8;
 /** The roundup is made from kid_events this long before its slot (fresh data). */
 export const EVENTS_MAKE_LEAD_MIN = 60;
 /**
- * The park pairings are made from this long before their slot: Wednesday
- * 6 pm Pacific, the first run of the evening window (Places at draft time).
+ * The park pairings are made from Wednesday 5 am Pacific, the first run of
+ * the morning window (Places at draft time), so the Mac can make the
+ * pairing reel from them by the evening (docs/reels.md, "The pairing
+ * reel"). A run that misses the morning makes them in the evening window.
  */
-export const MASHUP_MAKE_LEAD_MIN = 105;
+export const MASHUP_MAKE_FROM = { hh: 5, mm: 0 } as const;
 /** Trigram overlap is checked against this many recent posts. */
 export const OVERLAP_POSTS = 8;
 /** Share of a post's word trigrams found in one recent post: too close. */

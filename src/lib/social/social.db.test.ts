@@ -3008,7 +3008,8 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     });
   }) as unknown as typeof fetch;
   /** Wednesday, Dec 2, 2026 (a mashup week), Pacific: 5:45, 6:00 and 7:15 pm. */
-  const WED_1745 = new Date("2026-12-03T01:45:00Z");
+  /** Wednesday, December 2, 2026, 4:45 am Pacific: before the make. */
+  const WED_0445 = new Date("2026-12-02T12:45:00Z");
   const WED_1800 = new Date("2026-12-03T02:00:00Z");
   const WED_1915 = new Date("2026-12-03T03:20:00Z");
 
@@ -3019,12 +3020,12 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       ('sam-johnson-park-redmond', 'Sam Johnson Park', 'Redmond', ${SAMJ.lat}, ${SAMJ.lng}, now(), '{}')`);
   }
 
-  it("park pairings: made by code on a mashup Wednesday at 6 pm, once, then out (dry run)", async () => {
+  it("park pairings: made by code on a mashup Wednesday from 5 am, once, then out (dry run)", async () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     placesCalls.length = 0;
     placesDown = false;
     await pairingParks();
-    let r = await store.runSocial(WED_1745, {
+    let r = await store.runSocial(WED_0445, {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,

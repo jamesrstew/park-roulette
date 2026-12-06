@@ -7,7 +7,7 @@ import type { ReelsPanel } from "@/lib/reels/admin-data";
 import {
   ReelChip,
   ReelsModeControl,
-  ReelThisWeek,
+  ReelsThisWeek,
 } from "@/components/admin/ReelsControl";
 
 type IssueRow = {
@@ -139,12 +139,7 @@ export function AdminNews({
         />
         <div className="doodle-box flex flex-col gap-3 p-3">
           <ReelsModeControl {...reels.state} />
-          <ReelThisWeek
-            chip={reels.thisWeek.chip}
-            reelId={reels.thisWeek.reelId}
-            postId={reels.thisWeek.post?.id ?? null}
-            action={reels.thisWeek.action}
-          />
+          <ReelsThisWeek list={reels.thisWeek} pairing={reels.pairing} />
         </div>
         <p className="text-sm text-ink-soft">
           Signups from Instagram this week: {social.signups.ig_bio ?? 0} bio

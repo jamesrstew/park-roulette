@@ -5,10 +5,12 @@
  *
  *   tsx scripts/reels/check-week.mts [--kind weekend|list] [--countdown-week YYYY-MM-DD]
  *     prints {"id","exists","version","countdown"}
- *   tsx scripts/reels/check-week.mts --kind list [--spec scripts/reels/specs/<id>.json]
+ *   tsx scripts/reels/check-week.mts --kind list|pairing [--spec scripts/reels/specs/<id>.json]
  *     adds the week's reel post (lib/reels/autopost.ts): "post" (its
  *     status, or null), "hasReel" (false for a thin week's skip) and,
- *     with --spec, "same" (the queued post is that spec, byte for byte)
+ *     with --spec, "same" (the queued post is that spec, byte for byte);
+ *     with --kind pairing, "carousel" too: the week's park pairings
+ *     carousel's status (null: none), the pairing reel's source
  *
  * The id is the one the drafter gives the coming weekend's reel
  * (<Monday>-weekend, or <Monday>-list with --kind list), and it only
@@ -23,6 +25,7 @@ import { specHash } from "../../src/lib/reels/publish";
 import { parseSpec, weekCheck } from "../../src/lib/reels/spec";
 import {
   getReel,
+  pairingCarousel,
   reelPost,
   reelsOfWeek,
   specOf,
@@ -34,8 +37,8 @@ const arg = (name: string) => {
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
 const kind = arg("kind") ?? "weekend";
-if (kind !== "weekend" && kind !== "list") {
-  console.error("check-week: --kind is weekend or list");
+if (kind !== "weekend" && kind !== "list" && kind !== "pairing") {
+  console.error("check-week: --kind is weekend, list or pairing");
   process.exit(1);
 }
 const week = arg("countdown-week");
@@ -44,8 +47,8 @@ if (week !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(week)) {
   process.exit(1);
 }
 const specArg = arg("spec");
-if (specArg !== undefined && kind !== "list") {
-  console.error("check-week: --spec goes with --kind list");
+if (specArg !== undefined && kind === "weekend") {
+  console.error("check-week: --spec goes with --kind list or pairing");
   process.exit(1);
 }
 const monday = weekOfWeekend(comingWeekend(new Date()).from);
@@ -58,8 +61,12 @@ const out: Record<string, unknown> = weekCheck({
     ? (await reelsOfWeek(week)).map((r) => specOf(r)?.kind)
     : null,
 });
-if (kind === "list") {
-  const post = await reelPost(monday);
+if (kind === "pairing") {
+  const carousel = await pairingCarousel(monday);
+  out.carousel = carousel?.status ?? null;
+}
+if (kind === "list" || kind === "pairing") {
+  const post = await reelPost(monday, kind);
   out.post = post?.status ?? null;
   out.hasReel = !!post && hasReel(post.body);
   if (specArg !== undefined) {
