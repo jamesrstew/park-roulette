@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { MASHUP_THEMES } from "@/lib/social/model";
+import { usedTags } from "@/lib/social/handles";
 import { listProblems, softWhen } from "./list-format";
+import { pairingProblems } from "./pairing";
 
 export { softWhen };
 
@@ -16,8 +19,11 @@ export { softWhen };
  * the render fails. In the title, *one word* gets the yellow highlight.
  */
 
-/** A list reel ("This weekend with kids") is made from data alone. */
-export const REEL_KINDS = ["countdown", "weekend", "list"] as const;
+/**
+ * A list reel ("This weekend with kids") and a pairing reel (the park
+ * pairings, every other Monday) are made from data alone.
+ */
+export const REEL_KINDS = ["countdown", "weekend", "list", "pairing"] as const;
 export type ReelKind = (typeof REEL_KINDS)[number];
 
 /** Only "crayon" is built. "snow" and "map" are TODO hooks for later looks. */
@@ -102,8 +108,42 @@ export const ReelItem = z.strictObject({
   meta: z.string().optional(),
   /** List events: 1 is the best (the first kept when time or room runs out). */
   rank: z.number().int().min(1).optional(),
+  /**
+   * A pairing reel's pair: the park pairings carousel's row, as the
+   * server made it (lib/social/compose.ts MashupRow). Shown words come
+   * from it; the publisher re-checks its anchor before posting.
+   */
+  pair: z
+    .strictObject({
+      place: z.string(),
+      park: z.string(),
+      town: z.string(),
+      apart: z.string(),
+      walk: z.boolean(),
+      trait: z.string(),
+      placeId: z.string(),
+      parkSlug: z.string(),
+      site: z.string().nullable(),
+      kind: z.enum(["park", "indoor", "event"]),
+      label: z.string(),
+      sheltered: z.boolean(),
+      href: z.string(),
+      anchorIcon: z.string(),
+      event: z
+        .strictObject({
+          slug: z.string(),
+          day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          start: z.string(),
+          venue: z.string().nullable().optional(),
+          title: z.string().optional(),
+          host: z.string().nullable().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 export type ReelItem = z.infer<typeof ReelItem>;
+export type ReelPair = NonNullable<ReelItem["pair"]>;
 
 /** A reel's id: also its spec's file name, Blob folder and page URL. */
 export const REEL_ID = /^[a-z0-9][a-z0-9-]{2,60}$/;
@@ -143,6 +183,34 @@ export const ReelSpec = z.strictObject({
   caption: Text,
   songMood: Text,
   songIdeas: z.array(z.string()).default([]),
+  /**
+   * A pairing reel: what its carousel was made with (the theme, its
+   * cycle, the copy variant and what shaped it, the caption's opener and
+   * verified tags), and the carousel itself: its post and when Google's
+   * names were read (they may show for 30 days from then).
+   */
+  pairing: z
+    .strictObject({
+      theme: z.enum(MASHUP_THEMES),
+      cycle: z.number().int().min(1),
+      variant: z.number().int().min(0),
+      weather: z.enum(["wet", "snow", "cold"]).nullable(),
+      shops: z.string().nullable(),
+      opener: z.string().nullable(),
+      tags: z.array(
+        z.strictObject({
+          domain: z.string(),
+          handle: z.string(),
+          igId: z.string(),
+          role: z.enum(["host", "park", "place"]),
+        }),
+      ),
+      source: z.strictObject({
+        postId: z.number().int().min(1),
+        namesAt: z.iso.datetime(),
+      }),
+    })
+    .optional(),
 });
 export type ReelSpec = z.infer<typeof ReelSpec>;
 export type ReelSpecInput = z.input<typeof ReelSpec>;
@@ -233,7 +301,7 @@ export const plainTitle = (s: string) => s.replace(/\*/g, "");
  */
 export function weekCheck(o: {
   week: string;
-  kind: "weekend" | "list";
+  kind: "weekend" | "list" | "pairing";
   row: { kind: ReelKind | undefined; version: number } | null;
   /** The kinds of the countdown week's reels (null: none asked). */
   countdownWeek: (ReelKind | undefined)[] | null;
@@ -368,8 +436,16 @@ export function renderProblems(
     )
   )
     out.push("caption has a link: the link lives in our bio");
+  // A pairing reel's caption tags its places' and anchors' verified
+  // accounts, as the carousel's does (lib/social/handles.ts).
+  const tagged = new Set(
+    (spec.kind === "pairing" && spec.pairing
+      ? usedTags("mashup", spec.pairing.tags)
+      : []
+    ).map((t) => `@${t.handle}`.toLowerCase()),
+  );
   const handles = (spec.caption.match(/@[\w.]+/g) ?? []).filter(
-    (h) => h.toLowerCase() !== "@park_roulette",
+    (h) => h.toLowerCase() !== "@park_roulette" && !tagged.has(h.toLowerCase()),
   );
   if (handles.length)
     out.push(
@@ -378,6 +454,9 @@ export function renderProblems(
 
   // A list reel is all data: its own checks (lib/reels/list-format.ts).
   if (spec.kind === "list") return [...out, ...listProblems(spec, isIcon)];
+  // So is a pairing reel (lib/reels/pairing.ts).
+  if (spec.kind === "pairing")
+    return [...out, ...pairingProblems(spec, isIcon)];
 
   if (spec.kind === "countdown")
     for (const it of spec.items)

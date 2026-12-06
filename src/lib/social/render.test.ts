@@ -8,6 +8,7 @@ import {
   PRINT,
 } from "@/components/social/fit";
 import { loadPhoto, sha256 } from "./render";
+import { mashupKicker } from "./mashup";
 
 const jpeg = async (width: number, height: number) =>
   new Uint8Array(
@@ -226,12 +227,18 @@ describe("the cover's label and date chip", () => {
       expect(f.fits, k).toBe(true);
       expect(f.label, k).toBeGreaterThanOrEqual(44);
     }
-    for (const k of [
-      COPY.mashupKicker,
-      COPY.mashupWet,
-      COPY.mashupSnow,
-      COPY.mashupCold,
-    ]) {
+    // Every park pairings kicker, Bend's longest forms included.
+    const towns = [
+      ["Bend"],
+      ["Bend", "Redmond"],
+      ["Sunriver"],
+      ["La Pine"],
+      ["Redmond", "Sisters"],
+    ];
+    const kickers = (["wet", "snow", "cold", null] as const).flatMap((w) =>
+      towns.map((t) => mashupKicker(w, t)),
+    );
+    for (const k of [...new Set(kickers)]) {
       const f = coverFit(k, worstChip, coverLabelWidth(true));
       expect(f.fits, k).toBe(true);
       expect(f.lines, k).toHaveLength(1);

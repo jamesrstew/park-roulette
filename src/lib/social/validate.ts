@@ -1416,7 +1416,8 @@ export async function validateUnpack(
   const r = base("unpack", date, publishAt);
   const slot = slotProblems(weekOf, publishAt, ctx.now);
   if (slot) r.errors.push(slot);
-  // Every other week the Wednesday carousel is code's park pairings.
+  // Every other week is a park pairings week (code's, on Monday): no
+  // Unpack then.
   const alternate = unpackSlotProblem(weekOf, d.slot, ctx.catalog);
   if (alternate) r.errors.push(alternate);
   const month = Number(date.slice(5, 7));
@@ -1718,7 +1719,11 @@ export function mashupProblems(
   else
     out.push(
       ...coverProblems(spec, {
-        expected: mashupCover(o.slotDate, spec.facts.mashup?.weather),
+        expected: mashupCover(
+          o.slotDate,
+          spec.facts.mashup?.weather,
+          slides.map((x) => x.town),
+        ),
         slotDate: o.slotDate,
         stored: !pairs,
       }),
@@ -1879,8 +1884,8 @@ export function pairProblems(p: Pairing, month: number): string[] {
 }
 
 /**
- * May the routine hand in an Unpack for this week? Not on a mashup week's
- * Wednesday (code makes the park pairings), unless it's the holiday
+ * May the routine hand in an Unpack for this week? Not on a mashup week
+ * (code makes Monday's park pairings), unless it's the holiday
  * Unpack: Sunday, in a school-break week (3 or more weekdays off).
  */
 export function unpackSlotProblem(
@@ -1892,7 +1897,7 @@ export function unpackSlotProblem(
   if (slot === "sun" && holidayBreak(catalog, weekOf)) return null;
   return slot === "sun"
     ? "This is a park pairings week: a Sunday carousel is only for a school-break week (3 or more weekdays off)."
-    : "This is a park pairings week: code makes Wednesday's carousel. Hand in no Unpack (a school-break week may use the Sunday slot).";
+    : "This is a park pairings week: code makes Monday's park pairings, so there's no Unpack this week. Hand in no Unpack (a school-break week may use the Sunday slot).";
 }
 
 export async function validatePost(

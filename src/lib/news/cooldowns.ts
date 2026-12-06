@@ -327,8 +327,9 @@ export function skateLed(
 
 /**
  * The parks Instagram featured in these posts (social_posts rows): a
- * post's facts.parks, or a reel's park items. For the Wheel Pick's
- * one-park-a-week rule.
+ * post's facts.parks, a reel's park items, or a pairing reel's park
+ * anchors (each pair's parkSlug; lib/reels/pairing.ts). For the Wheel
+ * Pick's one-park-a-week rule.
  */
 export function instagramParks(
   rows: readonly { kind: string; spec: unknown }[],
@@ -337,12 +338,20 @@ export function instagramParks(
   for (const r of rows) {
     const spec = (r.spec ?? {}) as {
       facts?: { parks?: unknown };
-      items?: { kind?: unknown; slug?: unknown }[];
+      items?: {
+        kind?: unknown;
+        slug?: unknown;
+        pair?: { kind?: unknown; parkSlug?: unknown };
+      }[];
     };
     if (r.kind === "reel") {
-      for (const it of Array.isArray(spec.items) ? spec.items : [])
+      for (const it of Array.isArray(spec.items) ? spec.items : []) {
         if ((it.kind ?? "park") === "park" && typeof it.slug === "string")
           out.add(it.slug);
+        // A pairing reel's pair: its anchor, when that's a park.
+        if (it.pair?.kind === "park" && typeof it.pair.parkSlug === "string")
+          out.add(it.pair.parkSlug);
+      }
     } else if (Array.isArray(spec.facts?.parks))
       for (const s of spec.facts.parks) if (typeof s === "string") out.add(s);
   }

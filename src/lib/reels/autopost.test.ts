@@ -168,6 +168,15 @@ describe("the reel post's slot and rules", () => {
     );
   });
 
+  it("goes Monday at 7:45 pm Pacific for the pairing reel", () => {
+    expect(reelSlot("2026-12-14", "pairing")).toEqual({
+      slotDate: "2026-12-14",
+      publishAt: new Date("2026-12-15T03:45:00Z"),
+    });
+    // The same week's list reel: Thursday, a different slot.
+    expect(reelSlot("2026-12-14", "list").slotDate).toBe("2026-12-17");
+  });
+
   it("is replaced only while it waits (or a thin week's skip)", () => {
     const reel = { reelId: "x-list", video: "v", cover: "c" };
     const skipOnly = { skip: true, week: "2026-11-30" };

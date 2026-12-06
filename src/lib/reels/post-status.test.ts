@@ -8,6 +8,7 @@ import {
   reelDetails,
   type ReelPostView,
   reelWeekOf,
+  slotDateOf,
 } from "./post-status";
 
 /** Thursday, December 10, 2026: the reel's slot. */
@@ -86,6 +87,70 @@ describe("the reel chip", () => {
     expect(chip(null, "live", at("2026-12-11T02:01:00Z")).color).toBe(
       "#f58a2c",
     );
+  });
+});
+
+describe("the pairing reel's chip", () => {
+  /** Monday, December 14, 2026: the pairing reel's slot. */
+  const MON = "2026-12-14";
+  const pairing = (o: Partial<ReelPostView> = {}) =>
+    view({
+      slotDate: MON,
+      publishAt: at("2026-12-15T03:45:00Z"),
+      body: { reelId: "2026-12-14-pairing", video: "v", cover: "c" },
+      ...o,
+    });
+  const pchip = (post: ReelPostView | null, now = at("2026-12-14T20:00:00Z")) =>
+    reelChip({
+      reelStatus: "ready",
+      post,
+      mode: "live",
+      slotDate: MON,
+      now,
+      kind: "pairing",
+    });
+
+  it("goes Monday, on the week's Monday", () => {
+    expect(slotDateOf("2026-12-14", "pairing")).toBe(MON);
+    expect(slotDateOf("2026-12-14")).toBe("2026-12-17");
+    expect(pchip(pairing()).label).toBe("Posts Mon, Dec 14, 7:45 pm");
+    // No post yet: calm until Monday 6 pm.
+    expect(pchip(null).color).toBe("#2f78d4");
+    expect(pchip(null, at("2026-12-15T02:01:00Z")).color).toBe("#f58a2c");
+  });
+
+  it("says when the carousel went in its place, and when its pairs changed", () => {
+    expect(
+      pchip(pairing({ status: "skipped", report: { why: "carousel" } })),
+    ).toEqual({ label: "The carousel went instead", color: "#2f78d4" });
+    expect(
+      pchip(pairing({ status: "skipped", report: { why: "facts" } })),
+    ).toEqual({ label: "Skipped: the pairs changed", color: "#e5432f" });
+  });
+
+  it("is never offered Try again: its carousel goes in its place", () => {
+    for (const status of ["failed", "skipped", "dry_run"])
+      expect(
+        reelAction(pairing({ status }), at("2026-12-15T03:30:00Z"), "pairing"),
+      ).toEqual({ kind: "next-week" });
+    // Queued: still "Don't post this one".
+    expect(
+      reelAction(pairing(), at("2026-12-15T03:00:00Z"), "pairing"),
+    ).toEqual({ kind: "stop" });
+  });
+
+  it("a list reel's Try again lasts until 30 minutes before the publisher's last run (10:15 pm in summer)", () => {
+    const failed = view({
+      status: "failed",
+      slotDate: "2027-06-10",
+      publishAt: at("2027-06-11T02:45:00Z"),
+    });
+    expect(reelAction(failed, at("2027-06-11T05:14:00Z"))).toEqual({
+      kind: "retry",
+    });
+    expect(reelAction(failed, at("2027-06-11T05:16:00Z"))).toEqual({
+      kind: "next-week",
+    });
   });
 });
 

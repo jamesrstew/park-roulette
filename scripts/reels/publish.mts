@@ -46,6 +46,11 @@
  *       the runbook: this week's reel post that never went out goes again
  *       at the next cron run, as it is.
  *
+ * The pairing reel (kind pairing) is queued for its Monday, 7:45 pm
+ * Pacific, in its park pairings carousel's place, and only while that
+ * carousel is still queued with the same pairs (the server checks again
+ * before it goes; if the reel can't, the carousel goes).
+ *
  * The week is the coming weekend's (as check-week.mts has it), or --week.
  * Exit 5: the week's post has moved on (claimed by the server, or out),
  * so nothing was handed in.
@@ -58,6 +63,9 @@ import { isLocalDb } from "../../src/lib/local-db";
 import { reelSlot } from "../../src/lib/reels/autopost";
 import { comingWeekend, weekOfWeekend } from "../../src/lib/reels/events";
 import { listSeconds } from "../../src/lib/reels/list-format";
+import { carouselMismatch } from "../../src/lib/reels/pairing";
+import { reelSeconds } from "../../src/lib/reels/timeline";
+import type { PostSpec } from "../../src/lib/social/model";
 import { isMonday } from "../../src/lib/reels/spec";
 import { LATE_LIMIT_MIN } from "../../src/lib/social/model";
 import { sendOne } from "../../src/lib/news/resend";
@@ -91,8 +99,8 @@ const POST_MOVED_ON = 5;
 const moved = (e: unknown) =>
   (e as Error)?.name === "ReelPostError" ? POST_MOVED_ON : 1;
 
-/** --skip, --at and --week take a value (the next argument). */
-const VALUED = new Set(["--skip", "--at", "--week"]);
+/** --skip, --at, --week and --kind take a value (the next argument). */
+const VALUED = new Set(["--skip", "--at", "--week", "--kind"]);
 
 function valueOf(args: string[], flag: string): string | undefined {
   const i = args.indexOf(flag);
@@ -106,6 +114,15 @@ function valueOf(args: string[], flag: string): string | undefined {
 async function autoWithoutRender(args: string[]) {
   const skip = valueOf(args, "--skip");
   const at = valueOf(args, "--at");
+  const kind = valueOf(args, "--kind") ?? "list";
+  if (kind !== "list" && kind !== "pairing")
+    fail('--kind is "list" or "pairing"');
+  // A pairing reel is never skipped or sent again by hand: when it can't
+  // go, its carousel goes in its place.
+  if (kind === "pairing")
+    fail(
+      "a pairing reel isn't skipped or sent again: when it can't go, its carousel goes in its place",
+    );
   const week =
     valueOf(args, "--week") ?? weekOfWeekend(comingWeekend(new Date()).from);
   if (!isMonday(week)) fail("--week is a Monday, YYYY-MM-DD");
@@ -120,7 +137,7 @@ async function autoWithoutRender(args: string[]) {
         `Skipped the reel for the week of ${week} (post ${id}): ${skip}`,
       );
     } else if (at === "now") {
-      const id = await store.rescheduleReel(week);
+      const id = await store.rescheduleReel(week, new Date(), kind);
       console.log(
         `Post ${id} (the week of ${week}'s reel) goes at the next cron run. Its events are checked again first.`,
       );
@@ -155,9 +172,12 @@ async function main() {
   if (at !== undefined && at !== "now") fail('--at takes "now"');
   if (
     !auto &&
-    (at !== undefined || args.includes("--skip") || args.includes("--week"))
+    (at !== undefined ||
+      args.includes("--skip") ||
+      args.includes("--week") ||
+      args.includes("--kind"))
   )
-    fail("--skip, --at and --week go with --auto");
+    fail("--skip, --at, --week and --kind go with --auto");
   if (
     auto &&
     (args.includes("--keep-flagged") || args.includes("--force-posted"))
@@ -169,9 +189,9 @@ async function main() {
   if (auto && args.includes("--skip") && outArg)
     fail("--skip records a week with no reel: give it no render");
   if (auto && !outArg) return autoWithoutRender(args);
-  if (auto && args.includes("--week"))
+  if (auto && (args.includes("--week") || args.includes("--kind")))
     fail(
-      "--week goes with --skip or --at now alone (a render's week is its spec's)",
+      "--week and --kind go with --skip or --at now alone (a render's week and kind are its spec's)",
     );
   if (!outArg || !specArg)
     fail(
@@ -249,8 +269,9 @@ async function main() {
       upsert: async (o) => {
         if (!store) throw new Error("no database");
         if (!auto) return store.upsertReel(o);
-        // The reel's Instagram post, queued for its Thursday (or now).
-        const slot = reelSlot(o.week);
+        // The reel's Instagram post, queued for its day (or now).
+        const kind = o.spec.kind === "pairing" ? "pairing" : "list";
+        const slot = reelSlot(o.week, kind);
         const publishAt = at === "now" ? new Date() : undefined;
         if (
           !publishAt &&
@@ -259,10 +280,29 @@ async function main() {
           throw new Error(
             `the week of ${o.week}'s reel was due ${slot.publishAt.toISOString()}: too late (--at now sends it at the next cron run)`,
           );
+        // A pairing reel goes only in its carousel's place: still queued,
+        // with the same pairs (the server asks again before it goes).
+        if (kind === "pairing") {
+          const carousel = await store.pairingCarousel(o.week);
+          const why = !carousel
+            ? "there's no park pairings carousel this week"
+            : carousel.id !== o.spec.pairing?.source.postId
+              ? "the carousel was made again since this reel was drafted"
+              : carousel.status !== "queued"
+                ? `the carousel is ${carousel.status}`
+                : carouselMismatch(o.spec, carousel.spec as PostSpec);
+          if (why)
+            throw new Error(
+              `the pairing reel can't go in its carousel's place: ${why}. Draft it again.`,
+            );
+        }
         return store.upsertAutoReel({
           ...o,
           specHash: specHash(o.spec),
-          seconds: listSeconds((o.spec.pages ?? []).map((p) => p.items.length)),
+          seconds:
+            kind === "pairing"
+              ? reelSeconds(o.spec)
+              : listSeconds((o.spec.pages ?? []).map((p) => p.items.length)),
           publishAt,
         });
       },
@@ -311,7 +351,7 @@ async function main() {
       `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
         `${result.wroteDb ? "" : " (row not written)"}${dryRun ? " [dry run]" : ""}` +
         (result.postId != null
-          ? `\n  Instagram post ${result.postId}: ${at === "now" ? "at the next cron run" : "Thursday 7:45 pm Pacific"}`
+          ? `\n  Instagram post ${result.postId}: ${at === "now" ? "at the next cron run" : `${(spec as { kind?: string })?.kind === "pairing" ? "Monday" : "Thursday"} 7:45 pm Pacific`}`
           : "") +
         `\n  ${SITE_URL}/admin/reels/${result.id}`,
     );

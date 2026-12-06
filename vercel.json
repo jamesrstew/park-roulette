@@ -35,7 +35,11 @@
     },
     {
       "path": "/api/cron/social",
-      "schedule": "*/15 2-5 * * 1,4"
+      "schedule": "*/15 2-5 * * 1,2,4"
+    },
+    {
+      "path": "/api/cron/social",
+      "schedule": "*/15 12-17 * * 1"
     },
     {
       "path": "/api/cron/social",

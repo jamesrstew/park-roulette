@@ -11,8 +11,9 @@ import {
 } from "@/lib/park-profiles";
 
 /**
- * Park pairings ("mashups"): every other Wednesday, in place of the Unpack
- * carousel, a code-made carousel that pairs a well-loved, family-friendly
+ * Park pairings ("mashups"): every other Monday, in the weeks with no
+ * Unpack carousel, a code-made set (a reel, or this carousel when the
+ * reel can't go: lib/reels/pairing.ts) that pairs a well-loved, family-friendly
  * local spot for the grown-ups (a cafe, a food truck lot, a brewery, a
  * bakery or ice cream shop) with an anchor for the kids nearby: a vetted
  * park, an indoor place from our registry (lib/social/indoor.ts), or a
@@ -654,9 +655,107 @@ const WEEKDAY = [
   "Saturday",
 ];
 
-/** The weekend after a Wednesday post: Friday, Saturday and Sunday. */
-export function weekendOf(wed: string): string[] {
-  return [2, 3, 4].map((i) => addDays(wed, i));
+/**
+ * The weekend after a post's day: the next Friday, Saturday and Sunday
+ * (a Monday post's is 4 to 6 days on; a Wednesday's 2 to 4).
+ */
+export function weekendOf(day: string): string[] {
+  const fri = addDays(day, (5 - weekdayOf(day) + 7) % 7 || 7);
+  return [0, 1, 2].map((i) => addDays(fri, i));
+}
+
+/**
+ * May a set made on this day pair with this weekend's events? Only made
+ * 2 days or fewer before the Friday: from Monday an event is more likely
+ * to change by Saturday, so a Monday set pairs with parks and indoor
+ * places only.
+ */
+export const eventAnchorsAllowed = (day: string) =>
+  daysBetween(day, weekendOf(day)[0]) <= 2;
+
+/**
+ * Who a set is for, Bend first (James, December 2026: locals rarely see
+ * content made for Bend, and our handle doesn't say it). All in Bend:
+ * "Bend parents"; Bend and other towns: "Bend and nearby"; never Bend:
+ * the towns' parents (one or two), else "Central Oregon parents". Never
+ * calls a Redmond or Sisters spot Bend.
+ */
+export function townLead(towns: readonly string[]): string {
+  const t = [...new Set(towns)];
+  if (t.length === 1 && t[0] === "Bend") return "Bend parents";
+  if (t.includes("Bend")) return "Bend and nearby";
+  if (t.length === 1) return `${t[0]} parents`;
+  if (t.length === 2) return `${t[0]} and ${t[1]} parents`;
+  return "Central Oregon parents";
+}
+
+/**
+ * The set's kicker (the carousel's cover, the reel's tabs and cover), with
+ * Bend in it when it's true, on one line beside the cover's doodles: every
+ * pair in Bend, "Bend park pairings" (a bad weekend: "Rainy Bend
+ * pairings", "Snowy Bend pairings", "Cold Bend pairings"); Bend and other
+ * towns, "Bend-area pairings" (a bad weekend: the plain "Rainy-day
+ * pairings"); no Bend, the plain kicker, never a Redmond spot called Bend.
+ */
+export function mashupKicker(
+  weather: "wet" | "snow" | "cold" | null | undefined,
+  towns: readonly string[],
+): string {
+  const t = [...new Set(towns)];
+  const allBend = t.length === 1 && t[0] === "Bend";
+  if (weather) {
+    const [bend, plain] =
+      weather === "wet"
+        ? ["Rainy Bend pairings", "Rainy-day pairings"]
+        : weather === "snow"
+          ? ["Snowy Bend pairings", "Snow-day pairings"]
+          : ["Cold Bend pairings", "Cold-day pairings"];
+    return allBend ? bend : plain;
+  }
+  if (allBend) return "Bend park pairings";
+  if (t.includes("Bend")) return "Bend-area pairings";
+  return "Park pairings";
+}
+
+/**
+ * The payoff in our words: what the grown-ups get, then what the kids get
+ * (the pairing reel's hook, the caption's first line). "Playgrounds" only
+ * when every anchor is a park, "indoor play" only when every one is
+ * indoors, "fun stuff" when one is an event. Never drinks: a brewery is
+ * "brewery lunch". `word`: the kids' word, for the highlighter.
+ */
+export function mashupPayoff(
+  theme: MashupTheme,
+  f: Pick<CopyFacts, "allParks" | "anyEvent" | "allSheltered">,
+  month: number,
+): { you: string; them: string; word: string } {
+  const you =
+    theme === "coffee"
+      ? WINTER_MONTHS.has(month)
+        ? "Warm cups"
+        : "Coffee"
+      : theme === "food_trucks"
+        ? "Food trucks"
+        : theme === "breweries"
+          ? "Brewery lunch"
+          : "Treats";
+  const [them, word] = f.allParks
+    ? ["Playgrounds", "playgrounds"]
+    : f.anyEvent
+      ? ["Fun stuff", "fun"]
+      : f.allSheltered
+        ? ["Indoor play", "play"]
+        : ["Play spots", "play"];
+  return { you, them, word };
+}
+
+/** The caption's first line: "Bend parents: coffee for you, playgrounds for them." */
+export function payoffLine(
+  lead: string,
+  p: { you: string; them: string },
+): string {
+  const low = (s: string) => s[0].toLowerCase() + s.slice(1);
+  return `${lead}: ${low(p.you)} for you, ${low(p.them)} for them.`;
 }
 
 /** An event anchor starts in the day: 8 am to before 5 pm (no evening shows). */
@@ -1165,6 +1264,32 @@ function apartWords(f: CopyFacts): string {
   if (f.walks === f.count) return "a short walk";
   if (f.walks === 0) return "a short drive";
   return "a short walk or drive";
+}
+
+/**
+ * The caption's second line, after the payoff: what the set is and how
+ * far apart, in one plain line that doesn't repeat the payoff ("4 cafe +
+ * playground pairs, each a short walk or drive apart.").
+ */
+export function pairsLine(theme: MashupTheme, f: CopyFacts): string {
+  const place =
+    theme === "coffee"
+      ? "cafe"
+      : theme === "food_trucks"
+        ? "food truck"
+        : theme === "breweries"
+          ? "brewery"
+          : f.shops === "ice cream shops"
+            ? "ice cream"
+            : f.shops === "treat shops"
+              ? "treat"
+              : "bakery";
+  const kid = f.allParks
+    ? "playground"
+    : f.allSheltered
+      ? "indoor play"
+      : "play spot";
+  return `${f.count} ${place} + ${kid} pairs, each ${apartWords(f)} apart.`;
 }
 
 /** "5" as the headline prints it. */

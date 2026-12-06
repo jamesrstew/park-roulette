@@ -14,13 +14,21 @@
 #   run.sh daily    Twice a day: read Instagram numbers for posted reels,
 #                   and only if James flagged a line on an older reel, fix
 #                   it the same day. Nothing flagged: no Claude.
+#   run.sh pairing  Monday morning: on a park pairings week, the
+#                   pairing reel, with no Claude: drafted from the
+#                   carousel the server made that morning, rendered,
+#                   checked and queued to post itself in the carousel's
+#                   place at 7:45 pm (reel:publish --auto). No queued
+#                   carousel (an Unpack week, or not made yet): nothing to
+#                   do. If no reel goes, the carousel does. A second, later
+#                   start the same day does nothing if the first finished.
 #
 # Started by launchd (launchd/quest.parkroulette.reels-*.plist) from a
 # dedicated clone at ~/park-roulette-data/reels/repo, reset to origin/main,
 # never from the shared main checkout.
 #
-# The weekly and redraft runs start no Claude at all: every step is the
-# runner's (the env is closed while it renders). The daily run's fixes use
+# The weekly, redraft and pairing runs start no Claude at all: every step
+# is the runner's (the env is closed while it renders). The daily run's fixes use
 # headless Claude, which never has a path to production secrets: the
 # runner does every step that needs the production env itself, and the
 # env exists only while those steps run, never while Claude does:
@@ -41,8 +49,8 @@
 set -euo pipefail
 
 MODE="${1:-}"
-case "$MODE" in weekly | redraft | daily) ;; *)
-  echo "usage: run.sh weekly|redraft|daily [--dry-run]" >&2
+case "$MODE" in weekly | redraft | daily | pairing) ;; *)
+  echo "usage: run.sh weekly|redraft|daily|pairing [--dry-run]" >&2
   exit 64
   ;;
 esac
@@ -56,7 +64,7 @@ case "${2:-}" in
   "") ;;
   --dry-run) DRY=1 ;;
   *)
-    echo "usage: run.sh weekly|redraft|daily [--dry-run]" >&2
+    echo "usage: run.sh weekly|redraft|daily|pairing [--dry-run]" >&2
     exit 64
     ;;
 esac
@@ -239,14 +247,13 @@ fail() {
 }
 trap 'fail "unexpected error at line $LINENO"' ERR
 
-# A second weekly start (the 9:37 backup) does nothing once one finished
-# today: checked now, and again once this run holds the lock (the first
-# may have finished while this one waited for it).
-finished_today() {
-  [ "$MODE" = weekly ] && [ "$DRY" = 0 ] && [ -f "$DATA/status-weekly.json" ] &&
-    node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(s.day===process.argv[2]&&s.status==="ok"?0:1)' \
-      "$DATA/status-weekly.json" "$TODAY" 2>/dev/null
-}
+# The clock and "done today?" rules (too_late, pairing_too_late,
+# finished_today, pairing_status): scripts/reels/runlib.sh, beside this
+# script in the same clone. A second weekly or pairing start (the backup)
+# does nothing once one finished today: checked now, and again once this
+# run holds the lock (the first may have finished while this one waited).
+# shellcheck source=scripts/reels/runlib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/runlib.sh"
 if finished_today; then
   echo "This week's run already finished today; nothing to do."
   exit 0
@@ -448,14 +455,6 @@ json_field() {
 
 # --- The weekly list reel: no Claude, every step the runner's --------------
 
-# too_late: past this week's last chance (9:45 pm Thursday, the
-# publisher's last run, or Friday and later; the Mac is on Pacific time).
-too_late() {
-  local day hhmm
-  day="$(date +%u)"
-  hhmm="$(date +%H%M)"
-  [ "$day" -ge 5 ] || { [ "$day" = 4 ] && [ "$((10#$hhmm))" -ge 2145 ]; }
-}
 
 # post_state: this week's reel post into POST and HAS (env open). Every
 # command substitution says when it fails: under set -e a failure inside
@@ -571,6 +570,129 @@ list_reel() {
   esac
   echo "$LIST_RESULT"
 }
+
+# --- The pairing reel: no Claude, every step the runner's -------------------
+
+
+# pairing_state: this week's pairing reel post and its carousel into POST,
+# HAS, SAME and CAROUSEL (env open).
+CAROUSEL=""
+pairing_state() {
+  local check
+  check="$(runenv check-week.mts --kind pairing "$@")" ||
+    fail "couldn't check what this week already has"
+  WID="$(printf '%s' "$check" | json_field id)" || fail "check-week gave no id"
+  POST="$(printf '%s' "$check" | json_field post)" || fail "check-week gave no post"
+  HAS="$(printf '%s' "$check" | json_field hasReel)" || fail "check-week gave no hasReel"
+  SAME="$(printf '%s' "$check" | json_field same)" || fail "check-week gave no same"
+  CAROUSEL="$(printf '%s' "$check" | json_field carousel)" || fail "check-week gave no carousel"
+}
+
+# pairing_reel: this week's pairing reel, drafted from the queued park
+# pairings carousel, rendered, checked and queued to post itself in its
+# place (the env open). Sets PAIRING_RESULT. No queued carousel (or the
+# drafter's exit 3) means no reel, and nothing is wrong: the carousel, if
+# any, goes as it always did. A post past queued is left alone.
+PAIRING_RESULT=""
+# "waiting" when there was no carousel yet: the 10:37 backup looks again.
+PAIRING_STATUS=ok
+pairing_reel() {
+  local code=0 id why
+  pairing_state
+  if [ "$CAROUSEL" != queued ]; then
+    PAIRING_RESULT="no queued park pairings carousel this week ($CAROUSEL); nothing to do"
+    PAIRING_STATUS="$(pairing_status "$CAROUSEL")"
+    echo "$PAIRING_RESULT"
+    return 0
+  fi
+  if ! open_post; then
+    PAIRING_RESULT="this week's pairing reel post is $POST; nothing to do"
+    echo "$PAIRING_RESULT"
+    return 0
+  fi
+  runenv draft.mts --kind pairing --force >"$BRIEF/draft-pairing.txt" 2>&1 || code=$?
+  id="$(sed -n 's/^SPEC_ID=//p' "$BRIEF/draft-pairing.txt" | head -1)" ||
+    fail "couldn't read the draft's output"
+  if [ "$code" = 3 ]; then
+    why="$(plain "$(grep 'reel:draft:' "$BRIEF/draft-pairing.txt" | head -1 | sed 's/^.*reel:draft: //')" 200)" ||
+      fail "couldn't read why the draft stopped"
+    PAIRING_RESULT="no pairing reel this week: ${why:-no carousel}"
+    echo "$PAIRING_RESULT"
+    return 0
+  fi
+  [ "$code" = 0 ] && [ -n "$id" ] || fail "the pairing reel's draft failed (exit $code)"
+  [ "$id" = "$WID" ] || fail "the draft made $id, not this week's $WID"
+  if [ "$POST" = queued ]; then
+    pairing_state --spec "scripts/reels/specs/$id.json"
+    if [ "$SAME" = true ]; then
+      PAIRING_RESULT="the queued post already says this ($id); nothing to do"
+      echo "$PAIRING_RESULT"
+      return 0
+    fi
+    echo "The carousel changed what $id says: rendering it again to replace the queued post."
+  fi
+  if [ "$DRY" = 1 ]; then
+    PAIRING_RESULT="would render and queue $id"
+    echo "(dry run: $PAIRING_RESULT)"
+    return 0
+  fi
+  # The render needs no env: closed while it runs.
+  env_close
+  code=0
+  (cd "$REPO" && /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$RENDER_LIMIT" \
+    pnpm exec tsx scripts/reels/render.mts "scripts/reels/specs/$id.json" \
+    </dev/null >"$BRIEF/render-$id.txt" 2>&1) || code=$?
+  [ "$code" = 0 ] || fail "the pairing reel's render failed (exit $code; $BRIEF/render-$id.txt)"
+  (cd "$REPO" && pnpm exec tsx scripts/reels/check-render.mts ".reels/$id" "scripts/reels/specs/$id.json") ||
+    fail "the pairing reel's render isn't clean"
+  env_open || fail "couldn't pull the production env to publish"
+  if pairing_too_late; then
+    PAIRING_RESULT="the render finished after 6 pm Monday; the carousel goes instead"
+    echo "$PAIRING_RESULT"
+    return 0
+  fi
+  pairing_state
+  if [ "$CAROUSEL" != queued ] || ! open_post; then
+    PAIRING_RESULT="this week's carousel is $CAROUSEL and its reel post $POST now; nothing to do"
+    echo "$PAIRING_RESULT"
+    return 0
+  fi
+  code=0
+  runenv publish.mts --auto ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
+  case "$code" in
+    0) PAIRING_RESULT="queued $id to post Monday 7:45 pm, in the carousel's place" ;;
+    5) PAIRING_RESULT="this week's pairing reel post moved on; nothing to do" ;;
+    *) fail "reel:publish --auto refused $id" ;;
+  esac
+  echo "$PAIRING_RESULT"
+  # Handed in: the database must have it (the carousel still goes if not).
+  if [ "$code" = 0 ]; then
+    pairing_state
+    [ "$POST" = queued ] ||
+      fail "publish said it queued $id, but this week's pairing reel post is $POST"
+  fi
+}
+
+if [ "$MODE" = pairing ]; then
+  if pairing_too_late; then
+    PAIRING_RESULT="the pairing run only started $(date '+%A %H:%M'), too late for this week's pairing reel"
+    echo "$PAIRING_RESULT"
+  else
+    pairing_reel
+  fi
+  env_close
+  if [ "$DRY" = 1 ]; then
+    echo "Dry run: the clone, its checks, the production env, the reads and the draft all worked. Stopping before the render (nothing published)."
+    status dry-run "everything before the render worked"
+    notify "Reels $MODE dry run worked (launchd, the clone, the env)"
+    echo "== Done ($(date)): dry run"
+    exit 0
+  fi
+  status "$PAIRING_STATUS" "$PAIRING_RESULT${UNSENT:+; email failed for $UNSENT}"
+  notify "Reels $MODE run done: $(plain "$PAIRING_RESULT" 120)"
+  echo "== Done ($(date)): $PAIRING_RESULT"
+  exit 0
+fi
 
 if [ "$MODE" != daily ]; then
   if too_late; then

@@ -107,17 +107,21 @@ export function ReelThisWeek({
   postId,
   action,
   showLink = true,
+  label = "This week:",
+  kind = "list",
 }: {
   chip: Chip;
   reelId: string | null;
   postId: number | null;
   action: ReelAction;
   showLink?: boolean;
+  label?: string;
+  kind?: "list" | "pairing";
 }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="flex flex-wrap items-center gap-2">
-        <span className="font-hand text-xl">This week:</span>
+        <span className="font-hand text-xl">{label}</span>
         <ReelChip chip={chip} />
         {showLink && reelId ? (
           <Link
@@ -129,9 +133,47 @@ export function ReelThisWeek({
         ) : null}
       </p>
       {postId != null ? (
-        <ReelPostActions postId={postId} action={action} />
+        <ReelPostActions postId={postId} action={action} kind={kind} />
       ) : null}
     </div>
+  );
+}
+
+type WeekReel = {
+  chip: Chip;
+  reelId: string | null;
+  post: { id: number } | null;
+  action: ReelAction;
+};
+
+/**
+ * This week's automatic reels: the list reel, and on a park pairings
+ * week the pairing reel too (Monday's, in the carousel's place), each
+ * with its label, chip and controls.
+ */
+export function ReelsThisWeek({
+  list,
+  pairing,
+}: {
+  list: WeekReel;
+  pairing: WeekReel | null;
+}) {
+  const row = (r: WeekReel, label: string, kind?: "pairing") => (
+    <ReelThisWeek
+      kind={kind}
+      label={label}
+      chip={r.chip}
+      reelId={r.reelId}
+      postId={r.post?.id ?? null}
+      action={r.action}
+    />
+  );
+  if (!pairing) return row(list, "This week:");
+  return (
+    <>
+      {row(pairing, "Monday's pairings:", "pairing")}
+      {row(list, "Thursday's list:")}
+    </>
   );
 }
 
@@ -139,9 +181,12 @@ export function ReelThisWeek({
 export function ReelPostActions({
   postId,
   action,
+  kind = "list",
 }: {
   postId: number;
   action: ReelAction;
+  /** The pairing reel's stop keeps its carousel home too. */
+  kind?: "list" | "pairing";
 }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -186,7 +231,9 @@ export function ReelPostActions({
         "Don't post this one",
         "bg-crayon-red",
         () => stopReelPostAction(postId),
-        "OK, this week's reel stays home.",
+        kind === "pairing"
+          ? "OK, this week's pairings stay home (the reel and the carousel)."
+          : "OK, this week's reel stays home.",
       );
     case "retry":
       return button(

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   pairingPages,
@@ -16,7 +16,9 @@ import { currentProfiles } from "@/lib/park-profiles-check";
 import { SITE_URL } from "@/lib/site";
 import { INDOOR, INDOOR_LABEL } from "@/lib/social/indoor";
 import { parkLine } from "@/lib/social/mashup";
-import type { PostSpec } from "@/lib/social/model";
+import type { PostSpec, SlideSpec } from "@/lib/social/model";
+import { pairSlides } from "@/lib/reels/pairing";
+import { parseSpec } from "@/lib/reels/spec";
 import { PlacesError, placeNameNow, placesKey } from "@/lib/social/places";
 import { parkHas, pairingGuidePath } from "./pairing-guides";
 import {
@@ -230,12 +232,46 @@ async function settle(now: Date): Promise<string[]> {
 }
 
 /**
+ * A published post as a pairing page's source: a park pairings carousel
+ * (its slides, theme and headline; its names were read at its make), or
+ * a pairing reel that went out in its place (its pairs as the carousel's
+ * slides; its names were read when that carousel was made). Null: not one.
+ */
+function pairingPost(post: { kind: string; spec: unknown; createdAt: Date }): {
+  theme: unknown;
+  slides: readonly SlideSpec[];
+  headline: string | null;
+  namesAt: Date;
+} | null {
+  if (post.kind === "mashup") {
+    const spec = post.spec as Partial<PostSpec> | null;
+    return {
+      theme: spec?.facts?.mashup?.theme,
+      slides: Array.isArray(spec?.slides) ? spec.slides : [],
+      headline: spec?.headline ?? null,
+      namesAt: post.createdAt,
+    };
+  }
+  const parsed = parseSpec(post.spec);
+  if (!parsed.ok || parsed.spec.kind !== "pairing" || !parsed.spec.pairing)
+    return null;
+  const at = new Date(parsed.spec.pairing.source.namesAt);
+  return {
+    theme: parsed.spec.pairing.theme,
+    slides: pairSlides(parsed.spec),
+    headline: parsed.spec.hook.replace(/\n/g, " "),
+    namesAt: Number.isNaN(at.getTime()) ? post.createdAt : at,
+  };
+}
+
+/**
  * Give every published park pairings post its page (the moment it's out,
- * and any that went out before this existed). The post's own slides hand
- * in its pairs: no Places request. Their names were read from Google when
- * the post was made, so they count from then (a post older than 30 days
- * starts with ids only, and shows once the refresh reads its names). One
- * page per post, ever; its slug is fixed at birth.
+ * and any that went out before this existed): a carousel, or the pairing
+ * reel that went in its place. The post's own pairs hand in the page's:
+ * no Places request. Their names were read from Google when the carousel
+ * was made, so they count from then (a post older than 30 days starts
+ * with ids only, and shows once the refresh reads its names). One page
+ * per post, ever; its slug is fixed at birth.
  */
 export async function birthPairingPages(
   now: Date,
@@ -243,6 +279,7 @@ export async function birthPairingPages(
   const posts = await db
     .select({
       id: socialPosts.id,
+      kind: socialPosts.kind,
       spec: socialPosts.spec,
       createdAt: socialPosts.createdAt,
       publishedAt: socialPosts.publishedAt,
@@ -251,7 +288,9 @@ export async function birthPairingPages(
     .leftJoin(pairingPages, eq(pairingPages.postId, socialPosts.id))
     .where(
       and(
-        eq(socialPosts.kind, "mashup"),
+        inArray(socialPosts.kind, ["mashup", "reel"]),
+        // A reel only when it's the pairing reel (its spec says so).
+        sql`(${socialPosts.kind} = 'mashup' or ${socialPosts.spec} ->> 'kind' = 'pairing')`,
         eq(socialPosts.status, "published"),
         isNull(pairingPages.slug),
       ),
@@ -278,17 +317,17 @@ export async function birthPairingPages(
   );
   const born: string[] = [];
   for (const post of posts) {
-    const spec = post.spec as Partial<PostSpec> | null;
-    const theme = spec?.facts?.mashup?.theme;
-    const slides = Array.isArray(spec?.slides) ? spec.slides : [];
+    const src = pairingPost(post);
+    if (!src) continue;
+    const { theme, slides } = src;
     const pairs: PagePairDef[] = isPageTheme(theme)
       ? pagePairsFromSlides(slides)
       : [];
     const slug = isPageTheme(theme)
       ? pairingPageSlug(theme, pairs, taken)
       : `post-${post.id}`;
-    // When Google's names were read: the make, just before the post.
-    const namesAt = post.createdAt;
+    // When Google's names were read: the carousel's make.
+    const namesAt = src.namesAt;
     const fresh = now.getTime() - namesAt.getTime() < NAME_DAYS * 86_400_000;
     const printed = new Map(
       slides.flatMap((s) =>
@@ -304,7 +343,7 @@ export async function birthPairingPages(
           theme: String(theme ?? ""),
           pairs,
           bornAt: post.publishedAt ?? now,
-          angle: angleLine(spec?.headline) ?? "",
+          angle: angleLine(src.headline) ?? "",
         })
         .onConflictDoNothing()
         .returning({ slug: pairingPages.slug });

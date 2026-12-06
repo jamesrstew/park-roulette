@@ -175,9 +175,24 @@ describe("the Wheel Pick, Bend first", () => {
           },
           { kind: "at_home", spec: { facts: { parks: [] } } },
           { kind: "reel", spec: null },
+          // The Monday pairing reel: its park anchors, not its places or
+          // an indoor anchor.
+          {
+            kind: "reel",
+            spec: {
+              kind: "pairing",
+              items: [
+                { kind: "place", pair: { kind: "park", parkSlug: "d-bend" } },
+                {
+                  kind: "place",
+                  pair: { kind: "indoor", parkSlug: "central-library-bend" },
+                },
+              ],
+            },
+          },
         ]),
       ].sort(),
-    ).toEqual(["a-bend", "b-bend", "c-bend"]);
+    ).toEqual(["a-bend", "b-bend", "c-bend", "d-bend"]);
   });
 
   it("never leaves Bend for the weather", () => {

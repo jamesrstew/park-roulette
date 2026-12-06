@@ -17,6 +17,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { CRAYONS } from "@/lib/crayons";
 import { getMe } from "@/lib/data";
 import { dayChip, listLine } from "@/lib/reels/list-format";
+import { pairingLine } from "@/lib/reels/pairing";
 import { feedbackAllowed } from "@/lib/reels/package";
 import { reelName, showOrder } from "@/lib/reels/spec";
 import { ReelNumbers } from "@/components/admin/ReelNumbers";
@@ -164,6 +165,7 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
           week: row.week,
           mode: reelMode.effective,
           now,
+          kind: spec.kind === "pairing" ? "pairing" : "list",
         })
       : null;
   const autoState =
@@ -177,7 +179,11 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
         </p>
         {auto.song ? <p className="text-base">{auto.song}</p> : null}
         {autoPost ? (
-          <ReelPostActions postId={autoPost.id} action={auto.action} />
+          <ReelPostActions
+            postId={autoPost.id}
+            action={auto.action}
+            kind={spec.kind === "pairing" ? "pairing" : "list"}
+          />
         ) : null}
         {row.igPermalink ? (
           <a
@@ -244,37 +250,59 @@ async function Reel({ params }: { params: Promise<{ id: string }> }) {
   const listDays = [
     ...new Set(spec.items.map((i) => i.days?.[0] ?? "").filter(Boolean)),
   ].sort();
-  const check = !checksLines ? (
-    <Step n={2} title="What's on it">
-      <p className="text-sm text-ink-soft">
-        Every word is from the events data, so there are no lines to check.
-      </p>
-      <div className="doodle-box flex flex-col gap-4 p-4">
-        {listDays.map((day) => (
-          <section key={day} className="flex flex-col gap-1">
-            <h3 className="font-hand text-2xl">{dayChip(day)}</h3>
-            <ul className="flex flex-col gap-1.5 leading-snug">
-              {spec.items
-                .filter((i) => i.days?.[0] === day)
-                .sort((a, b) => a.n - b.n)
-                .map((i) => (
-                  <li key={i.n}>{listLine(i)}</li>
-                ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </Step>
-  ) : (
-    <Step n={2} title={posted ? "The lines" : "Is every line true?"}>
-      <LineChecks
-        id={row.id}
-        version={row.version}
-        lines={lines}
-        readOnly={posted}
-      />
-    </Step>
-  );
+  const check =
+    spec.kind === "pairing" ? (
+      <Step n={2} title="What's on it">
+        <p className="text-sm text-ink-soft">
+          Every word is from the park pairings carousel, so there are no lines
+          to check. If it can&apos;t go out, the carousel goes instead.
+        </p>
+        <ol className="doodle-box flex flex-col gap-2 p-4 leading-snug">
+          {[...spec.items]
+            .sort((a, b) => a.n - b.n)
+            .map((i) => (
+              <li key={i.n}>
+                {pairingLine(i)}
+                {i.pair ? (
+                  <span className="block text-sm text-ink-soft">
+                    {i.pair.label}: {i.pair.trait}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+        </ol>
+      </Step>
+    ) : !checksLines ? (
+      <Step n={2} title="What's on it">
+        <p className="text-sm text-ink-soft">
+          Every word is from the events data, so there are no lines to check.
+        </p>
+        <div className="doodle-box flex flex-col gap-4 p-4">
+          {listDays.map((day) => (
+            <section key={day} className="flex flex-col gap-1">
+              <h3 className="font-hand text-2xl">{dayChip(day)}</h3>
+              <ul className="flex flex-col gap-1.5 leading-snug">
+                {spec.items
+                  .filter((i) => i.days?.[0] === day)
+                  .sort((a, b) => a.n - b.n)
+                  .map((i) => (
+                    <li key={i.n}>{listLine(i)}</li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </Step>
+    ) : (
+      <Step n={2} title={posted ? "The lines" : "Is every line true?"}>
+        <LineChecks
+          id={row.id}
+          version={row.version}
+          lines={lines}
+          readOnly={posted}
+        />
+      </Step>
+    );
   const grab = (
     <>
       <Step n={3} title="Grab it">

@@ -8,6 +8,8 @@
  *     [--events-file <rows.json>] [--id <id>] [--force]
  *   pnpm reel:draft --source events --kind list [--weekend YYYY-MM-DD]
  *     [--events-file <rows.json>] [--now <ISO time>] [--id <id>] [--force]
+ *   pnpm reel:draft --kind pairing [--week YYYY-MM-DD]
+ *     [--carousel-file <post.json>] [--now <ISO time>] [--force]
  *
  * Picks the places (lib/reels/draft.ts): James's favorites
  * (data/reels-favorites.json) lead, then the best fits from
@@ -34,6 +36,15 @@
  * word made from data (lib/reels/list.ts): the spec it writes is
  * finished and renders with no edits. --now stands in for the clock (a
  * test, or a past weekend's rows).
+ *
+ * --kind pairing drafts the pairing reel (docs/reels.md, "The pairing
+ * reel") from this week's park pairings carousel, which the server made
+ * that morning (DATABASE_URL, read-only) or, for a test or a sample, a
+ * social_posts row as JSON (--carousel-file: id, kind, status,
+ * createdAt, spec). Every word is the carousel's (lib/reels/pairing.ts):
+ * the spec it writes is finished and renders with no edits. No queued
+ * carousel this week (an Unpack week, a holiday Unpack, no 3 good pairs,
+ * or not made yet) is exit 3: no reel, and nothing is wrong.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -68,6 +79,8 @@ import {
   REEL_ID,
   renderProblems,
 } from "../../src/lib/reels/spec";
+import { mashupParity } from "../../src/lib/social/mashup";
+import { pairingSource, pairingSpec } from "../../src/lib/reels/pairing";
 import { chromeMeasure } from "./list-chrome";
 import { mustBeInside } from "./paths";
 
@@ -267,6 +280,84 @@ async function draftListReel() {
   process.exit(0);
 }
 
+/** This week's carousel: a test file (a social_posts row), or the database. */
+async function carouselRow(week: string) {
+  const file = arg("carousel-file");
+  if (file) {
+    let path: string;
+    try {
+      path = mustBeInside(ROOT, file, "--carousel-file");
+    } catch (e) {
+      fail((e as Error).message);
+    }
+    const r = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    return {
+      id: Number(r.id),
+      kind: String(r.kind),
+      status: String(r.status),
+      createdAt: new Date(String(r.createdAt ?? r.created_at)),
+      spec: r.spec,
+    };
+  }
+  if (!process.env.DATABASE_URL)
+    fail(
+      "--kind pairing reads this week's carousel: run it with the prod env or pass --carousel-file <post.json>.",
+    );
+  const { pairingCarousel } = await import("../../src/lib/reels/store");
+  return pairingCarousel(week);
+}
+
+async function draftPairingReel() {
+  const now = clockNow();
+  const w = arg("week");
+  if (w !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(w))
+    fail("--week is the Monday, YYYY-MM-DD");
+  const week = w ?? weekOfWeekend(comingWeekend(now).from);
+  const id = `${week}-pairing`;
+  if (!REEL_ID.test(id)) fail(`not a reel id: "${id}"`);
+  const out = join(HERE, "specs", `${id}.json`);
+  if (existsSync(out) && !process.argv.includes("--force"))
+    fail(`${out} already exists (--force to replace it)`);
+  if (!mashupParity(week))
+    fail(
+      `the week of ${week} is an Unpack week: no park pairings, no pairing reel.`,
+      NOT_ENOUGH_EVENTS,
+    );
+  const row = await carouselRow(week);
+  if (!row || row.status !== "queued")
+    fail(
+      row
+        ? `this week's park pairings carousel (post ${row.id}) is ${row.status}: no pairing reel this week.`
+        : `there's no park pairings carousel for the week of ${week} yet (the server makes it Monday morning): no pairing reel now.`,
+      NOT_ENOUGH_EVENTS,
+    );
+  const src = pairingSource(row);
+  if (!src)
+    fail(
+      `post ${row.id} isn't a park pairings carousel with 3 to 5 pairs: no pairing reel this week.`,
+      NOT_ENOUGH_EVENTS,
+    );
+  const spec = pairingSpec({ week, ...src });
+  const parsed = parseSpec(spec);
+  if (!parsed.ok) fail(`the draft isn't a spec: ${parsed.problems.join("; ")}`);
+  const problems = renderProblems(parsed.spec, isIconName);
+  if (problems.length)
+    fail(`the draft isn't finished:\n  ${problems.join("\n  ")}`);
+  writeFileSync(out, JSON.stringify(spec, null, 2) + "\n");
+  // For the scheduled runner: which spec this made.
+  console.log(`SPEC_ID=${id}`);
+  console.log(
+    `Drafted ${out}\n(from carousel post ${row.id}: ${spec.pairing!.theme}, ${spec.items.length} pairs)\n`,
+  );
+  console.log(`Hook: ${spec.hook.replace(/\n/g, " / ")}\n`);
+  for (const i of spec.items)
+    console.log(
+      `  ${i.n}. ${i.pair!.place} + ${i.pair!.park}, ${i.pair!.town} (${i.pair!.apart})\n     ${i.pair!.label}: ${i.pair!.trait}`,
+    );
+  console.log(`\nNext: pnpm reel:render ${out}`);
+  process.exit(0);
+}
+
 async function draftWeekend(source: Source) {
   const count = Number(arg("count") ?? 4);
   if (count !== 3 && count !== 4)
@@ -334,8 +425,9 @@ async function main() {
   if (!SOURCES.includes(source))
     fail(`--source is one of ${SOURCES.join(", ")}`);
   const kind = arg("kind");
-  if (kind !== undefined && kind !== "list")
-    fail(`--kind is "list" (or leave it off) (got "${kind}")`);
+  if (kind !== undefined && kind !== "list" && kind !== "pairing")
+    fail(`--kind is "list" or "pairing" (or leave it off) (got "${kind}")`);
+  if (kind === "pairing") return draftPairingReel();
   if (kind === "list") {
     if (source !== "events") fail("--kind list drafts from --source events");
     return draftListReel();

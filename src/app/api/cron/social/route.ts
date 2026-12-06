@@ -9,7 +9,10 @@ import { runSocial } from "@/lib/social/store";
  * publishes it in a later run once Meta says FINISHED, then echoes each
  * feed post that went out as one Story (lib/social/echo.ts). Kill switch,
  * SOCIAL_PUBLISH=off and dry run (the default) are checked in code. The
- * weekly list reel (kind reel) goes Thursday 7:45 pm, by reels mode.
+ * weekly list reel (kind reel) goes Thursday 7:45 pm, by reels mode; the
+ * pairing reel Monday 7:45 pm on park pairings weeks (its carousel is
+ * made Monday morning, from 5 am: the 12-17 UTC Monday window, and the
+ * Monday evening runs are the 2-5 UTC Tuesday window).
  */
 export const maxDuration = 300;
 

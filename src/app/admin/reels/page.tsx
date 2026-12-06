@@ -12,10 +12,10 @@ import { reelName } from "@/lib/reels/spec";
 import { fmtCount, keepScore, matchState } from "@/lib/reels/insights";
 import { reelsPanel } from "@/lib/reels/admin-data";
 import { reelChip } from "@/lib/reels/post-status";
-import { reelSlot } from "@/lib/reels/autopost";
+import { isAutoKind, reelSlot } from "@/lib/reels/autopost";
 import {
   ReelsModeControl,
-  ReelThisWeek,
+  ReelsThisWeek,
 } from "@/components/admin/ReelsControl";
 import {
   latestInsights,
@@ -56,6 +56,9 @@ function StatusChip({ s }: { s: { label: string; color: string } }) {
   );
 }
 
+/** An automatic reel's kind (its post's slot), the list reel by default. */
+const autoKind = (k: unknown) => (isAutoKind(k) ? k : "list");
+
 /** Every reel made for @park_roulette, newest first (admins only). */
 async function Reels() {
   const me = await getMe();
@@ -82,8 +85,9 @@ async function Reels() {
             reelStatus: r.status,
             post: posts.get(r.id) ?? null,
             mode: panel.state.effective,
-            slotDate: reelSlot(r.week).slotDate,
+            slotDate: reelSlot(r.week, autoKind(spec?.kind)).slotDate,
             now: at,
+            kind: autoKind(spec?.kind),
           })
         : fixes
           ? FIX
@@ -151,17 +155,12 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="A new one every Thursday."
+        subtitle="Pairings every other Monday, a list every Thursday."
       />
 
       <section className="doodle-box flex flex-col gap-4 p-4">
         <ReelsModeControl {...panel.state} />
-        <ReelThisWeek
-          chip={panel.thisWeek.chip}
-          reelId={panel.thisWeek.reelId}
-          postId={panel.thisWeek.post?.id ?? null}
-          action={panel.thisWeek.action}
-        />
+        <ReelsThisWeek list={panel.thisWeek} pairing={panel.pairing} />
       </section>
 
       {current ? (
@@ -225,7 +224,9 @@ async function Reels() {
                       ? "Weekend"
                       : r.kind === "list"
                         ? "List"
-                        : "Top 5"}{" "}
+                        : r.kind === "pairing"
+                          ? "Pairings"
+                          : "Top 5"}{" "}
                     ·{" "}
                     {r.status === "posted" && r.postedAt
                       ? `Posted ${r.postedAt.toLocaleDateString("en-US", {
