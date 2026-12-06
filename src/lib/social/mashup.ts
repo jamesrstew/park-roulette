@@ -11,8 +11,9 @@ import {
 } from "@/lib/park-profiles";
 
 /**
- * Park pairings ("mashups"): every other Wednesday, in place of the Unpack
- * carousel, a code-made carousel that pairs a well-loved, family-friendly
+ * Park pairings ("mashups"): every other Monday, in the weeks with no
+ * Unpack carousel, a code-made set (a reel, or this carousel when the
+ * reel can't go: lib/reels/pairing.ts) that pairs a well-loved, family-friendly
  * local spot for the grown-ups (a cafe, a food truck lot, a brewery, a
  * bakery or ice cream shop) with an anchor for the kids nearby: a vetted
  * park, an indoor place from our registry (lib/social/indoor.ts), or a
@@ -1263,6 +1264,32 @@ function apartWords(f: CopyFacts): string {
   if (f.walks === f.count) return "a short walk";
   if (f.walks === 0) return "a short drive";
   return "a short walk or drive";
+}
+
+/**
+ * The caption's second line, after the payoff: what the set is and how
+ * far apart, in one plain line that doesn't repeat the payoff ("4 cafe +
+ * playground pairs, each a short walk or drive apart.").
+ */
+export function pairsLine(theme: MashupTheme, f: CopyFacts): string {
+  const place =
+    theme === "coffee"
+      ? "cafe"
+      : theme === "food_trucks"
+        ? "food truck"
+        : theme === "breweries"
+          ? "brewery"
+          : f.shops === "ice cream shops"
+            ? "ice cream"
+            : f.shops === "treat shops"
+              ? "treat"
+              : "bakery";
+  const kid = f.allParks
+    ? "playground"
+    : f.allSheltered
+      ? "indoor play"
+      : "play spot";
+  return `${f.count} ${place} + ${kid} pairs, each ${apartWords(f)} apart.`;
 }
 
 /** "5" as the headline prints it. */

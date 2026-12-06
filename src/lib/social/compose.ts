@@ -32,6 +32,7 @@ import {
   mashupKicker,
   mashupPayoff,
   type Pairing,
+  pairsLine,
   payoffLine,
   townLead,
   THEME_ICON,
@@ -900,7 +901,7 @@ export function composeEventsWeek(
   };
 }
 
-// --- G. Park pairings (Wednesday, every other week, code only) --------------
+// --- G. Park pairings (Monday, every other week, code only) -----------------
 
 /**
  * The park pairings carousel (mashup.ts): a cover with the theme's
@@ -1151,7 +1152,9 @@ export function composeMashup(
       sub: COPY.free,
     },
   ];
-  // The first line says who it's for, Bend first, and the payoff.
+  // The first line says who it's for, Bend first, and the payoff; the
+  // second what the set is (the headline's job, said once). No opener: a
+  // greeting would push Bend to the second line.
   const lead = payoffLine(
     townLead(rows.map((r) => r.town)),
     mashupPayoff(
@@ -1164,11 +1167,17 @@ export function composeMashup(
       o.month,
     ),
   );
-  const caption = withOpener(o.opener, [
+  const setFacts = rowFacts(rows, { weather: o.weather, shops: o.shops });
+  // A bad weekend: the intro's first sentence says why ("Rain is in the
+  // forecast, so these are all indoors.").
+  const weatherLine =
+    o.weather && /\. /.test(copy.intro)
+      ? copy.intro.slice(0, copy.intro.indexOf(". ") + 1)
+      : null;
+  const caption = [
     lead,
-    copy.headline,
-    "",
-    copy.intro,
+    pairsLine(theme, setFacts),
+    ...(weatherLine ? [weatherLine] : []),
     "",
     ...rows.flatMap((r, i) => [
       `${i + 1}. ${r.place} + ${r.park}, ${r.town} (${r.apart.toLowerCase()})`,
@@ -1181,7 +1190,7 @@ export function composeMashup(
     cta,
     "",
     hashtagLine(HASHTAGS),
-  ]).join("\n");
+  ].join("\n");
   return {
     kind: "mashup",
     size: "feed",

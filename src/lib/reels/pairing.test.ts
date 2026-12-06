@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { isIconName } from "@/components/icons";
 import { pagePairsFromSlides } from "@/lib/pairing-pages";
-import { CLEARS_UP, type MashupRow } from "@/lib/social/compose";
+import {
+  CLEARS_UP,
+  composeMashup,
+  type MashupRow,
+  rowFacts,
+} from "@/lib/social/compose";
+import { openerFor } from "@/lib/social/greeting";
+import { CATALOG } from "@/lib/news/catalog";
+import { mashupCopy } from "@/lib/social/mashup";
 import type { PostSpec } from "@/lib/social/model";
 import {
   CAROUSEL_MADE,
@@ -210,9 +218,11 @@ describe("the words on a card", () => {
     );
     expect(shortPlace("Lone Pine Coffee Roasters")).toBe("Lone Pine Coffee");
     expect(shortPlace("Bend Brewing Co.")).toBe("Bend Brewing");
-    expect(shortPlace("Big Sky Bagels Coffee House")).toBe(
-      "Big Sky Bagels Coffee",
-    );
+    // A trailing generic "Coffee House", "Coffee Co." or "Cafe" goes too.
+    expect(shortPlace("Big Sky Bagels Coffee House")).toBe("Big Sky Bagels");
+    expect(shortPlace("Sisters Bakery Cafe")).toBe("Sisters Bakery");
+    expect(shortPlace("Looney Bean Coffee Co.")).toBe("Looney Bean");
+    expect(shortPlace("Thump Coffee House")).toBe("Thump Coffee House");
     expect(shortPlace("Roasters")).toBe("Roasters");
     expect(shortPlace("Thump Coffee")).toBe("Thump Coffee");
     // A branch's part of town goes too.
@@ -299,6 +309,43 @@ describe("Monday, and Bend first", () => {
     expect(townLead(["Redmond", "Sisters", "Madras"])).toBe(
       "Central Oregon parents",
     );
+  });
+
+  it("leads the caption with Bend, even with the holiday opener the publisher would add", () => {
+    const opener = openerFor("mashup", "2026-12-14", {
+      breaks: CATALOG.breaks,
+      previous: null,
+    });
+    const rows = fixtureRows();
+    const facts = rowFacts(rows, { weather: null, shops: null });
+    const post = composeMashup(
+      "coffee",
+      rows,
+      mashupCopy("coffee", facts, 12, 0),
+      {
+        month: 12,
+        cycle: 1,
+        dms: true,
+        tags: [],
+        variant: 0,
+        weather: null,
+        shops: null,
+        slotDate: "2026-12-14",
+        opener,
+      },
+    );
+    const lines = post.caption!.split("\n");
+    expect(lines[0]).toBe(
+      "Bend parents: warm cups for you, playgrounds for them.",
+    );
+    // What the set is, said once, on the second line (no headline, no
+    // intro repeating the payoff).
+    expect(lines[1]).toBe(
+      "4 cafe + playground pairs, each a short walk or drive apart.",
+    );
+    expect(post.caption).not.toContain("A warm cup for you");
+    expect(post.caption).not.toContain("4 cafes near a playground");
+    if (opener) expect(post.caption).not.toContain(opener);
   });
 
   it("leads the caption with Bend and the payoff, the carousel's and the reel's", () => {
@@ -473,10 +520,11 @@ describe("what the template draws", () => {
       spots: "4 spots in Bend",
       icon: "cup",
       anchor: "playground",
+      // All Bend: the kicker says it; the towns line is for a mixed set.
       cover: {
         word: "Coffee",
         pill: "4 coffee stops + playgrounds",
-        towns: "Bend",
+        towns: "",
       },
     });
   });

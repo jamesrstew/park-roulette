@@ -3065,7 +3065,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     // Only place ids and our parks are kept of Google's (the body).
     expect(JSON.stringify(row.body)).not.toMatch(/Coffee|rating|4\.7/);
     expect(String(row.caption)).toContain(
-      "cafes a short walk from a playground",
+      "cafe + playground pairs, each a short walk apart.",
     );
     expect(String(row.caption)).not.toMatch(/4\.7|rating|stars/i);
     // The key never leaves in a request body or URL.

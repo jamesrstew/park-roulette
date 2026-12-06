@@ -29,10 +29,11 @@ import { type GreetingBreak, openerFor, previousOpener } from "./greeting";
 /**
  * Making one park pairings carousel: try the themes in rotation order,
  * fetch each theme's places (Places, at draft time), pair each with the
- * kids' anchors near it (parks; indoor places and this weekend's events
- * when the mix calls for them), take the best fresh pairs of the theme's
- * cycle, write the copy and compose the post, then check it. The first
- * theme with enough pairs that passes wins. Shared by the Wednesday cron
+ * kids' anchors near it (parks; indoor places, and this weekend's events
+ * when made close enough to it, when the mix calls for them), take the
+ * best fresh pairs of the theme's cycle, write the copy and compose the
+ * post, then check it. The first theme with enough pairs that passes
+ * wins. Shared by the Monday cron
  * (store.ts) and the sample script; the network comes in as `places` and
  * `indoorHours`.
  */

@@ -508,7 +508,11 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   when Bend isn't in it: never a Redmond or Sisters spot called Bend).
   The caption's first line leads with it ("Bend parents: coffee for
   you, playgrounds for them."; "Bend and nearby: ..." with other towns),
-  on the carousel too (`mashupKicker`, `townLead`, `payoffLine`).
+  on the carousel too, with no greeting above it (`mashupKicker`,
+  `townLead`, `payoffLine`, `pairsLine`). The cover's small towns line
+  shows only for a mixed set ("Bend · Redmond"), and the hook's pill says
+  "4 spots in Bend" ("in Bend & Redmond"); the tab and pill never shrink
+  below 48 and 46 px.
 - **Made Monday, for the weekend:** parks and indoor places only, no
   weekend events (from Monday an event is more likely to change by
   Saturday: `eventAnchorsAllowed`); the weather mix reads that morning's
@@ -519,7 +523,7 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
 - **Where the pairs come from:** the server, as always. On a park pairings
   week (`mashupParity`: even weeks from November 30, 2026) it makes the
   carousel Monday morning from 5 am Pacific (`ensureMashup`, the
-  `*/15 13-17 * * 1` cron window; its evening runs are `*/15 2-5 * * 2`
+  `*/15 12-17 * * 1` cron window, from 4 am in winter so 5 am in summer is covered; its evening runs are `*/15 2-5 * * 2`
   in UTC, 6 to 9:45 pm in winter and 7 to 10:45 pm in summer): Places
   with the shared daily budget,
   the rating bar, no chains, `NO_DRINKS`, the theme rotation and each
@@ -622,14 +626,19 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
   the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
   and the kids' doodle with a plus between them, a pill with what it is
-  ("4 coffee stops + playgrounds", "fun stuff" when an event is in it,
+  ("4 coffee stops + playgrounds", "play spots" when not every anchor is a park,
   never the dates, so it doesn't look stale on the grid) and the towns.
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
-  the carousel says "Comment PARK..." (a reel has no keyword DMs): the
-  opener, the headline, the intro, each pair ("1. Thump Coffee + Farewell
-  Bend Park, Bend (6-minute walk)" and its "At the park: ..." line), the
-  hours line, the verified tags ("On this list: @bendparks"), the
-  closing line and the three hashtags.
+  the carousel says "Comment PARK..." (a reel has no keyword DMs). Line
+  one is Bend and the payoff ("Bend parents: warm cups for you,
+  playgrounds for them."), line two what the set is, said once ("4 cafe
+  - playground pairs, each a short walk or drive apart."; on a bad
+    weekend, the weather's sentence after it). No holiday opener (a
+    greeting would push Bend to line two), no headline and no intro
+    repeating the payoff. Then each pair ("1. Thump Coffee + Farewell Bend
+    Park, Bend (6-minute walk)" and its "At the park: ..." line), the hours
+    line, the verified tags ("On this list: @bendparks"), the closing line
+    and the three hashtags.
 - **Music:** `pickAudio`'s rules with its own search: "holiday
   instrumental" from December 1 to 24 (or "holiday piano" when that's the
   list reel's that week), else "acoustic cafe", "ukulele happy", "playful

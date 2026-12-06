@@ -114,7 +114,7 @@ export const MAKE_RESERVE = 15;
 /**
  * One cron run: purge pairs older than 30 days (ids only stay), then
  * refresh the stalest due pages, at most 4 and 12 Places requests, and
- * never into the 15 the Wednesday make needs. One search per theme and
+ * never into the 15 the Monday make needs. One search per theme and
  * town serves its pages (the rainy page reuses the coffee search). Every
  * page tried is stamped, so one bad page never stalls the rotation; only
  * the budget or the run's time leaves the rest due. A refresh that fails

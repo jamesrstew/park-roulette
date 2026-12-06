@@ -461,7 +461,8 @@ describe("the post", () => {
         opener: made.spec.opener,
       },
     );
-    expect(made.spec.opener).toBeTruthy();
+    // No opener on the park pairings: Bend leads the caption.
+    expect(made.spec.opener).toBeUndefined();
     expect(again.caption).toBe(made.spec.caption);
   });
 

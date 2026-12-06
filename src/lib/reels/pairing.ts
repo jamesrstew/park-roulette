@@ -100,20 +100,19 @@ export type ReelPairingMeta = NonNullable<ReelSpec["pairing"]>;
 /**
  * A place's name for the screen: Google's name (as the carousel prints
  * it) without a business suffix ("Company", "and Roastery", "Roasters",
- * "Co.", "Coffee House" is "Coffee") or a branch's part of town
+ * "Co.", a trailing "Coffee House", "Coffee Co." or "Cafe": "Big Sky
+ * Bagels Coffee House" is "Big Sky Bagels") or a branch's part of town
  * ("Northwest Crossing", "NWX", "Old Mill", "Downtown", "Eastside",
  * "Westside", "Midtown", "The Box Factory", a last "Bend"), so long as
  * two words are left. The caption keeps the whole name.
  */
 export function shortPlace(name: string): string {
   const SUFFIX =
-    /\s+(?:(?:and|&)\s+roastery|roastery|roasters|roasting(?:\s+(?:co\.?|company))?|company|co\.?|northwest\s+crossing|nwx|old\s+mill|downtown|eastside|westside|midtown|(?:the\s+)?box\s+factory|bend)$/i;
+    /\s+(?:(?:and|&)\s+roastery|roastery|roasters|roasting(?:\s+(?:co\.?|company))?|coffee\s+house|coffee\s+co\.?|caf[eé]|company|co\.?|northwest\s+crossing|nwx|old\s+mill|downtown|eastside|westside|midtown|(?:the\s+)?box\s+factory|bend)$/i;
   const words = (s: string) => s.trim().split(/\s+/).length;
   let n = name.trim();
   while (SUFFIX.test(n) && words(n.replace(SUFFIX, "")) >= 2)
     n = n.replace(SUFFIX, "");
-  if (/\s+coffee\s+house$/i.test(n) && words(n) >= 3)
-    n = n.replace(/\s+house$/i, "");
   return n;
 }
 
@@ -174,7 +173,7 @@ function spotsLine(rows: readonly MashupRow[]): string {
   );
   const n = rows.length;
   if (towns.length === 1) return `${n} spots in ${towns[0]}`;
-  if (towns.length === 2) return `${n} spots in ${towns[0]} and ${towns[1]}`;
+  if (towns.length === 2) return `${n} spots in ${towns[0]} & ${towns[1]}`;
   return `${n} spots around ${towns[0]}`;
 }
 
@@ -598,7 +597,7 @@ function coverPill(
     ? "playgrounds"
     : f.allSheltered
       ? "indoor play"
-      : "fun stuff";
+      : "play spots";
   return `${n} ${places} + ${kids}`;
 }
 
@@ -650,7 +649,9 @@ export function pairingView(spec: ReelSpec) {
       color: wc,
       word: COVER_WORD[m.theme],
       pill: coverPill(m.theme, facts, rows.length),
-      towns: towns.join(" · "),
+      // The kicker already says Bend when it's all Bend: the towns only
+      // for a mixed set ("Bend · Redmond").
+      towns: towns.length > 1 ? towns.join(" · ") : "",
     },
   };
 }

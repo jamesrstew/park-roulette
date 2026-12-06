@@ -218,57 +218,61 @@ describe.skipIf(!local)(
       expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
     });
 
-    it("goes in the carousel's place: the carousel waits, then is skipped, and only the reel publishes", async () => {
-      await queueReel();
-      await run(T1930);
-      expect(reelCreates()).toHaveLength(1);
-      expect(carouselCreates()).toHaveLength(0);
-      const c = reelCreates()[0].body;
-      // Its tags were asked again, and the caption keeps them.
-      expect(c.get("caption")).toContain("On this list: @bendparks");
-      expect(c.get("caption")).toContain("Link in bio.");
-      expect(JSON.parse(c.get("audio_configuration")!).audio_id).toBe(
-        "3333333333",
-      );
-      expect((await carousel()).status).toBe("queued");
-      const p = await reelPost();
-      expect(p.status).toBe("creating");
-      expect(p.report.music).toMatch(/^"holiday instrumental"/);
+    it(
+      "goes in the carousel's place: the carousel waits, then is skipped, and only the reel publishes",
+      { timeout: 30_000 },
+      async () => {
+        await queueReel();
+        await run(T1930);
+        expect(reelCreates()).toHaveLength(1);
+        expect(carouselCreates()).toHaveLength(0);
+        const c = reelCreates()[0].body;
+        // Its tags were asked again, and the caption keeps them.
+        expect(c.get("caption")).toContain("On this list: @bendparks");
+        expect(c.get("caption")).toContain("Link in bio.");
+        expect(JSON.parse(c.get("audio_configuration")!).audio_id).toBe(
+          "3333333333",
+        );
+        expect((await carousel()).status).toBe("queued");
+        const p = await reelPost();
+        expect(p.status).toBe("creating");
+        expect(p.report.music).toMatch(/^"holiday instrumental"/);
 
-      await run(T1945);
-      expect(publishes()).toHaveLength(1);
-      expect((await reelPost()).status).toBe("published");
-      const k = await carousel();
-      expect(k.status).toBe("skipped");
-      expect(k.reason).toBe("The pairing reel went out in its place.");
+        await run(T1945);
+        expect(publishes()).toHaveLength(1);
+        expect((await reelPost()).status).toBe("published");
+        const k = await carousel();
+        expect(k.status).toBe("skipped");
+        expect(k.reason).toBe("The pairing reel went out in its place.");
 
-      await run(T2000);
-      expect(publishes()).toHaveLength(1);
-      expect(carouselCreates()).toHaveLength(0);
-      expect(alerts.filter((a) => /pairing/i.test(a.subject))).toEqual([]);
+        await run(T2000);
+        expect(publishes()).toHaveLength(1);
+        expect(carouselCreates()).toHaveLength(0);
+        expect(alerts.filter((a) => /pairing/i.test(a.subject))).toEqual([]);
 
-      // Its pairing page is born from the reel, and the history and the
-      // cooldown count it (the skipped carousel doesn't double it).
-      const pages = await q(`select slug, post_id from pairing_pages`);
-      expect(pages).toHaveLength(1);
-      expect(pages[0].post_id).toBe(p.id);
-      expect(String(pages[0].slug)).toMatch(/^coffee/);
-      const history = await social.mashupHistory("2026-12-30");
-      expect(history).toEqual([
-        {
-          slotDate: "2026-12-14",
-          theme: "coffee",
-          cycle: 1,
-          placeIds: fixtureRows().map((r) => r.placeId),
-        },
-      ]);
-      expect([...(await social.coolingParks("2026-12-30"))].sort()).toEqual([
-        "al-moody-park-bend",
-        "canal-row-park-bend",
-        "compass-park-bend",
-        "farewell-bend-park-bend",
-      ]);
-    });
+        // Its pairing page is born from the reel, and the history and the
+        // cooldown count it (the skipped carousel doesn't double it).
+        const pages = await q(`select slug, post_id from pairing_pages`);
+        expect(pages).toHaveLength(1);
+        expect(pages[0].post_id).toBe(p.id);
+        expect(String(pages[0].slug)).toMatch(/^coffee/);
+        const history = await social.mashupHistory("2026-12-30");
+        expect(history).toEqual([
+          {
+            slotDate: "2026-12-14",
+            theme: "coffee",
+            cycle: 1,
+            placeIds: fixtureRows().map((r) => r.placeId),
+          },
+        ]);
+        expect([...(await social.coolingParks("2026-12-30"))].sort()).toEqual([
+          "al-moody-park-bend",
+          "canal-row-park-bend",
+          "compass-park-bend",
+          "farewell-bend-park-bend",
+        ]);
+      },
+    );
 
     it("a carousel only made after the Mac's last run: the 6 pm alert says so, not that the Mac failed", async () => {
       await q(

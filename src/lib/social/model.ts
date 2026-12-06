@@ -92,7 +92,8 @@ export const SLOTS: Record<
   story: { weekday: 5, hh: 16, mm: 30 },
   events_week: { weekday: 2, hh: 7, mm: 30 },
   at_home: { weekday: 6, hh: 7, mm: 45 },
-  // Unpack's slot: the two alternate week by week (mashup.ts mashupParity).
+  // Every other week, in place of that week's Unpack (mashup.ts
+  // mashupParity); Monday since December 6, 2026.
   mashup: { weekday: 1, hh: 19, mm: 45 },
 };
 /** The school-break carousel: Sunday 7:45 pm, the day before week_of. */
@@ -129,7 +130,7 @@ export const EVENTS_MAX = 8;
 /** The roundup is made from kid_events this long before its slot (fresh data). */
 export const EVENTS_MAKE_LEAD_MIN = 60;
 /**
- * The park pairings are made from Wednesday 5 am Pacific, the first run of
+ * The park pairings are made from Monday 5 am Pacific, the first run of
  * the morning window (Places at draft time), so the Mac can make the
  * pairing reel from them by the evening (docs/reels.md, "The pairing
  * reel"). A run that misses the morning makes them in the evening window.
@@ -240,7 +241,7 @@ export const COPY = {
 
 /**
  * The call to action under a feed post. "Comment PARK" goes only on the
- * Wednesday carousel (the Unpack, or the park pairings in its place), and
+ * Wednesday Unpack and the Monday park pairings carousel, and
  * only with keyword DMs on (James, Nov 23); every other post says "Link in
  * bio." `slide`: the slide's shorter words.
  */
