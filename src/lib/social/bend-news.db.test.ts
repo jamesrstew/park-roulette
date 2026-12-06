@@ -196,7 +196,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       origin: "writer",
     });
     expect(String(row.caption)).toMatch(
-      /^Bend: Harmon Park playground closes for work\./,
+      /^Bend: Harmon Park playground closes for work through Dec 18\./,
     );
     expect((row.spec as PostSpec).facts.news?.items).toHaveLength(3);
     await settings.setBendNewsOn(false);

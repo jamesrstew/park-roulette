@@ -77,7 +77,7 @@ const REG_Q =
 const baseline = {
   topic: "registration",
   town: "Bend",
-  headline: "BPRD winter sign-ups open Dec 8 at 6 am",
+  headline: "BPRD winter sign-ups open",
   what: "Families can grab spots in swim lessons, camps and skating for January through June.",
   details: [
     {
@@ -402,9 +402,9 @@ const review = async (name: string, over: Record<string, unknown> = {}) => {
 describe("the third review's cases, on the real pages", () => {
   it("the honest stories pass", async () => {
     for (const [name, headline] of [
-      ["reg_control", "BPRD winter sign-ups open Dec 8 at 6 am"],
+      ["reg_control", "BPRD winter sign-ups open"],
       ["ice_legit", "The Pavilion rink is open for skating"],
-      ["bls_winter_break", "Winter break runs Dec 21 to Jan 1"],
+      ["bls_winter_break", "Bend-La Pine winter break, no school"],
     ]) {
       const r = await review(name, { headline });
       expect(r.all, name).toBe("");
@@ -450,7 +450,7 @@ describe("the third review's cases, on the real pages", () => {
     expect(
       (
         await review("bls_winter_break_ib_oldyear", {
-          headline: "Winter break starts Dec 20",
+          headline: "Winter break starts for Bend-La Pine",
         })
       ).all,
     ).toMatch(/the quote for 2026-12-20 is from another year/);

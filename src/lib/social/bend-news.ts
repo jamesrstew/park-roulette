@@ -87,6 +87,11 @@ export const HEADLINE_WORDS_MAX = 8;
 /** Days a headline can't name: it stays pinned on /social for a week. */
 export const RELATIVE_DAY =
   /\b(today|tonight|tomorrow|yesterday|this (?:week|weekend|morning|afternoon|evening)|next (?:week|weekend|month)|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i;
+/** A month and day ("Dec 8", "12/8") in a headline: the chip's job. */
+const HEADLINE_DATE = new RegExp(
+  `\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}\\b|\\b\\d{1,2}/\\d{1,2}\\b`,
+  "i",
+);
 /** A headline's words, with a date ("Dec 8") and a time ("6 am") one each. */
 export const headlineWords = (h: string) =>
   h
@@ -723,15 +728,33 @@ export function itemWordProblems(
   const relative = RELATIVE_DAY.exec(it.headline);
   if (relative)
     out.push(
-      `${label}.headline: "${relative[0]}" goes stale while the post is pinned for a week. Use the date ("Dec 8").`,
+      `${label}.headline: "${relative[0]}" goes stale while the post is pinned for a week. Leave the day to the date chip.`,
     );
+  // The date chip carries the date and time on slide 1: never twice.
+  if (it.when.kind !== "as_of") {
+    const date = HEADLINE_DATE.exec(it.headline);
+    if (date)
+      out.push(
+        `${label}.headline: "${date[0]}" is on the date chip right under it. Say the thing and the action ("BPRD winter sign-ups open"); the chip says when.`,
+      );
+    const time =
+      "time" in it.when && it.when.time
+        ? /\b\d{1,2}(?::\d\d)?\s*(?:a\.?m\.?|p\.?m\.?)|\bnoon\b/i.exec(
+            it.headline,
+          )
+        : null;
+    if (time)
+      out.push(
+        `${label}.headline: "${time[0]}" is on the date chip right under it. Leave the time to the chip.`,
+      );
+  }
   // Another town's story says whose it is, up front.
   if (
     isTownFallback(it.town) &&
     !new RegExp(`\\b${it.town.replace(" ", "\\s+")}\\b`, "i").test(it.headline)
   )
     out.push(
-      `${label}.headline: a ${it.town} story names ${it.town} in its headline ("${it.town}'s Hub pool closes Dec 14 to 18").`,
+      `${label}.headline: a ${it.town} story names ${it.town} in its headline ("${it.town}'s Hub pool closes for repairs").`,
     );
   if (headlineWords(it.headline) > HEADLINE_WORDS_MAX)
     out.push(
@@ -860,11 +883,17 @@ export function captionLead(town: string): string {
  * with its town's name taken off the front ("Redmond's Hub pool").
  */
 export function captionFirst(
-  story: Pick<NewsItem, "town" | "headline" | "isNew">,
+  story: Pick<NewsItem, "town" | "headline" | "isNew"> & {
+    when?: NewsWhen;
+  },
 ) {
+  // A caption has no chip: its first line carries the date the slide's
+  // chip shows ("Bend: BPRD winter sign-ups open Dec 8 at 6 am.").
+  const date = story.when ? captionDate(story.when) : "";
+  const headline = date ? `${story.headline} ${date}` : story.headline;
   if (!isTownFallback(story.town))
-    return `${captionLead(story.town)}${story.isNew ? `, ${NEWS_COPY.justIn.toLowerCase()}` : ""}: ${stop(story.headline)}`;
-  const h = story.headline
+    return `${captionLead(story.town)}${story.isNew ? `, ${NEWS_COPY.justIn.toLowerCase()}` : ""}: ${stop(headline)}`;
+  const h = headline
     .replace(new RegExp(`^${story.town}(?:'s|’s)\\s+`, "i"), "the ")
     .replace(new RegExp(`^(?:in|at)\\s+${story.town},?\\s+`, "i"), "");
   // Lowercase after the colon, unless it opens with a name ("Hub", "BPRD").
@@ -873,6 +902,25 @@ export function captionFirst(
     /^[A-Z]{2,}$/.test(first) ||
     (knownWord(first, new Set()) && !COMMON.has(first.toLowerCase()));
   return `${captionLead(story.town)}: ${stop(keep ? h : h.replace(/^./, (c) => c.toLowerCase()))}`;
+}
+
+/** The date words a caption adds after the headline: "Dec 8 at 6 am", "Dec 14 to 18". */
+export function captionDate(w: NewsWhen): string {
+  const t = "time" in w && w.time ? ` at ${w.time}` : "";
+  switch (w.kind) {
+    case "on":
+      return `${monthDay(w.from)}${t}`;
+    case "starts":
+      return `starting ${monthDay(w.from)}${t}`;
+    case "by":
+      return `by ${monthDay(w.from)}${t}`;
+    case "until":
+      return `through ${monthDay(w.to)}`;
+    case "range":
+      return spanText(w.from, w.to);
+    case "as_of":
+      return "";
+  }
 }
 
 /** A town's own hashtag for its fallback story: "#RedmondOregon". */
@@ -1622,7 +1670,7 @@ export function specProblems(spec: PostSpec): string[] {
 export function newsRules() {
   return {
     story: `Exactly one story a post: the week's best Bend family news, or a county- or region-wide story that includes Bend. A story in another single town (Redmond, Sisters...) only when no Bend or region-wide story holds: then it may lead (under the "Bend-area family news" masthead), and as a backup it always comes after every Bend and region-wide one. Add up to ${BACKUPS_MAX} backups, best first: if the story no longer holds Monday morning, code posts the first backup that does.`,
-    headline: `The teaser's hero, our words: the thing and what to do or what's at stake, ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most ("BPRD winter sign-ups open Dec 8 at 6 am"). No period, never "breaking", "just in" or "update", at most one "!" in the post. Dates, never weekdays or "next week" (the post is pinned for a week). Another town's story names the town ("Redmond's Hub pool closes Dec 14 to 18"). Every day, time and number in it must be backed by your quotes.`,
+    headline: `The teaser's hero, our words: the thing and what to do or what's at stake, ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most ("BPRD winter sign-ups open", with the chip "Opens Tue, Dec 8 · 6 am" under it). No period, never "breaking", "just in" or "update", at most one "!" in the post. No date, day or time: the date chip right under it carries those (and the caption adds them). Never "Tuesday" or "next week" either (the post is pinned for a week). Another town's story names the town ("Redmond's Hub pool closes for repairs"). Every day, time and number in it must be backed by your quotes.`,
     what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's second line).`,
     details: `1 or 2 sections, each a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, what to do ("Sign-ups open at 6 am on Tuesday, Dec 8"). Up to ${ONE_SLIDE_POINTS} points together share one slide.`,
     claims:

@@ -309,7 +309,7 @@ describe("validateBendNews", () => {
       "newsclose",
     ]);
     expect(spec.caption).toMatch(
-      /^Bend: Winter and spring classes open for sign-ups\.\n/,
+      /^Bend: Winter and spring classes open for sign-ups Dec 8 at 6 am\.\n/,
     );
     expect(spec.caption).toContain(
       "Log in before 6 am to join the online waiting room.\nSign-up page: link in bio.\nChecked on BPRD's site this morning.",
@@ -429,7 +429,7 @@ describe("validateBendNews", () => {
       town: "Redmond",
     });
     expect(ok.spec?.caption).toMatch(
-      /^Heads up, Redmond: Redmond Library story time moves\./,
+      /^Heads up, Redmond: Redmond Library story time moves Dec 15\./,
     );
     const bad = await check(lib, [reg], { fetch });
     expect(bad.errors.join(" ")).toMatch(/can lead only when no Bend/);
@@ -788,7 +788,7 @@ describe("sources, more", () => {
   const cal = {
     topic: "school_calendar",
     town: "Bend",
-    headline: "Winter break runs Dec 21 to Jan 1",
+    headline: "Winter break means no school",
     what: "Classes stop for the break.",
     details: [{ title: "What to know", points: ["No school Dec 21 to Jan 1"] }],
     when: { kind: "range", from: "2026-12-21", to: "2027-01-01" },
@@ -873,7 +873,7 @@ describe("ordinary headings aren't names", () => {
 const regItem = (): NewsItem => ({
   topic: "registration",
   town: "Bend",
-  headline: "BPRD winter sign-ups open Dec 8 at 6 am",
+  headline: "BPRD winter sign-ups open",
   what: "No-school day camps, skating, art and more.",
   details: [{ title: "How to get a spot", points: ["Log in before 6 am"] }],
   when: { kind: "on", from: "2026-12-08", time: "6 am" },
@@ -904,7 +904,7 @@ describe("round 4: the words", () => {
   const it0 = (o: Partial<NewsItem> = {}): NewsItem => ({
     topic: "registration",
     town: "Bend",
-    headline: "BPRD winter sign-ups open Dec 8 at 6 am",
+    headline: "BPRD winter sign-ups open",
     what: "No-school day camps, skating, art and more, January to early June.",
     details: [
       {
@@ -964,7 +964,7 @@ describe("round 4: the words", () => {
     const red = it0({
       topic: "closure",
       town: "Redmond",
-      headline: "Redmond's Hub pool closes Dec 14 to 18",
+      headline: "Redmond's Hub pool closes for repairs",
       what: "Lap and family swim are off for repairs.",
       when: { kind: "range", from: "2026-12-14", to: "2026-12-18" },
       whenLabel: "Closed Dec 14 to 18",
@@ -978,7 +978,7 @@ describe("round 4: the words", () => {
     const spec = composeBendNews(red, { slotDate: SLOT });
     expect(spec.slides[0]).toMatchObject({ title: "Bend-area family news" });
     expect(spec.caption).toMatch(
-      /^Heads up, Redmond: the Hub pool closes Dec 14 to 18\.\n/,
+      /^Heads up, Redmond: the Hub pool closes for repairs Dec 14 to 18\.\n/,
     );
     expect(spec.caption).not.toMatch(/just in/i);
     expect(spec.caption).toMatch(/#RedmondOregon/);
@@ -990,7 +990,7 @@ describe("round 4: the words", () => {
         week_of: SLOT,
         story: {
           ...draftOf(red),
-          headline: "The Hub pool closes Dec 14 to 18",
+          headline: "The Hub pool closes for repairs",
         },
       }).story,
       0,
@@ -999,7 +999,7 @@ describe("round 4: the words", () => {
     expect(probs).toMatch(/a Redmond story names Redmond in its headline/);
   });
 
-  it("headlines say the date, never a weekday or next week", () => {
+  it("headlines leave the date and time to the chip, and never say Tuesday or next week", () => {
     const p = (headline: string) =>
       itemWordProblems(
         BendNewsDraft.parse({
@@ -1016,10 +1016,16 @@ describe("round 4: the words", () => {
     expect(p("BPRD winter sign-ups open next week")).toMatch(
       /"next week" goes stale/,
     );
-    expect(p("BPRD winter sign-ups open Dec 8 at 6 am")).not.toMatch(
-      /stale|words at most/,
-    );
+    expect(p("BPRD winter sign-ups open")).not.toMatch(/stale|words at most/);
     expect(headlineWords("BPRD winter sign-ups open Dec 8 at 6 am")).toBe(7);
+    // The chip right under it carries the date and time: never twice.
+    const twice = p("BPRD winter sign-ups open Dec 8 at 6 am");
+    expect(twice).toMatch(/"Dec 8" is on the date chip/);
+    expect(twice).toMatch(/"6 am" is on the date chip/);
+    // The caption has no chip: its first line carries the date.
+    expect(
+      composeBendNews(it0(), { slotDate: SLOT }).caption!.split("\n")[0],
+    ).toBe("Bend: BPRD winter sign-ups open Dec 8 at 6 am.");
   });
 
   it("names: sentence-initial Staff, Adults, Grown-ups, New Year's", () => {
