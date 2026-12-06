@@ -11,35 +11,44 @@ import { CONTENT, lines, SPACE, textWidth } from "./fit";
 // --- Slide 1: the teaser --------------------------------------------------------
 
 export const TEASER = {
-  /** "Bend", the masthead's big word, and the rest of the masthead. */
+  /** "Bend", the masthead's big word. */
   bend: 132,
-  rest: 60,
+  /** The rest of the masthead, beside it on one line: largest first. */
+  rest: [60, 56, 52, 48, 44, 40],
   /** The double crayon rule under the masthead. */
   rule: 34,
   /** The hero headline, largest first. */
   head: [152, 144, 136, 128, 120, 112, 104, 96, 88],
   headLine: 1.06,
-  /** The foot row: the date chip and the stamp beside the big icon. */
-  foot: 220,
-  icon: 210,
+  /** The date chip's type (1.3x a detail chip). */
+  chip: 64,
+  /** The foot row: the stamp, the chips, "Swipe", beside the big icon. */
+  foot: 360,
+  icon: 150,
 } as const;
 
-/** The masthead after "Bend": "family news", "and nearby family news". */
+/** The masthead after "Bend": "family news", "+ nearby family news". */
 export function mastheadRest(title: string): string {
   return title.replace(/^Bend\s*/, "");
 }
 
-/** The masthead's height: "Bend" and the rest beside it, wrapping under. */
-export function mastheadHeight(title: string): number {
+/** The rest's type: the largest that keeps the masthead on one line. */
+export function mastheadRestSize(title: string): number {
+  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - SPACE.m;
   const rest = mastheadRest(title);
-  const bendW = textWidth("Bend", TEASER.bend) + SPACE.m;
-  const restLines = lines(rest, TEASER.rest, CONTENT.width - bendW);
-  return Math.max(TEASER.bend * 1.05, restLines * TEASER.rest * 1.1 + 30);
+  for (const s of TEASER.rest) if (textWidth(rest, s) <= room) return s;
+  return TEASER.rest[TEASER.rest.length - 1];
+}
+
+/** The masthead fits on one line at all. */
+export function mastheadFits(title: string): boolean {
+  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - SPACE.m;
+  return textWidth(mastheadRest(title), mastheadRestSize(title)) <= room;
 }
 
 export function teaserHeight(title: string, headline: string, size: number) {
   return (
-    mastheadHeight(title) +
+    TEASER.bend * 1.05 +
     TEASER.rule +
     SPACE.l +
     lines(headline, size, CONTENT.width) * size * TEASER.headLine +
@@ -54,6 +63,8 @@ export function teaserFit(
   headline: string,
   height: number = CONTENT.height,
 ): { size: number; fits: boolean } {
+  if (!mastheadFits(title))
+    return { size: TEASER.head[TEASER.head.length - 1], fits: false };
   for (const size of TEASER.head)
     if (teaserHeight(title, headline, size) <= height)
       return { size, fits: true };
@@ -63,29 +74,28 @@ export function teaserFit(
 // --- The detail slides ------------------------------------------------------------
 
 export const DETAIL = {
-  title: [92, 86, 80, 74, 68],
-  body: [60, 57, 54, 51, 48, 45],
+  title: [84, 78, 72, 66, 60],
+  body: [58, 55, 52, 49, 46, 43],
   titleLine: 1.06,
   bodyLine: 1.22,
   /** A point's dot column. */
   dot: 44,
-  /** The top row: number, label. */
-  top: 96,
   scribble: 38,
-  chip: 46,
-  chipH: 46 * 1.25 + 16 + 10,
+  chip: 48,
+  chipH: 48 * 1.25 + 16 + 10,
   source: 40,
-  chipIcon: 46 + 12,
+  chipIcon: 48 + 12,
   chipPad: 22 * 2 + 10,
 } as const;
 
 export type DetailCopy = {
-  title: string;
-  points: readonly string[];
+  sections: readonly { title: string; points: readonly string[] }[];
   when: string;
   town: string;
   /** The whole source line ("Source: ... · checked Dec 7"). */
   source: string;
+  /** The chips and the source line show (on the last detail slide). */
+  chips: boolean;
 };
 
 /** "Source: Bend Park & Recreation District". */
@@ -114,26 +124,32 @@ export function detailHeight(
   const chips = [s.when, s.town]
     .filter(Boolean)
     .map((t) => DETAIL.chipIcon + textWidth(t, DETAIL.chip) + DETAIL.chipPad);
-  const pointsH = s.points.reduce(
-    (h, p) =>
+  const sections = s.sections.reduce(
+    (h, sec, i) =>
       h +
-      lines(p, body, CONTENT.width - DETAIL.dot) * body * DETAIL.bodyLine +
-      SPACE.m,
+      (i ? SPACE.l : 0) +
+      lines(sec.title, title, CONTENT.width) * title * DETAIL.titleLine +
+      DETAIL.scribble +
+      SPACE.s +
+      sec.points.reduce(
+        (p, pt) =>
+          p +
+          lines(pt, body, CONTENT.width - DETAIL.dot) * body * DETAIL.bodyLine +
+          SPACE.s,
+        0,
+      ),
     0,
   );
   return (
-    DETAIL.top +
-    SPACE.l +
-    lines(s.title, title, CONTENT.width) * title * DETAIL.titleLine +
-    DETAIL.scribble +
-    SPACE.m +
-    pointsH +
-    SPACE.l +
-    (chips.length
-      ? chipRows(chips, CONTENT.width) * (DETAIL.chipH + SPACE.s)
-      : 0) +
-    SPACE.m +
-    lines(s.source, DETAIL.source, CONTENT.width) * DETAIL.source * 1.2
+    sections +
+    (s.chips
+      ? SPACE.l +
+        (chips.length
+          ? chipRows(chips, CONTENT.width) * (DETAIL.chipH + SPACE.s)
+          : 0) +
+        SPACE.s +
+        lines(s.source, DETAIL.source, CONTENT.width) * DETAIL.source * 1.2
+      : 0)
   );
 }
 
@@ -168,4 +184,11 @@ export function detailSizes(
     title: DETAIL.title[Math.min(step, DETAIL.title.length - 1)],
     body: DETAIL.body[Math.min(step, DETAIL.body.length - 1)],
   };
+}
+
+/** The teaser's date chip type: 64 px, smaller only to stay one line. */
+export function teaserChipSize(text: string): number {
+  for (const s of [64, 60, 56, 52, 48, 44])
+    if (s + 12 + textWidth(text, s) + 54 <= CONTENT.width) return s;
+  return 44;
 }

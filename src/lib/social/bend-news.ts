@@ -17,7 +17,6 @@ import type { NewsFacts, NewsItem, NewsWhen } from "./bend-news-types";
 import { sentencesOf, slideAlt, spanText } from "./compose";
 import { PENDING_POST_LINK } from "./links";
 import {
-  COPY,
   HASHTAGS,
   MAX_HASHTAGS,
   OVERLAP_LIMIT,
@@ -28,9 +27,13 @@ import {
 } from "./model";
 import {
   bannedTopic,
-  changeWords,
+  changeCounts,
+  claimProblems,
   factsProblem,
+  headsBanned,
   MONTH_WORDS,
+  moreChanges,
+  seriousChange,
   whenDays,
 } from "./news-facts";
 import { mainHash } from "./news-page";
@@ -81,10 +84,10 @@ export const POINTS_MAX = 3;
 /** The hero headline: a scroll-stopper, 8 words at most. */
 export const HEADLINE_WORDS_MAX = 8;
 /**
- * "Lead with Bend": a story is a Bend story, or a county- or region-wide
- * one that includes Bend ("Bend and nearby"). Another town's own news is
- * a follow-up (a "Bend and Redmond" masthead on one Redmond story reads
- * as a stretch).
+ * "Lead with Bend": the towns a story leads with first, a Bend story or a
+ * county- or region-wide one that includes Bend. Another single town's
+ * story (Redmond, Sisters) is only a fallback, after all of these
+ * (orderProblems), under the "Bend + nearby" masthead.
  */
 export const STORY_TOWNS = ["Bend", "Deschutes County", "Central Oregon"];
 /** "Just in" when the page says it was published this recently (days, ~48 h). */
@@ -379,7 +382,7 @@ const WEEKDAY_WORD =
  * or our words also use in lowercase, or a place, town, month or weekday.
  */
 const COMMON = new Set(
-  `log join see find call visit read save look ask apply book reserve carry leave bring pack arrive wear dress pick expect give keep make use watch wait stay skip come meet grab head go got get set rent buy pay print enter follow ride hike sled what what's how who where why designs a an the this that these those it its it's there here they their you your we our all any both each every some no not one two three four five six seven eight nine ten first last next new now more most less few many much and but or so if when while after before until since because as at by for from in into of on to with without about over under up down out off again also just only even still yet then than very too please plan plans bring check get go head take try walk bike drive park ride swim skate sign sign-ups sign-up registration register classes class lessons lesson camps camp kids kid families family parents youth teens little littles toddlers babies designs design building build work crews crew construction public drop-in drop rental rentals free admission tickets ticket doors hours hours. open opens opening closed closes closing reopens starts start begins begin runs run ends end winter spring summer fall autumn snow ice weather roads road trail trails paths path parking lot lots story stories music songs games art crafts books library school schools no-school break holidays holiday days day week weekend tonight today tomorrow morning afternoon evening programs program sessions session spots space seats signups enrollment applications`.split(
+  `good great know note heads log join see find call visit read save look ask apply book reserve carry leave bring pack arrive wear dress pick expect give keep make use watch wait stay skip come meet grab head go got get set rent buy pay print enter follow ride hike sled what what's how who where why designs a an the this that these those it its it's there here they their you your we our all any both each every some no not one two three four five six seven eight nine ten first last next new now more most less few many much and but or so if when while after before until since because as at by for from in into of on to with without about over under up down out off again also just only even still yet then than very too please plan plans bring check get go head take try walk bike drive park ride swim skate sign sign-ups sign-up registration register classes class lessons lesson camps camp kids kid families family parents youth teens little littles toddlers babies designs design building build work crews crew construction public drop-in drop rental rentals free admission tickets ticket doors hours hours. open opens opening closed closes closing reopens starts start begins begin runs run ends end winter spring summer fall autumn snow ice weather roads road trail trails paths path parking lot lots story stories music songs games art crafts books library school schools no-school break holidays holiday days day week weekend tonight today tomorrow morning afternoon evening programs program sessions session spots space seats signups enrollment applications`.split(
     " ",
   ),
 );
@@ -536,29 +539,60 @@ export function sameHeadline(a: string, b: string): boolean {
 }
 
 /** The date chip: "Tue, Dec 8 · 6 am", "Dec 21 to Jan 1"; "" for "as of". */
-export function whenLabel(w: NewsWhen, slotDate: string): string {
+export function whenLabel(
+  w: NewsWhen,
+  slotDate: string,
+  topic?: string,
+): string {
   const at = (s: string) => ("time" in w && w.time ? `${s} · ${w.time}` : s);
+  // The chip says what happens on the day: "Sign-ups open Tue, Dec 8".
+  const verb = topic ? CHIP_VERBS[topic]?.[w.kind] : undefined;
+  const v = (fallback: string, d: string) =>
+    verb ? `${verb} ${d}` : `${fallback}${fallback ? " " : ""}${d}`;
   switch (w.kind) {
     case "on":
-      return at(shortDate(w.from));
+      return at(v("", shortDate(w.from)));
     case "starts":
       return at(
         w.from > slotDate
-          ? `Starts ${shortDate(w.from)}`
+          ? v("Starts", shortDate(w.from))
           : w.from === slotDate
-            ? "Starts today"
+            ? verb
+              ? `${verb} today`
+              : "Starts today"
             : `Since ${monthDay(w.from)}`,
       );
     case "by":
-      return at(`By ${shortDate(w.from)}`);
+      return at(v("By", shortDate(w.from)));
     case "until":
-      return `Through ${shortDate(w.to)}`;
+      return v("Through", shortDate(w.to));
     case "range":
-      return spanText(w.from, w.to);
+      return v("", spanText(w.from, w.to));
     case "as_of":
       return "";
   }
 }
+
+/** The chip's verb by topic and kind of date (none: the plain date). */
+const CHIP_VERBS: Record<string, Partial<Record<NewsWhen["kind"], string>>> = {
+  registration: {
+    on: "Sign-ups open",
+    starts: "Sign-ups open",
+    by: "Sign up by",
+    until: "Sign-ups through",
+  },
+  opening: { on: "Opens", starts: "Opens", until: "Open through" },
+  closure: {
+    on: "Closed",
+    starts: "Closes",
+    until: "Closed through",
+    range: "Closed",
+  },
+  schedule: { on: "Changes", starts: "Changes" },
+  school_calendar: { on: "No school", range: "No school" },
+  free_day: { on: "Free" },
+  new_playground: { on: "Opens", starts: "Opens" },
+};
 
 /** "checked Dec 7": an "as of" item's date, on its source line. */
 export const checkedLabel = (slotDate: string) =>
@@ -705,58 +739,93 @@ export function ungroundedNumbers(
   return [...out];
 }
 
-/** The headline repeats its own date chip ("Tuesday", "Dec 8"): a warning. */
-function restatesDate(it: NewsItemDraft): boolean {
-  const days = whenDays(it.when);
-  if (!days.length) return false;
-  const h = it.headline.toLowerCase();
-  return days.some((d) => {
-    const [, m, dd] = d.split("-").map(Number);
-    const wd = shortDate(d).slice(0, 3).toLowerCase();
-    return (
-      new RegExp(`\\b${wd}[a-z]*\\b`).test(h) ||
-      new RegExp(`\\b(${MONTH_WORDS[m - 1]})\\.?\\s+${dd}\\b`).test(h)
-    );
-  });
-}
-
 // --- Composing ---------------------------------------------------------------
 
 const isBend = (t: string) => t === "Bend";
+const isRegion = (t: string) => REGION.includes(t as NewsTown);
+/** A story in one town that isn't Bend (only ever a fallback). */
+export const isTownFallback = (t: string) => !isBend(t) && !isRegion(t);
 
 /**
- * The masthead: "Bend family news" for a Bend story; "Bend and nearby
- * family news" for one the county or the region shares with Bend.
+ * The masthead, one line: "Bend family news" for a Bend story; "Bend +
+ * nearby family news" for a county- or region-wide story, or another
+ * town's (the town chip names it). Never another town's own masthead.
  */
 export function newsTitle(town: string): string {
-  return isBend(town) ? "Bend family news" : "Bend and nearby family news";
+  return isBend(town) ? "Bend family news" : "Bend + nearby family news";
 }
 
-/** The caption's first words: "Bend" or "Bend and nearby". */
-const captionPlace = (town: string) =>
-  isBend(town) ? "Bend" : "Bend and nearby";
+/** The caption's first words: "Bend", "Bend and nearby", "Heads up, Redmond". */
+export function captionLead(town: string): string {
+  if (isBend(town)) return "Bend";
+  if (isRegion(town)) return "Bend and nearby";
+  return `Heads up, ${town}`;
+}
+
+/** A source as the close and the page's button say it ("BPRD"). */
+const SHORT: Record<string, string> = {
+  "Bend Park & Recreation District": "BPRD",
+  "Bend-La Pine Schools": "school district",
+  "Deschutes County": "county",
+  "Deschutes Public Library": "library",
+  "Oregon Department of Transportation": "ODOT",
+  "Deschutes National Forest": "Forest Service",
+  "Redmond Area Park and Recreation District": "RAPRD",
+  "Redmond School District": "school district",
+  "Sisters School District": "school district",
+  "Crook County Parks & Recreation": "Crook County Parks",
+};
+export const shortSource = (name: string) => SHORT[name] ?? name;
+
+/** What the source's page is, by topic ("sign-up page"). */
+const PAGE_NOUN: Record<string, string> = {
+  registration: "sign-up page",
+  closure: "closure notice",
+  school_calendar: "school calendar",
+  park_project: "project page",
+  new_playground: "project page",
+  schedule: "schedule",
+  safety: "notice",
+  snow: "notice",
+  library: "library page",
+  free_day: "page",
+  opening: "page",
+};
+export const pageNoun = (topic: string) => PAGE_NOUN[topic] ?? "page";
+const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 
 /**
- * Code's words. The close is one block (`line`, `sub`, `cta`, `fine`), so
- * a later change of where the link goes is a copy swap.
+ * Code's words. The close is built from the story's source and topic
+ * ("The BPRD sign-up page is in our bio"), never a fake button.
  */
 export const NEWS_COPY = {
   fine: "Checked with its source the morning it posts. Plans change, so check before you go.",
   captionClose:
     "Every Thursday we send the weekend forecast and one good plan. It's free.",
-  captionLink: "Link in bio for the source.",
-  close: {
-    line: "Details and the source link: link in bio.",
-    sub: "Free Thursday email: the weekend plan.",
-    cta: COPY.bio,
-    fine: "Checked with its source the morning it posts.",
-  },
+  tap: "Tap @park_roulette",
+  plus: "Plus: free weekend picks every Thursday.",
   justIn: "Just in",
 } as const;
 
+/** The close slide's line: "The BPRD sign-up page is in our bio". */
+export const closeLine = (source: string, topic: string) =>
+  `The ${shortSource(source)} ${pageNoun(topic)} is in our bio`;
+
+/** "Open the BPRD sign-up page": the post page's button. */
+export const sourceButton = (source: string, topic: string) =>
+  `Open the ${shortSource(source)} ${pageNoun(topic)}`;
+
+/** Detail slides hold this many points together before splitting in two. */
+export const ONE_SLIDE_POINTS = 5;
+
+/** The story's dated sentence for the caption: "sign-ups open Tue, Dec 8 at 6 am". */
+const whenSentence = (label: string) =>
+  label.replace(/ · /g, " at ").replace(/^./, (c) => c.toLowerCase());
+
 /**
- * The carousel: the teaser (slide 1), the 1 or 2 detail slides, the
- * close. `backups` ride along in the facts for the Monday re-check.
+ * The carousel: the teaser (slide 1), the detail slide (two when the
+ * points don't fit one), the close. `backups` ride along in the facts
+ * for the Monday re-check.
  */
 export function composeBendNews(
   story: NewsItem,
@@ -784,20 +853,30 @@ export function composeBendNews(
     size: teaserFit(title, story.headline).size,
   };
   const checked = story.whenLabel ? undefined : checkedLabel(slotDate);
-  const copies = story.details.map((d) => ({
-    title: d.title,
-    points: d.points,
+  const source = sourceLine(story.source.name, checked);
+  const copy = (sections: NewsItem["details"], chips: boolean) => ({
+    sections,
     when: story.whenLabel,
     town: story.town,
-    source: sourceLine(story.source.name, checked),
-  }));
+    source,
+    chips,
+  });
+  // One detail slide when the points fit it; else one per section, with
+  // the chips and the source once, on the last.
+  const total = story.details.reduce((n, d) => n + d.points.length, 0);
+  const groups =
+    story.details.length > 1 &&
+    (total > ONE_SLIDE_POINTS || !detailFits(copy(story.details, true)))
+      ? story.details.map((d) => [d])
+      : [story.details];
+  const copies = groups.map((g, i) => copy(g, i === groups.length - 1));
   const sizes = detailSizes(copies);
-  const details: SlideSpec[] = story.details.map((d, i) => ({
+  const details: SlideSpec[] = groups.map((g, i) => ({
     t: "newsdetail",
     n: i + 1,
-    of: story.details.length,
-    title: d.title,
-    points: d.points,
+    of: groups.length,
+    sections: g.map((d) => ({ title: d.title, points: [...d.points] })),
+    chips: i === groups.length - 1,
     when: story.whenLabel,
     town: story.town,
     source: story.source.name,
@@ -806,21 +885,21 @@ export function composeBendNews(
     body: sizes.body,
   }));
   const close: SlideSpec = {
-    t: "cta",
-    line: NEWS_COPY.close.line,
-    cta: NEWS_COPY.close.cta,
-    sub: NEWS_COPY.close.sub,
-    fine: NEWS_COPY.close.fine,
-    icon: "link",
+    t: "newsclose",
+    line: closeLine(story.source.name, story.topic),
+    tap: NEWS_COPY.tap,
+    plus: NEWS_COPY.plus,
   };
   const slides = [teaser, ...details, close];
-  const lead = `${captionPlace(story.town)}${story.isNew ? `, ${NEWS_COPY.justIn.toLowerCase()}` : ""}: ${stop(story.headline)}`;
+  const lead = `${captionLead(story.town)}${story.isNew ? `, ${NEWS_COPY.justIn.toLowerCase()}` : ""}: ${stop(story.headline)}`;
+  const from = story.whenLabel
+    ? `${story.source.name} has the details: ${whenSentence(story.whenLabel)}.`
+    : `From ${story.source.name}, ${checked}.`;
   const caption = [
     lead,
     stop(story.what),
-    ...(story.whenLabel ? [`When: ${story.whenLabel}.`] : []),
-    `Source: ${story.source.name}.`,
-    NEWS_COPY.captionLink,
+    from,
+    `${cap(pageNoun(story.topic))}: link in bio.`,
     "",
     NEWS_COPY.fine,
     NEWS_COPY.captionClose,
@@ -840,8 +919,8 @@ export function composeBendNews(
     // Facebook has no bio link: its caption links the post's own page
     // (links.ts fills the pending link with /social/<id>).
     fbCaption: caption.replace(
-      NEWS_COPY.captionLink,
-      `${COPY.fbDetails} ${PENDING_POST_LINK}`,
+      `${cap(pageNoun(story.topic))}: link in bio.`,
+      `${cap(pageNoun(story.topic))}: ${PENDING_POST_LINK}`,
     ),
     headline: story.headline,
     modelText: ourWords(story),
@@ -851,7 +930,7 @@ export function composeBendNews(
 
 /**
  * How many of a post's slides its Story echo draws: a news post echoes
- * its cover only (seven news frames in a row is a lot of Story).
+ * its teaser only.
  */
 export function echoSlides(kind: PostKind | string, slides: number): number {
   return kind === "bend_news" ? Math.min(1, slides) : slides;
@@ -866,10 +945,14 @@ export type NewsPage = {
   finalUrl?: string;
   /** The main content only: never menus, headers, footers or sidebars. */
   main: string;
-  /** The page's headline. */
+  /** The page's headline (h1, else og:title, else <title>). */
   title: string;
+  /** Every headline the page gives (og:title, <title>, h1). */
+  heads?: string[];
   /** When the page says it was published (its own metadata), or null. */
   publishedDay?: string | null;
+  /** application/pdf and the like: never a source. */
+  contentType?: string;
   blocked?: string;
   unreachable?: string;
 };
@@ -924,21 +1007,40 @@ export function sameUrl(u: string): string {
 const sameWhen = (a: NewsWhen, b: NewsWhen) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** A page that can't be read at all, or null. */
-function pageProblem(url: string, page: NewsPage | null): string | null {
+/**
+ * A page that didn't answer for now (a reset, a timeout, a 5xx, a 429, a
+ * bot check): try again next run, never a reason to give up on a story.
+ */
+export function transientPage(page: NewsPage | null): string | null {
   if (!page || page.status === 0)
-    return `${url} didn't answer${page?.unreachable ? ` (${page.unreachable})` : ""}.`;
-  if (page.status !== 200) return `${url} answered ${page.status}.`;
-  if (page.blocked) return `${url} showed a bot check.`;
+    return `didn't answer${page?.unreachable ? ` (${page.unreachable})` : ""}`;
+  if (page.status === 429 || page.status >= 500)
+    return `answered ${page.status}`;
+  if (page.blocked) return "showed a bot check";
   return null;
 }
 
+/** A page that can't be read at all, or null. */
+function pageProblem(url: string, page: NewsPage | null): string | null {
+  const t = transientPage(page);
+  if (t) return `${url} ${t}.`;
+  if (page!.status !== 200) return `${url} answered ${page!.status}.`;
+  if (/pdf/i.test(page!.contentType ?? ""))
+    return `${url} is a PDF; use the source's HTML page.`;
+  return null;
+}
+
+const isPdf = (url: string) => /\.pdf(?:$|[?#])/i.test(url);
+
 /**
- * Is a stored item still true on today's page? Null when it holds. A page
- * whose main content is unchanged only needs its date still ahead; a
- * changed page is checked again in full (news-facts.ts factsProblem), and
- * any new "postponed", "canceled", "rescheduled", "moved to" or "updated"
- * near the quotes drops the item.
+ * Is a stored story still true on today's page? Null when it holds.
+ * Every time: the date still ahead, the redirect still on the source,
+ * and the headlines and opening free of banned topics and of
+ * "postponed" or "canceled". A page whose main content is unchanged needs
+ * nothing more; a changed one is checked again in full
+ * (news-facts.ts factsProblem), and any change or edit word that wasn't
+ * there before (counted) near the quotes, in the headlines or the
+ * opening drops the story.
  */
 export function recheckItem(
   it: Pick<NewsItem, "source" | "when" | "topic" | "town" | "page">,
@@ -947,13 +1049,25 @@ export function recheckItem(
   {
     slotDate = day,
     anyTown = false,
-  }: { slotDate?: string; anyTown?: boolean } = {},
+    sameSource,
+  }: {
+    slotDate?: string;
+    anyTown?: boolean;
+    /** Is this (final) URL still the story's source? */
+    sameSource?: (url: string) => boolean;
+  } = {},
 ): string | null {
   const bad = pageProblem(it.source.url, page);
   if (bad) return bad;
   const p = page!;
   const when = whenProblem(it.when, day);
   if (when) return when;
+  if (p.finalUrl && sameSource && !sameSource(p.finalUrl))
+    return `${it.source.url} now redirects off its source (${p.finalUrl}).`;
+  const banned = headsBanned(p);
+  if (banned) return `${it.source.url} now shows ${banned}.`;
+  const changed = seriousChange(p, it.source.quotes);
+  if (changed) return `${it.source.url} now says "${changed}".`;
   if (it.page && mainHash(p.main) === it.page.hash) return null;
   const facts = factsProblem(
     {
@@ -967,12 +1081,12 @@ export function recheckItem(
     slotDate,
   );
   if (facts) return `${it.source.url} changed: ${facts}.`;
-  const before = new Set(it.page?.changes ?? []);
-  const fresh = changeWords(p.main, it.source.quotes).filter(
-    (w) => !before.has(w),
+  const fresh = moreChanges(
+    it.page?.changes,
+    changeCounts(p, it.source.quotes),
   );
   if (fresh.length)
-    return `${it.source.url} changed: "${fresh.join('", "')}" is new next to the quotes.`;
+    return `${it.source.url} changed: "${fresh.join('", "')}" is new on the page.`;
   return null;
 }
 
@@ -980,6 +1094,10 @@ export function recheckItem(
 type Checked =
   | { ok: true; item: NewsItem; errors: string[]; warnings: string[] }
   | { ok: false; cut: string; errors: string[]; warnings: string[] };
+
+/** Does a Bend-La Pine Schools page speak for Bend? Its calendar, or a quote naming the district. */
+const districtSpeaksForBend = (url: string, quotes: readonly string[]) =>
+  /\/calendar/i.test(url) || quotes.some((q) => /\bBend-La Pine\b/i.test(q));
 
 /**
  * One candidate (the story, or a backup): its words, its primary source
@@ -1007,10 +1125,6 @@ export async function checkStory(
   errors.push(
     ...itemWordProblems(it, i, { month, sourceName: source?.name ?? null }),
   );
-  if (restatesDate(it))
-    warnings.push(
-      `${label}.headline: the date chip already says when; spend the headline on what.`,
-    );
   const ours = ourWords(it);
   // Our own words: never a run lifted from a tip issue.
   for (const tip of deps.tips) {
@@ -1024,20 +1138,25 @@ export async function checkStory(
       break;
     }
   }
-  if (!STORY_TOWNS.includes(it.town))
-    return cut(
-      `a ${it.town} story can't lead Bend family news yet (Bend, or a county- or region-wide story that includes Bend).`,
-    );
   if (!source)
     return cut(
       `${hostOf(it.source.url) || it.source.url} isn't a primary source we accept (the agency, district or venue that runs it; see the plan's sources).`,
     );
+  if (isPdf(it.source.url))
+    return cut("it's a PDF; use the source's HTML page.");
   if (source.towns !== "any" && !source.towns.includes(it.town))
     return cut(`${source.name} doesn't speak for ${it.town}.`);
-  // A source for several towns: the quotes must name this one.
+  // A source for several towns: the quotes must name this one (the
+  // school district's own calendar, or a quote naming the district,
+  // speaks for Bend).
+  const district =
+    source.name === "Bend-La Pine Schools" &&
+    isBend(it.town) &&
+    districtSpeaksForBend(it.source.url, it.source.quotes);
   if (
-    !REGION.includes(it.town) &&
+    !isRegion(it.town) &&
     (source.towns === "any" || source.towns.length > 1) &&
+    !district &&
     !townsNamed(it.source.quotes.join(" ")).includes(it.town)
   )
     return cut(
@@ -1080,6 +1199,14 @@ export async function checkStory(
     slotDate,
   );
   if (facts) return cut(`${facts}.`);
+  // Every date, time, price and "free" in our words, from the quotes.
+  for (const c of claimProblems(ours, {
+    when: it.when,
+    quotes: it.source.quotes,
+    main: p.main,
+    slotDate,
+  }))
+    errors.push(`${label}: ${c}.`);
   const run = sharedRun(ours, p.main);
   if (run)
     errors.push(
@@ -1102,7 +1229,7 @@ export async function checkStory(
         points: [...d.points],
       })),
       when: it.when,
-      whenLabel: whenLabel(it.when, slotDate),
+      whenLabel: whenLabel(it.when, slotDate, it.topic),
       source: {
         name: source.name,
         url: it.source.url,
@@ -1113,10 +1240,30 @@ export async function checkStory(
       page: {
         hash: mainHash(p.main),
         length: normalizeText(p.main).length,
-        changes: changeWords(p.main, it.source.quotes),
+        changes: changeCounts(p, it.source.quotes),
       },
     },
   };
+}
+
+/**
+ * The fallback rule (James): a story in another single town (Redmond,
+ * Sisters) only when no Bend or region-wide story is handed in, and as a
+ * backup only after all of them. Problems, or [].
+ */
+export function orderProblems(towns: readonly string[]): string[] {
+  const out: string[] = [];
+  const lead = (t: string) => !isTownFallback(t);
+  if (isTownFallback(towns[0]) && towns.some(lead))
+    out.push(
+      `story: a ${towns[0]} story can lead only when no Bend or region-wide story is handed in. Make it a backup, after them.`,
+    );
+  const firstTown = towns.findIndex(isTownFallback);
+  if (firstTown >= 0 && towns.slice(firstTown).some(lead))
+    out.push(
+      "backups: a story in another single town comes after every Bend and region-wide story.",
+    );
+  return out;
 }
 
 /**
@@ -1152,6 +1299,7 @@ export async function validateBendNews(
     if (!(HASHTAGS as readonly string[]).includes(t))
       errors.push(`Hashtag ${t} isn't on the list (${HASHTAGS.join(" ")}).`);
   const all = [draft.story, ...draft.backups];
+  errors.push(...orderProblems(all.map((x) => x.town)));
   const urls = all.map((x) => sameUrl(x.source.url));
   urls.forEach((u, i) => {
     if (urls.indexOf(u) !== i)
@@ -1195,7 +1343,7 @@ export async function validateBendNews(
   return report({ spec, items: [story.item, ...backups] });
 }
 
-/** The drawn post's limits: every slide fits, the caption opens with Bend. */
+/** The drawn post's limits: every slide fits, the caption leads truthfully. */
 export function specProblems(spec: PostSpec): string[] {
   const out: string[] = [];
   for (const s of spec.slides) {
@@ -1204,50 +1352,58 @@ export function specProblems(spec: PostSpec): string[] {
     if (
       s.t === "newsdetail" &&
       !detailFits({
-        title: s.title,
-        points: s.points,
+        sections: s.sections,
         when: s.when,
         town: s.town,
         source: sourceLine(s.source, s.checked),
+        chips: s.chips,
       })
     )
       out.push(
-        `Detail "${s.title}": too long to fit its slide; fewer or shorter points.`,
+        `Detail "${s.sections[0]?.title}": too long to fit its slide; fewer or shorter points.`,
       );
   }
   if ((spec.caption ?? "").length > 2200)
     out.push("The caption is over 2,200 characters.");
-  if (!/^Bend\b/.test(spec.caption ?? ""))
-    out.push("The caption must open with Bend.");
+  const town = spec.facts.news?.items[0]?.town ?? "Bend";
+  if (!(spec.caption ?? "").startsWith(captionLead(town)))
+    out.push(`The caption must open with "${captionLead(town)}".`);
   return out;
 }
 
 /** The rules in words, for the plan the routine reads (one source of truth). */
 export function newsRules() {
   return {
-    story: `Exactly one story a post: the week's best Bend family news (or a county- or region-wide story that includes Bend). Add up to ${BACKUPS_MAX} backups, best first: if the story no longer holds Monday morning, code posts the first backup that does.`,
-    headline: `The teaser's hero, our words: ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most, no period, never "breaking", "just in" or "update". Don't restate the date chip's day or date.`,
-    what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's facts).`,
-    details: `${DETAILS_MIN} or ${DETAILS_MAX} detail slides: a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, and what to do ("Sign-ups open at 6 am"). Every number, price and time is printed in your quotes.`,
+    story: `Exactly one story a post: the week's best Bend family news, or a county- or region-wide story that includes Bend. A story in another single town (Redmond, Sisters...) only when no Bend or region-wide story holds: then it may lead, and as a backup it always comes after every Bend and region-wide one. Add up to ${BACKUPS_MAX} backups, best first: if the story no longer holds Monday morning, code posts the first backup that does.`,
+    headline: `The teaser's hero, our words: the thing and what to do or what's at stake, ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most ("BPRD winter sign-ups open Tuesday at 6 am"). No period, never "breaking", "just in" or "update", at most one "!" in the post. Every day, time and number in it must be backed by your quotes.`,
+    what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's second line).`,
+    details: `1 or 2 sections, each a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, what to do ("Sign-ups open at 6 am on Tuesday, Dec 8"). Up to ${ONE_SLIDE_POINTS} points together share one slide.`,
+    claims:
+      "Every date or weekday in your words is the story's or printed in a quote; every clock time is printed in the quote that gives the story's date (an as_of story: its anchoring quote); a price or \"free\" is printed in a quote for the same people or thing (kids, adults, rentals, admission, lessons); numbers are digits, never words.",
     names:
       "Capitalize only place names. A capitalized word that isn't a place, town, month, weekday or the source's name reads as a person's name and is refused, even when the page uses it.",
     quotes:
-      "1 to 3 quotes copied verbatim from the page's main content (never its menus, header, footer or sidebar), 20 to 300 characters each. At least one is a sentence of 40+ characters. One names the topic (closure: closed or closure; registration: registration or sign-up; and so on). Every date in `when` is printed (month and day) in a quote, and a year printed with it must be that year. An as_of story needs a quote that prints a date or year.",
-    when: 'on | starts | by (from, and an optional time like "6 am" that a quote prints), until (to), range (from, to), or as_of (ongoing; the slides say "checked <Monday>").',
-    just_in: `Code stamps "Just in" only when the page's own metadata (published time, datePublished, a "Posted on" line) says it was published within ${NEW_DAYS} days of the post.`,
+      "1 to 3 quotes copied verbatim from the page's main content (never its menus, header, footer, sidebar or related stories), 20 to 300 characters each. One is a sentence of 40+ characters. The quote that prints the story's date also names the topic (closure: closed; registration: registration or sign-ups). Every date is printed (month and day, with the right weekday if one is printed, and the right year). HTML pages only, never a PDF.",
+    when: 'on | starts | by (from, and an optional time like "6 am" that a quote prints), until (to), range (from, to), or as_of: something ongoing, only when the page was published in the last 45 days or a quote prints a date from 45 days back to 90 ahead.',
+    just_in: `Code stamps "Just in" only when the page's own article:published_time (or its JSON-LD datePublished) says it was published within ${NEW_DAYS} days of the post.`,
+    stale:
+      "A page that says postponed, canceled, rescheduled, moved to or delayed (headline, opening, or near a quote) is never a story. A page published more than 9 months before the story's date is last year's.",
     copying: `Never ${COPY_RUN} words in a row from a newsletter issue or the source page, never ${SUBJECT_RUN} in a row from an issue's subject line in a headline, and nothing whose word overlap with an issue reaches ${OVERLAP_LIMIT}.`,
     towns:
-      "Name no other town in its words. A source for several towns (library, county, schools) must name the town in a quote. A statewide source (ODOT, TripCheck, State Parks, the forest) must name a Central Oregon place and no city outside it.",
+      "Name no other town in its words. A source for several towns (library, county, schools) must name the town in a quote (Bend-La Pine Schools' calendar, or a quote naming the district, counts for Bend). A statewide source (ODOT, TripCheck, State Parks, the forest) must name a Central Oregon place and no city outside it.",
     banned:
-      "No crime, police, courts, deaths, accidents, politics (elections, levies, bonds, school board), illness outbreaks, threats, lockdowns, wildfires or evacuations: not in our words, the quotes, the page's headline, or around the quotes.",
+      "No crime, police, courts, deaths, accidents, politics (elections, levies, bonds, school board), illness outbreaks, threats, lockdowns, wildfires or evacuations: not in our words, the quotes, the page's headlines, its opening, or around the quotes.",
     repeats: `Not in Bend family news in the last ${NEWS_REPEAT_WEEKS} weeks (same page and date, or the same headline), not in the last Thursday email, and not an event on our listing (Tuesday's roundup).`,
     recheck:
-      "Every page is read again just before the post goes out. If its main content changed, every rule runs again, and a new postponed, canceled, rescheduled, moved to or updated near your quotes drops the story (then the first backup that holds is posted instead).",
+      "Monday morning the page is read again. Every time: the date, the redirect, and the headlines and opening (no banned topic, no postponed or canceled). If the main content changed, every rule runs again, and a change or edit word that wasn't there before drops the story; the first backup that holds goes instead. A page that doesn't answer is tried again next run.",
   };
 }
 
+/** Days a post page keeps its "Just in" stamp. */
+export const JUST_IN_PAGE_DAYS = 7;
+
 /** What the post's own page (/social/<id>) shows of its story, or null. */
-export function newsView(spec: PostSpec, slotDate: string) {
+export function newsView(spec: PostSpec, slotDate: string, today?: string) {
   const it = spec.facts?.news?.items?.[0];
   if (!it) return null;
   return {
@@ -1258,11 +1414,13 @@ export function newsView(spec: PostSpec, slotDate: string) {
     when: it.whenLabel,
     checked: it.whenLabel ? null : checkedLabel(slotDate),
     town: it.town,
-    isNew: it.isNew,
+    // A week later it isn't news "just in" any more.
+    isNew:
+      it.isNew && (!today || daysBetween(slotDate, today) < JUST_IN_PAGE_DAYS),
     source: {
       name: it.source.name,
       url: it.source.url,
-      label: `Read it on ${it.source.name}'s site`,
+      label: sourceButton(it.source.name, it.topic),
     },
   };
 }

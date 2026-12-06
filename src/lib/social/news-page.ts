@@ -4,21 +4,25 @@ import { normalizeText, pageText } from "@/lib/news/validate";
 
 /**
  * A primary source's page as Bend family news reads it: only its main
- * content (never the menus, header, footer or sidebars, where a site lists
- * every facility and every program), its headline, and when the page says
- * it was published. Quotes must be found in the main content, so nobody
- * can "prove" a closure from a footer's facility list. Pure.
+ * content (never the menus, header, footer, sidebars or "Related news"
+ * lists, where a site names every facility and older stories), its
+ * headlines (og:title, <title>, h1), and when the page itself says it was
+ * published. Quotes must be found in the main content, so nobody can
+ * "prove" a closure from a footer's facility list. Pure.
  */
 
 export type MainPage = {
   /** The main content as plain text (lib/news/validate.ts pageText). */
   main: string;
-  /** The page's h1, else its <title>. */
+  /** The page's h1, else its og:title, else its <title>. */
   title: string;
+  /** Every headline the page gives: og:title, <title>, h1 (deduped). */
+  heads: string[];
   /**
    * The Pacific day the page says it was published: article:published_time,
-   * JSON-LD datePublished, itemprop datePublished, or a "Posted on" /
-   * "Published" line in the main content. Null when it says none.
+   * or JSON-LD datePublished on an Article, NewsArticle or WebPage that is
+   * this page, or one "Posted on" / "Date Posted" line in the main content
+   * (never when it has several: that's a list of stories). Null otherwise.
    */
   publishedDay: string | null;
 };
@@ -30,7 +34,13 @@ const CHROME_ROLES =
   /\brole\s*=\s*["']?(navigation|banner|contentinfo|complementary|search|menu|menubar)\b/i;
 /** Class or id words that mark site chrome (whole tokens). */
 const CHROME_TOKEN =
-  /^(nav|navbar|navigation|subnav|menu|menus|mega-?menu|footer|site-footer|site-header|header|masthead|sidebar|breadcrumbs?|share|sharing|social|cookies?|cookie-banner|skip-link|skip|widget|widgets|related|related-posts|pagination|post-navigation|toolbar|search|alert-bar|tags?)$|^(menu|nav|social|cookie|skip|widget|footer)[-_]/i;
+  /^(nav|navbar|navigation|subnav|menu|menus|mega-?menu|site-header|header|masthead|breadcrumbs?|share|sharing|social|cookies?|cookie-banner|skip-link|skip|widget|widgets|pagination|post-navigation|toolbar|search|alert-bar|tags?)$|^(menu|nav|social|cookie|skip|widget)[-_]/i;
+/** Class or id pieces that mark chrome anywhere in the token. */
+const CHROME_PART =
+  /footer|related[-_]?|sidebar|views-row|news-list|more-news|other-news|recent-posts/i;
+/** A heading that starts the list of other stories: the article ends there. */
+const MORE_NEWS =
+  /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*)*(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles|updates)\b/i;
 
 function attr(attrs: string, name: string): string {
   const m = new RegExp(
@@ -46,7 +56,7 @@ function isChrome(tag: string, attrs: string): boolean {
   const tokens = `${attr(attrs, "class")} ${attr(attrs, "id")}`
     .split(/\s+/)
     .filter(Boolean);
-  return tokens.some((t) => CHROME_TOKEN.test(t));
+  return tokens.some((t) => CHROME_TOKEN.test(t) || CHROME_PART.test(t));
 }
 
 const VOID = new Set([
@@ -115,10 +125,11 @@ function innerOf(
 
 /** "2026-10-21T21:52:14+00:00" as its Pacific day, or null. */
 function isoDay(s: string): string | null {
-  const t = Date.parse(s);
-  if (!Number.isFinite(t)) return null;
+  const v = s.trim();
   // A bare date is that day, not UTC midnight's Pacific day before.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s.trim())) return s.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const t = Date.parse(v);
+  if (!Number.isFinite(t) || !/^\d{4}-\d{2}-\d{2}T/.test(v)) return null;
   return pacific(new Date(t)).date;
 }
 
@@ -137,63 +148,148 @@ const MONTHS = [
   "december",
 ];
 
-/** "November 24, 2026" or "Nov. 24, 2026" as a day, or null. */
-function longDay(s: string): string | null {
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** "November 24, 2026", "Nov. 24, 2026" or "11/20/2026" as a day, or null. */
+export function writtenDay(s: string): string | null {
   const m =
-    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b/i.exec(
+    /^\s*(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2}),?\s+(20\d{2})\b/i.exec(
       s,
     );
-  if (!m) return null;
-  const mi = MONTHS.findIndex((x) =>
-    x.startsWith(m[1].toLowerCase().slice(0, 3)),
-  );
-  if (mi < 0) return null;
-  return `${m[3]}-${String(mi + 1).padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  if (m) {
+    const mi = MONTHS.findIndex((x) =>
+      x.startsWith(m[1].toLowerCase().slice(0, 3)),
+    );
+    const d = Number(m[2]);
+    if (mi < 0 || d < 1 || d > 31) return null;
+    return `${m[3]}-${pad(mi + 1)}-${pad(d)}`;
+  }
+  const n = /^\s*(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/.exec(s);
+  if (n) {
+    const [mo, d] = [Number(n[1]), Number(n[2])];
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    return `${n[3]}-${pad(mo)}-${pad(d)}`;
+  }
+  return null;
 }
 
+/** A URL for comparing pages: host without www, path without its last slash. */
+function pageKey(u: string): string {
+  try {
+    const x = new URL(u);
+    return `${x.hostname.toLowerCase().replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return u;
+  }
+}
+
+/** JSON-LD objects on the page, @graph flattened. */
+function jsonLd(html: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const m of html.matchAll(
+    /<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi,
+  )) {
+    try {
+      const walk = (v: unknown) => {
+        if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === "object") {
+          const o = v as Record<string, unknown>;
+          out.push(o);
+          if (o["@graph"]) walk(o["@graph"]);
+        }
+      };
+      walk(JSON.parse(m[1]));
+    } catch {
+      // Broken JSON-LD says nothing.
+    }
+  }
+  return out;
+}
+
+const ARTICLE_TYPES = new Set([
+  "Article",
+  "NewsArticle",
+  "WebPage",
+  "BlogPosting",
+]);
+
 /** When the page itself says it was published, or null. */
-export function publishedDayOf(html: string, main: string): string | null {
+export function publishedDayOf(
+  html: string,
+  main: string,
+  url?: string,
+): string | null {
   const meta =
-    /<meta[^>]+(?:property|name)\s*=\s*["'](?:article:published_time|og:published_time|date|dc\.date|pubdate)["'][^>]*>/i.exec(
+    /<meta[^>]+(?:property|name)\s*=\s*["']article:published_time["'][^>]*>/i.exec(
       html,
     );
   if (meta) {
     const d = isoDay(attr(meta[0], "content"));
     if (d) return d;
   }
-  const ld = /"datePublished"\s*:\s*"([^"]+)"/.exec(html);
-  if (ld) {
-    const d = isoDay(ld[1]);
-    if (d) return d;
+  if (url) {
+    const here = pageKey(url);
+    for (const o of jsonLd(html)) {
+      const types = ([] as unknown[]).concat(o["@type"] ?? []);
+      if (!types.some((t) => ARTICLE_TYPES.has(String(t)))) continue;
+      const id = String(o.url ?? o["@id"] ?? "").replace(/#.*$/, "");
+      const ofPage =
+        pageKey(id) === here ||
+        pageKey(
+          String(
+            (o.isPartOf as Record<string, unknown> | undefined)?.["@id"] ?? "",
+          ).replace(/#.*$/, ""),
+        ) === here;
+      if (!ofPage || typeof o.datePublished !== "string") continue;
+      const d = isoDay(o.datePublished);
+      if (d) return d;
+    }
   }
-  const item = /<[^>]+itemprop\s*=\s*["']datePublished["'][^>]*>/i.exec(html);
-  if (item) {
-    const d = isoDay(attr(item[0], "datetime") || attr(item[0], "content"));
-    if (d) return d;
-  }
+  // One "Posted on" line: the story's own. Several: a list of stories.
+  const labels = main.match(
+    /\b(?:posted on|date posted|published on|published)\b/gi,
+  );
+  if (labels?.length !== 1) return null;
   const posted =
-    /\b(?:posted(?: on)?|published(?: on)?)\s*:?\s*([^.|]{6,40})/i.exec(main);
-  return posted ? longDay(posted[1]) : null;
+    /\b(?:posted on|date posted|published on|published)\s*:?\s*([^|]{6,40})/i.exec(
+      main,
+    );
+  return posted ? writtenDay(posted[1]) : null;
 }
 
-/** A page's main content, headline and publish day. */
-export function mainPage(html: string): MainPage {
+/** A page's main content, its headlines and publish day. */
+export function mainPage(html: string, url?: string): MainPage {
   const clean = html
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, " ");
-  const region =
+  let region =
     innerOf(clean, (t) => t === "main") ??
     innerOf(clean, (_, a) => /\brole\s*=\s*["']?main\b/i.test(a)) ??
     innerOf(clean, (t) => t === "article") ??
     innerOf(clean, (t) => t === "body") ??
     clean;
+  // The article ends where the list of other stories begins.
+  const more = MORE_NEWS.exec(region);
+  if (more) region = region.slice(0, more.index);
   const main = pageText(withoutElements(region, isChrome));
   const h1 = innerOf(clean, (t) => t === "h1");
-  const title = pageText(
-    h1 ?? /<title[^>]*>([\s\S]*?)<\/title>/i.exec(clean)?.[1] ?? "",
-  );
+  const og = /<meta[^>]+property\s*=\s*["']og:title["'][^>]*>/i.exec(clean);
+  const tt = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(clean)?.[1];
+  const heads = [
+    ...new Set(
+      [h1, og ? attr(og[0], "content") : null, tt]
+        .filter((x): x is string => !!x)
+        .map((x) => pageText(x))
+        .filter(Boolean),
+    ),
+  ];
   // Structured data lives in script tags: read it from the raw html.
-  return { main, title, publishedDay: publishedDayOf(html, main) };
+  return {
+    main,
+    title: heads[0] ?? "",
+    heads,
+    publishedDay: publishedDayOf(html, main, url),
+  };
 }
 
 /** A fingerprint of the main content (to tell a changed page). */

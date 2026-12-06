@@ -4,10 +4,12 @@ import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { socialPhotoChecks, socialPosts } from "@/db/schema";
 import { photoUrls } from "@/lib/news/catalog";
+import { pacific } from "@/lib/news/time";
 import {
   GRID_KINDS,
   type GridTile,
   gridTiles,
+  pinNews,
   type PhotoVerdicts,
   type PublicRow,
   publicMedia,
@@ -100,7 +102,11 @@ export async function loadPostTiles(): Promise<GridTile[]> {
 
 /** The link-in-bio grid's tiles: our posts plus press tiles (uncached). */
 export async function loadGrid(): Promise<GridTile[]> {
-  return withPressTiles(await loadPostTiles());
+  // This week's Bend family news first: its "link in bio" lands here.
+  return pinNews(
+    withPressTiles(await loadPostTiles()),
+    pacific(new Date()).date,
+  );
 }
 
 /** The grid, cached until a post changes. */

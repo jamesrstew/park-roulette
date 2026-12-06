@@ -1415,7 +1415,9 @@ export function slideAlt(s: SlideSpec): string {
     case "newsteaser":
       return `${s.title}. ${s.isNew ? "Just in. " : ""}${s.topic}: ${s.headline}.${s.when ? ` ${s.when}.` : ""} Swipe for more.`;
     case "newsdetail":
-      return `${s.title}. ${s.points.map(strip).join(". ")}.${s.when ? ` ${s.when}.` : ""} ${s.town}. Source: ${s.source}${s.checked ? `, ${s.checked}` : ""}.`;
+      return `${s.sections.map((x) => `${x.title}. ${x.points.map(strip).join(". ")}.`).join(" ")}${s.chips ? `${s.when ? ` ${s.when}.` : ""} ${s.town}. Source: ${s.source}${s.checked ? `, ${s.checked}` : ""}.` : ""}`;
+    case "newsclose":
+      return `${s.line}. ${s.tap}. ${s.plus}`;
     case "headline":
       return `${s.kicker}${s.date ? `, ${s.date}` : ""}: ${s.words}.${s.sub?.length ? ` ${s.sub.join(", ")}.` : ""}${s.swipe ? " Swipe for more." : ""}`;
     case "item":

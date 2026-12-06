@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { ErrorLine } from "@/components/ErrorLine";
-import { setNewsSwitch } from "@/lib/client-actions";
+import { setNewsSwitch, stopNewsPost } from "@/lib/client-actions";
 import type { ReelsPanel } from "@/lib/reels/admin-data";
 import {
   ReelChip,
@@ -139,6 +139,7 @@ export function AdminNews({
               : "Off: posts publish to @park_roulette. The weekly reel follows How reels post below."
           }
         />
+        <span id="bend-news" />
         <Switch
           which="bendNews"
           on={social.bendNews}
@@ -166,6 +167,9 @@ export function AdminNews({
                   {p.slotDate} {p.kind.replace("_", " ")}
                 </span>
                 <span className="flex items-center gap-2">
+                  {p.kind === "bend_news" && p.status === "queued" ? (
+                    <StopNews id={p.id} />
+                  ) : null}
                   {social.canPreflight &&
                   p.kind !== "reel" &&
                   (p.status === "queued" || p.status === "dry_run") ? (
@@ -317,6 +321,36 @@ function Preflight({ id }: { id: number }) {
           {lines.join(" ")}
         </span>
       ) : null}
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+    </span>
+  );
+}
+
+/**
+ * Bend family news's veto (the Sunday preview email links here): a queued
+ * news post is skipped, and nothing goes out.
+ */
+function StopNews({ id }: { id: number }) {
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [pending, start] = useTransition();
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        className="chip min-h-11 text-xs"
+        disabled={pending || done}
+        onClick={() =>
+          start(async () => {
+            setError(null);
+            const r = await stopNewsPost(id);
+            if (r.ok) setDone(true);
+            else setError(r.error);
+          })
+        }
+      >
+        {done ? "Won't post" : "Don't post this one"}
+      </button>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </span>
   );

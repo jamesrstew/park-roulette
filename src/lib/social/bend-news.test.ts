@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   detailFits,
   sourceLine,
+  mastheadFits,
   teaserFit,
   TEASER,
 } from "@/components/social/news-fit";
 import {
   BendNewsDraft,
+  captionLead,
   composeBendNews,
   echoSlides,
   HEADLINE_MAX,
@@ -15,6 +17,7 @@ import {
   type NewsPage,
   newsTitle,
   newsView,
+  orderProblems,
   POINT_MAX,
   POINTS_TOTAL,
   recheckItem,
@@ -23,6 +26,7 @@ import {
   sourceFor,
   specProblems,
   townsNamed,
+  transientPage,
   ungroundedNumbers,
   validateBendNews,
   WHAT_MAX,
@@ -32,6 +36,7 @@ import {
 import type { NewsItem } from "./bend-news-types";
 import { slotFor } from "./model";
 import { mainHash } from "./news-page";
+import { type GridTile, pinNews } from "./links";
 
 const SLOT = "2026-12-07";
 const { publishAt } = slotFor("bend_news", SLOT);
@@ -63,7 +68,8 @@ const page = (main: string, extra: Partial<NewsPage> = {}): NewsPage => ({
   status: 200,
   main,
   title: "News",
-  publishedDay: null,
+  // Fresh pages (an as_of story needs one), unless a test says otherwise.
+  publishedDay: "2026-11-24",
   ...extra,
 });
 
@@ -281,14 +287,20 @@ describe("validateBendNews", () => {
     expect(spec.slides.map((s) => s.t)).toEqual([
       "newsteaser",
       "newsdetail",
-      "cta",
+      "newsclose",
     ]);
     expect(spec.caption).toMatch(
       /^Bend: Winter and spring classes open for sign-ups\.\n/,
     );
-    expect(spec.caption).toContain("When: Tue, Dec 8 · 6 am.");
-    expect(spec.caption).toContain("Source: Bend Park & Recreation District.");
-    expect(spec.caption).toContain("Link in bio for the source.");
+    expect(spec.caption).toContain(
+      "Bend Park & Recreation District has the details: sign-ups open Tue, Dec 8 at 6 am.",
+    );
+    expect(spec.caption).toContain("Sign-up page: link in bio.");
+    expect(spec.caption).not.toMatch(/When:|Source:/);
+    expect(spec.slides.at(-1)).toMatchObject({
+      t: "newsclose",
+      line: "The BPRD sign-up page is in our bio",
+    });
     expect(spec.caption).not.toMatch(/breaking/i);
     expect(spec.facts.news?.items.map((x) => x.headline)).toEqual([
       reg.headline,
@@ -356,9 +368,54 @@ describe("validateBendNews", () => {
     expect(r2.errors.join(" ")).toMatch(/8 words at most/);
   });
 
-  it("only leads with Bend, or a story that includes Bend", async () => {
+  it("lets another town's story lead only when no Bend or region story is handed in", async () => {
+    expect(orderProblems(["Bend", "Redmond"])).toEqual([]);
+    expect(orderProblems(["Redmond"])).toEqual([]);
+    expect(orderProblems(["Redmond", "Bend"]).join(" ")).toMatch(
+      /a Redmond story can lead only when no Bend/,
+    );
+    expect(
+      orderProblems(["Bend", "Sisters", "Deschutes County"]).join(" "),
+    ).toMatch(/after every Bend and region-wide story/);
+    const lib = {
+      topic: "library",
+      town: "Redmond",
+      headline: "Redmond Library story time moves",
+      what: "Story time is at the community room now.",
+      details: [
+        {
+          title: "What to know",
+          points: ["Story time moves to the community room."],
+        },
+      ],
+      when: { kind: "on", from: "2026-12-15" },
+      source: {
+        url: "https://www.deschuteslibrary.org/redmond/story-time",
+        quotes: [
+          "Story time at the Redmond Library moves to the community room on Dec. 15, 2026.",
+        ],
+      },
+    };
+    const libPage = page(
+      "Story time at the Redmond Library moves to the community room on Dec. 15, 2026. Bring the kids.",
+    );
+    const fetch = async (u: string) =>
+      u.includes("deschuteslibrary") ? libPage : deps().fetch(u);
+    const ok = await check(lib, [], { fetch });
+    expect(ok.errors).toEqual([]);
+    expect(ok.ok).toBe(true);
+    // The masthead stays Bend's; the caption names the town, never Bend.
+    expect(ok.spec?.slides[0]).toMatchObject({
+      title: "Bend + nearby family news",
+      town: "Redmond",
+    });
+    expect(ok.spec?.caption).toMatch(
+      /^Heads up, Redmond: Redmond Library story time moves\./,
+    );
+    const bad = await check(lib, [reg], { fetch });
+    expect(bad.errors.join(" ")).toMatch(/can lead only when no Bend/);
     const r = await check({ ...skate, town: "Redmond" });
-    expect(r.cut.join(" ")).toMatch(/a Redmond story can't lead/);
+    expect(r.cut.join(" ")).toMatch(/doesn't speak for Redmond/);
     const r2 = await check({
       ...boat,
       what: "A new boat like the one in Redmond is planned.",
@@ -381,7 +438,7 @@ describe("validateBendNews", () => {
     const r = await check(chains);
     expect(r.ok).toBe(true);
     expect(r.spec?.slides[0]).toMatchObject({
-      title: "Bend and nearby family news",
+      title: "Bend + nearby family news",
     });
     expect(r.spec?.caption).toMatch(/^Bend and nearby: /);
     const salem =
@@ -490,7 +547,19 @@ describe("the re-check before posting", () => {
     const it0 = await stored();
     expect(
       recheckItem(it0, page("Registration is postponed until January."), SLOT),
+    ).toMatch(/now says "postponed"/);
+    // Changed and no longer holding, with no change word.
+    expect(
+      recheckItem(
+        it0,
+        page("Registration for summer camps opens in March for everyone."),
+        SLOT,
+      ),
     ).toMatch(/changed/);
+    // One more "updated" near the quotes than before: dropped.
+    expect(
+      recheckItem(it0, page(`${MAIN[REG_URL]} Updated with new times.`), SLOT),
+    ).toMatch(/"updated" is new/);
     // A new "postponed" next to the quotes drops it, even with the quotes there.
     expect(
       recheckItem(
@@ -543,9 +612,65 @@ describe("composing", () => {
     ...o,
   });
 
-  it("leads with Bend, truthfully", () => {
+  it("leads with Bend, truthfully, on one masthead line", () => {
     expect(newsTitle("Bend")).toBe("Bend family news");
-    expect(newsTitle("Deschutes County")).toBe("Bend and nearby family news");
+    expect(newsTitle("Deschutes County")).toBe("Bend + nearby family news");
+    expect(newsTitle("Sisters")).toBe("Bend + nearby family news");
+    expect(mastheadFits("Bend + nearby family news")).toBe(true);
+    expect(captionLead("Bend")).toBe("Bend");
+    expect(captionLead("Central Oregon")).toBe("Bend and nearby");
+    expect(captionLead("Sisters")).toBe("Heads up, Sisters");
+  });
+
+  it("puts a verb on the date chip", () => {
+    expect(
+      whenLabel(
+        { kind: "on", from: "2026-12-08", time: "6 am" },
+        SLOT,
+        "registration",
+      ),
+    ).toBe("Sign-ups open Tue, Dec 8 · 6 am");
+    expect(whenLabel({ kind: "on", from: "2026-12-12" }, SLOT, "closure")).toBe(
+      "Closed Sat, Dec 12",
+    );
+    expect(
+      whenLabel(
+        { kind: "range", from: "2026-12-21", to: "2027-01-01" },
+        SLOT,
+        "school_calendar",
+      ),
+    ).toBe("No school Dec 21 to Jan 1");
+  });
+
+  it("packs up to 5 points on one detail slide, chips and source once", () => {
+    const two = composeBendNews(
+      item({
+        details: [
+          { title: "What opens", points: ["Camps", "Skating", "Art"] },
+          { title: "How to get in", points: ["Sign-ups open at 6 am"] },
+        ],
+      }),
+      { slotDate: SLOT },
+    );
+    expect(two.slides.filter((s) => s.t === "newsdetail")).toHaveLength(1);
+    const six = composeBendNews(
+      item({
+        details: [
+          { title: "What opens", points: ["Camps", "Skating", "Art"] },
+          {
+            title: "How to get in",
+            points: ["Log in early", "Sign-ups open at 6 am", "Pick a class"],
+          },
+        ],
+      }),
+      { slotDate: SLOT },
+    );
+    const d = six.slides.filter((s) => s.t === "newsdetail");
+    expect(d).toHaveLength(2);
+    expect(d.map((s) => s.t === "newsdetail" && s.chips)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it("an as_of story has no date chip; its source line says when it was checked", () => {
@@ -588,14 +713,21 @@ describe("composing", () => {
     expect(point.length * 2 + last.length).toBeLessThanOrEqual(POINTS_TOTAL);
     expect(
       detailFits({
-        title: "What families need to know this week",
-        points: [point, point, last],
-        when: "Dec 21 to Jan 1",
+        // The fullest slide: one section at its limits (two sections that
+        // don't fit one slide go on two).
+        sections: [
+          {
+            title: "What families need to know this week",
+            points: [point, point, last],
+          },
+        ],
+        when: "Sign-ups open Tue, Dec 8 · 6 am",
         town: "Deschutes County",
         source: sourceLine(
           "Redmond Area Park and Recreation District",
           "checked Dec 7",
         ),
+        chips: true,
       }),
     ).toBe(true);
     expect(WHAT_MAX).toBe(130);
@@ -621,10 +753,93 @@ describe("composing", () => {
     expect(newsView(spec, SLOT)).toMatchObject({
       headline: item().headline,
       when: "Tue, Dec 8 · 6 am",
-      source: {
-        url: REG_URL,
-        label: "Read it on Bend Park & Recreation District's site",
-      },
+      source: { url: REG_URL, label: "Open the BPRD sign-up page" },
     });
+    // "Just in" comes off the page a week later.
+    const fresh = composeBendNews(item({ isNew: true }), { slotDate: SLOT });
+    expect(newsView(fresh, SLOT, "2026-12-09")?.isNew).toBe(true);
+    expect(newsView(fresh, SLOT, "2026-12-14")?.isNew).toBe(false);
+  });
+});
+
+describe("sources, more", () => {
+  const cal = {
+    topic: "school_calendar",
+    town: "Bend",
+    headline: "Winter break runs Dec 21 to Jan 1",
+    what: "Classes stop for the break.",
+    details: [{ title: "What to know", points: ["No school Dec 21 to Jan 1"] }],
+    when: { kind: "range", from: "2026-12-21", to: "2027-01-01" },
+    source: {
+      url: "https://www.blschools.org/parent-resources/calendar",
+      quotes: [
+        "Monday, December 21 Winter Break - No School All Day",
+        "Friday, January 1 Winter Break - No School All Day",
+      ],
+    },
+  };
+  const calPage = page(
+    "Calendar December 2026 Monday, December 21 Winter Break - No School All Day Tuesday, December 22 Winter Break - No School All Day Friday, January 1 Winter Break - No School All Day",
+    { publishedDay: null },
+  );
+  it("the school district's own calendar speaks for Bend", async () => {
+    const r = await check(cal, [], { fetch: async () => calPage });
+    expect(r.cut).toEqual([]);
+    expect(r.errors).toEqual([]);
+    expect(r.items?.[0].whenLabel).toBe("No school Dec 21 to Jan 1");
+    // Another district page whose quotes don't name the district or Bend: no.
+    const r2 = await check(
+      {
+        ...cal,
+        source: { ...cal.source, url: "https://www.blschools.org/news/break" },
+      },
+      [],
+      { fetch: async () => calPage },
+    );
+    expect(r2.cut.join(" ")).toMatch(/don't name Bend/);
+  });
+  it("never a PDF", async () => {
+    const r = await check({
+      ...reg,
+      source: { ...reg.source, url: `${BPRD}/playlist.pdf` },
+    });
+    expect(r.cut.join(" ")).toMatch(/PDF/);
+  });
+  it("tells a source that didn't answer for now from one that's gone", () => {
+    expect(transientPage(null)).toMatch(/didn't answer/);
+    expect(transientPage({ status: 503, main: "", title: "" })).toMatch(/503/);
+    expect(transientPage({ status: 429, main: "", title: "" })).toMatch(/429/);
+    expect(transientPage(page("x", { blocked: "cloudflare" }))).toMatch(
+      /bot check/,
+    );
+    expect(transientPage({ status: 404, main: "", title: "" })).toBeNull();
+    expect(transientPage(page("x"))).toBeNull();
+  });
+});
+
+describe("the link in bio's grid", () => {
+  const tile = (id: number, kind: string, day: string) =>
+    ({ id, kind, day }) as unknown as GridTile;
+  it("pins this week's news first for 7 days", () => {
+    const tiles = [
+      tile(3, "events_week", "2026-12-08"),
+      tile(2, "bend_news", "2026-12-07"),
+      tile(1, "at_home", "2026-12-05"),
+    ];
+    expect(pinNews(tiles, "2026-12-08").map((t) => t.id)).toEqual([2, 3, 1]);
+    expect(pinNews(tiles, "2026-12-14").map((t) => t.id)).toEqual([3, 2, 1]);
+  });
+});
+
+describe("ordinary headings aren't names", () => {
+  it("lets our own fixed copy and common phrases through", () => {
+    for (const h of [
+      "Good to know.",
+      "Heads up.",
+      "What to know.",
+      "Getting there.",
+      "Know before you go.",
+    ])
+      expect(nameProblems(h), h).toEqual([]);
   });
 });

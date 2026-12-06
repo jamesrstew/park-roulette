@@ -1,7 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/db";
+import { socialPosts } from "@/db/schema";
 import { type ActionResult, fail, requireAdmin } from "./action-utils";
 import { setNewsSettings } from "./news/data";
 import { removeEvent, splitEvent, trimEventDates } from "./events/store";
@@ -71,6 +74,41 @@ export async function setReelsModeAction(mode: string): Promise<ActionResult> {
     return { ok: true };
   } catch (e) {
     return fail("setReelsMode", e);
+  }
+}
+
+/**
+ * /admin's "Don't post this one" on a queued Bend family news post (the
+ * Sunday preview email's veto): it's skipped, and nothing goes out.
+ */
+export async function stopNewsPostAction(id: number): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const n = z.number().int().positive().parse(id);
+    const done = await db
+      .update(socialPosts)
+      .set({
+        status: "skipped",
+        reason: "James said don't post this one.",
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(socialPosts.id, n),
+          eq(socialPosts.kind, "bend_news"),
+          eq(socialPosts.status, "queued"),
+        ),
+      )
+      .returning({ id: socialPosts.id });
+    if (!done.length)
+      return {
+        ok: false,
+        error: "It's no longer queued (already going out or done).",
+      };
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail("stopNewsPost", e);
   }
 }
 

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { kidEvents, newsIssues, socialPosts } from "@/db/schema";
+import { alertLog, kidEvents, newsIssues, socialPosts } from "@/db/schema";
 import { alertLater } from "@/lib/alerts";
 import { toRow } from "@/lib/events/store";
 import { recentIssues } from "@/lib/inbox/store";
@@ -23,6 +23,7 @@ import {
   type NewsReport,
   newsRules,
   recheckItem,
+  transientPage,
   sameUrl,
   sourceFor,
   specProblems,
@@ -85,13 +86,15 @@ export function venueSites(): VenueSite[] {
  */
 export async function newsFetch(url: string): Promise<NewsPage> {
   const p = await fetchPageHtml(url, [hostOf(url)]);
-  const read = p.html ? mainPage(p.html) : null;
+  const read = p.html ? mainPage(p.html, p.finalUrl || url) : null;
   return {
     status: p.status,
     finalUrl: p.finalUrl,
     main: read?.main ?? "",
     title: read?.title ?? "",
+    heads: read?.heads ?? [],
     publishedDay: read?.publishedDay ?? null,
+    contentType: p.contentType,
     blocked: p.blocked,
     unreachable: p.unreachable,
   };
@@ -327,13 +330,16 @@ export async function handleNewsDraft(
         error: "That slot is already being published (or done).",
       },
     };
+  const previews = previewUrls(id, r.spec.slides.length);
+  // James sees it Sunday, with a veto; it posts without him.
+  previewEmail(id, r.spec, previews);
   return {
     status: 200,
     body: {
       ...r,
       stored: true,
       id,
-      previews: previewUrls(id, r.spec.slides.length),
+      previews,
     },
   };
 }
@@ -397,9 +403,16 @@ export async function bendNewsGate(
   let at = -1;
   for (const [i, it] of items.entries()) {
     const page = await fetch(it.source.url).catch(() => null);
+    // A source that didn't answer for now: wait for the next run (being
+    // too late skips it then), never fall to a backup on a hiccup.
+    const hiccup = transientPage(page);
+    if (hiccup)
+      return `waiting (${it.source.url} ${hiccup}; trying again next run)`;
+    const name = sourceFor(it.source.url, venueSites())?.name;
     const bad = recheckItem(it, page, day, {
       slotDate: post.slotDate,
       anyTown: anyTown(it.source.url),
+      sameSource: (u) => sourceFor(u, venueSites())?.name === name,
     });
     if (!bad) {
       pick = it;
@@ -469,9 +482,13 @@ async function newsRow(date: string): Promise<boolean> {
   return !!row;
 }
 
+/** alert_log's marker that Sunday night found nothing queued for `monday`. */
+const sundayKey = (monday: string) => `bend_news:nothing-queued:${monday}`;
+
 /**
  * Sunday from 9 pm: the switch is on and nothing is queued for tomorrow
- * morning. James hears once, while there's still time to hand one in.
+ * morning. James hears once (the week's one email about it), while
+ * there's still time to hand one in, and Monday knows it was said.
  */
 export async function bendNewsTomorrow(now: Date): Promise<string> {
   const p = pacific(now);
@@ -479,18 +496,26 @@ export async function bendNewsTomorrow(now: Date): Promise<string> {
   if ((await bendNewsState()) !== "on") return "off";
   const monday = addDays(p.date, 1);
   if (await newsRow(monday)) return "handed in";
+  const [fresh] = await db
+    .insert(alertLog)
+    .values({ key: sundayKey(monday), sentAt: new Date(), suppressed: 0 })
+    .onConflictDoNothing()
+    .returning({ key: alertLog.key });
+  if (!fresh) return "nothing queued (James already told)";
   alertLater({
     key: `social:bend_news:tomorrow:${monday}`,
     subject: "Bend family news: nothing queued for tomorrow",
-    text: `Nothing is queued for Bend family news on ${monday} (7:30 am). The Sunday news routine didn't run, or its story didn't hold up. Hand-ins close at 6:45 am.`,
+    text: `Nothing is queued for Bend family news on ${monday} (7:30 am). The Sunday news routine didn't run, or its story didn't hold up. Hand-ins close at 6:45 am. If nothing comes, the week is skipped (no second email).`,
     everyMinutes: 24 * 60,
   });
   return "nothing queued (James told)";
 }
 
 /**
- * Monday: the switch is on but nothing was handed in by the time the
- * slot is due. Recorded once as skipped, and James hears.
+ * Monday, from the slot: nothing was handed in. Recorded as skipped, with
+ * no second email, only when Sunday night's check found the switch on and
+ * nothing queued (and told James). Without that (the switch turned on
+ * Monday morning, or the Sunday check didn't run) nothing is recorded.
  */
 export async function bendNewsMissing(now: Date): Promise<string> {
   const weekOf = addDays(pacific(now).date, -((pacific(now).weekday + 6) % 7));
@@ -499,8 +524,11 @@ export async function bendNewsMissing(now: Date): Promise<string> {
   if (now.getTime() < publishAt.getTime()) return "not yet";
   if ((await bendNewsState()) !== "on") return "off";
   if (await newsRow(date)) return "handed in";
-  const reason =
-    "Nothing was handed in (the Sunday news routine didn't run, or its story didn't hold up).";
+  const [told] = await db
+    .select({ key: alertLog.key })
+    .from(alertLog)
+    .where(eq(alertLog.key, sundayKey(date)));
+  if (!told) return "nothing handed in (no Sunday check: nothing recorded)";
   await upsertPost({
     kind: "bend_news",
     slotDate: date,
@@ -521,13 +549,41 @@ export async function bendNewsMissing(now: Date): Promise<string> {
     media: [],
     report: null,
     status: "skipped",
-    reason,
+    reason:
+      "Nothing was handed in (the Sunday news routine didn't run, or its story didn't hold up). James heard Sunday night.",
   });
+  return "skipped (nothing handed in; James heard Sunday)";
+}
+
+/**
+ * After a hand-in is stored: one email to James with the slides, the
+ * caption, the source link and a "Don't post this one" link (/admin). No
+ * approval is needed to post; it's a veto. Once per post.
+ */
+export function previewEmail(
+  id: number,
+  spec: PostSpec,
+  previews: readonly string[],
+): void {
+  const it = spec.facts.news?.items[0];
   alertLater({
-    key: `social:skip:bend_news:${date}`,
-    subject: "Instagram Bend family news skipped",
-    text: `Bend family news for ${date} was skipped: ${reason}`,
-    everyMinutes: 24 * 60,
+    key: `social:bend_news:preview:${id}`,
+    subject: `Bend family news Monday: ${spec.headline}`,
+    text: [
+      `Monday 7:30 am, Bend family news goes out on its own:`,
+      "",
+      spec.headline,
+      "",
+      "Slides:",
+      ...previews,
+      "",
+      "Caption:",
+      spec.caption ?? "",
+      "",
+      `Source: ${it?.source.name ?? ""} ${it?.source.url ?? ""}`,
+      "",
+      `Don't post this one: ${SITE_URL}/admin#bend-news (the post's "Don't post" button, until 7 am Monday).`,
+    ].join("\n"),
+    everyMinutes: 7 * 24 * 60,
   });
-  return "skipped (nothing handed in)";
 }

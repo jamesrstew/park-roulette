@@ -39,7 +39,11 @@ export type NewsItem = {
    * the quotes. A later check that finds the page changed re-runs every
    * rule on the new text.
    */
-  page?: { hash: string; length: number; changes: string[] };
+  page?: {
+    hash: string;
+    length: number;
+    changes: Record<string, number> | string[];
+  };
 };
 
 /**
@@ -74,15 +78,28 @@ export type NewsSlideSpec =
       t: "newsdetail";
       n: number;
       of: number;
-      title: string;
-      points: string[];
+      /** One or two headed lists of points (all of them when they fit). */
+      sections: NewsDetail[];
+      /** This slide shows the date and town chips and the source (the last). */
+      chips: boolean;
       when: string;
       town: string;
       /** "Bend Park & Recreation District". */
       source: string;
       /** "checked Dec 7" after the source, for an "as of" story. */
       checked?: string;
-      /** One title and body size for both detail slides, px. */
+      /** One title and body size for every detail slide, px. */
       titleSize?: number;
       body?: number;
+    }
+  | {
+      /**
+       * The close, built from the story's source: "The BPRD sign-up page
+       * is in our bio", a taped note pointing up at the profile, and the
+       * Thursday email. No fake button.
+       */
+      t: "newsclose";
+      line: string;
+      tap: string;
+      plus: string;
     };

@@ -38,6 +38,7 @@ import {
 import { outDay, withFrom } from "@/lib/social/links";
 import { carryFrom } from "@/lib/social/sources";
 import { newsView } from "@/lib/social/bend-news";
+import { pacific } from "@/lib/news/time";
 import { type PublicPost, socialPost } from "@/lib/social/public";
 
 /**
@@ -433,8 +434,20 @@ function AtHome({ post }: { post: PublicPost }) {
  * primary source's own page (the link the post's "link in bio" promises).
  */
 function BendNews({ post }: { post: PublicPost }) {
-  const v = newsView(post.spec, post.slotDate);
+  // A week on, "Just in" comes off the page.
+  const v = newsView(post.spec, post.slotDate, pacific(new Date()).date);
   if (!v) return null;
+  const source = (
+    <a
+      href={v.source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-social="source"
+      className="crayon-btn wax min-h-12 self-stretch bg-crayon-yellow text-xl"
+    >
+      {v.source.label} <Icon name="arrow_right" size={22} />
+    </a>
+  );
   return (
     <article className="doodle-box flex flex-col gap-3 px-4 py-4">
       <p className="flex flex-wrap items-center gap-2 font-hand text-lg">
@@ -452,7 +465,8 @@ function BendNews({ post }: { post: PublicPost }) {
           <Icon name="pin" size={18} /> {v.town}
         </span>
       </p>
-      <p className="text-lg leading-snug">{v.what}</p>
+      {/* The source first: it's what the link in bio promised. */}
+      {source}
       {v.details.map((d, i) => (
         <section key={i} className="flex flex-col gap-1">
           <h2 className="font-hand text-2xl">{d.title}</h2>
@@ -468,15 +482,6 @@ function BendNews({ post }: { post: PublicPost }) {
         {v.checked ? ` · ${v.checked}` : ""}. Plans change, so check with them
         before you go.
       </p>
-      <a
-        href={v.source.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-social="source"
-        className="crayon-btn wax min-h-12 self-stretch bg-crayon-yellow text-xl"
-      >
-        {v.source.label} <Icon name="arrow_right" size={22} />
-      </a>
     </article>
   );
 }
@@ -495,14 +500,18 @@ async function Post({ params, searchParams }: Props) {
   return (
     <>
       <Title post={post} />
-      <SlideStrip post={post} />
+      {/* The news story leads with its card; its slides follow it. */}
+      {post.kind === "bend_news" ? null : <SlideStrip post={post} />}
       <SocialTracker source="social_post" className="flex flex-col gap-5">
         {post.kind === "unpack" ? (
           <Unpack post={post} from={carryFrom((await searchParams).from)} />
         ) : post.kind === "mashup" ? (
           <Mashup post={post} from={carryFrom((await searchParams).from)} />
         ) : post.kind === "bend_news" ? (
-          <BendNews post={post} />
+          <>
+            <BendNews post={post} />
+            <SlideStrip post={post} />
+          </>
         ) : (
           <AtHome post={post} />
         )}

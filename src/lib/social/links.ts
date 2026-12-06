@@ -438,3 +438,22 @@ export function gridTiles(
 /** A stored slide's public address (the route checks the post is live). */
 export const mediaSrc = (m: Pick<StoredMedia, "sha" | "ext">) =>
   `/social/m/${m.sha}.${m.ext}`;
+
+/** Days the week's Bend family news stays pinned atop the grid. */
+export const NEWS_PIN_DAYS = 7;
+
+/**
+ * The link in bio's grid: this week's Bend family news first (its "link
+ * in bio" points here), for 7 days from its Monday; the rest as they are.
+ */
+export function pinNews(tiles: readonly GridTile[], today: string): GridTile[] {
+  const at = tiles.findIndex((t) => {
+    if (t.kind !== "bend_news") return false;
+    const age =
+      (Date.parse(`${today}T12:00:00Z`) - Date.parse(`${t.day}T12:00:00Z`)) /
+      86_400_000;
+    return age >= 0 && age < NEWS_PIN_DAYS;
+  });
+  if (at <= 0) return [...tiles];
+  return [tiles[at], ...tiles.slice(0, at), ...tiles.slice(at + 1)];
+}

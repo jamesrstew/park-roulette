@@ -44,7 +44,7 @@ const SAMPLE = {
   story: {
     topic: "registration",
     town: "Bend",
-    headline: "Winter and spring classes open for sign-ups",
+    headline: "BPRD winter sign-ups open Tuesday at 6 am",
     what: "No-school day camps, skating, art and more, for January to early June.",
     details: [
       {
@@ -126,22 +126,26 @@ const SAMPLE = {
 
 /** A SYNTHETIC story for a layout check only (made-up facts, never posted). */
 const LAYOUT: NewsItem = {
-  topic: "snow",
-  town: "Central Oregon",
-  headline: "Chains may be needed on the way up",
-  what: "Carry chains for the drive to the mountain this weekend.",
+  topic: "closure",
+  town: "Redmond",
+  headline: "The Hub pool closes for repairs next week",
+  what: "Lap and family swim are off for the week. The gym stays open.",
   details: [
     {
-      title: "Before you drive",
+      title: "What to know",
       points: [
-        "Carry chains, and check the road cameras first",
-        "Leave extra time on the highway",
+        "Lap and family swim are off Dec 14 to 18",
+        "The gym and the climbing wall stay open",
       ],
     },
   ],
-  when: { kind: "on", from: "2026-12-12" },
-  whenLabel: "Sat, Dec 12",
-  source: { name: "ODOT TripCheck", url: "https://tripcheck.com", quotes: [] },
+  when: { kind: "range", from: "2026-12-14", to: "2026-12-18" },
+  whenLabel: "Closed Dec 14 to 18",
+  source: {
+    name: "Redmond Area Park and Recreation District",
+    url: "https://www.raprd.org/the-hub",
+    quotes: [],
+  },
   isNew: true,
 };
 
@@ -177,12 +181,14 @@ async function main() {
     {
       fetch: async (url) => {
         const p = await fetchPageHtml(url, [hostOf(url)]);
-        const read = p.html ? mainPage(p.html) : null;
+        const read = p.html ? mainPage(p.html, p.finalUrl || url) : null;
         return {
           status: p.status,
           finalUrl: p.finalUrl,
           main: read?.main ?? "",
           title: read?.title ?? "",
+          heads: read?.heads ?? [],
+          contentType: p.contentType,
           publishedDay: read?.publishedDay ?? null,
           blocked: p.blocked,
           unreachable: p.unreachable,

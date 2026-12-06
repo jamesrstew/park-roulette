@@ -31,13 +31,49 @@ describe("a primary page's main content", () => {
     // article:published_time wins (it's the page's own), read in Bend.
     expect(p.publishedDay).toBe("2026-12-05");
   });
-  it("falls back to JSON-LD, then a Posted on line, then none", () => {
+  it("falls back to this page's JSON-LD Article, then one Posted on line, then none", () => {
+    const ld = (o: object) =>
+      `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+    const url = "https://www.example.org/news/one/";
     expect(
-      publishedDayOf('<script>{"datePublished":"2026-12-06"}</script>', ""),
+      publishedDayOf(
+        ld({ "@type": "NewsArticle", url, datePublished: "2026-12-06" }),
+        "",
+        url,
+      ),
     ).toBe("2026-12-06");
+    // Another page's, a bare datePublished, or no URL to match: no date.
+    expect(
+      publishedDayOf(
+        ld({
+          "@type": "NewsArticle",
+          url: "https://www.example.org/news/two/",
+          datePublished: "2026-12-06",
+        }),
+        "",
+        url,
+      ),
+    ).toBeNull();
+    expect(
+      publishedDayOf(
+        '<script>{"datePublished":"2026-12-06"}</script>',
+        "",
+        url,
+      ),
+    ).toBeNull();
     expect(
       publishedDayOf("<p>x</p>", "Posted on December 4, 2026 by staff"),
     ).toBe("2026-12-04");
+    expect(publishedDayOf("<p>x</p>", "Date Posted: 11/20/2026 It was")).toBe(
+      "2026-11-20",
+    );
+    // Several Posted on lines: a list of stories, not this one's date.
+    expect(
+      publishedDayOf(
+        "<p>x</p>",
+        "Posted on December 4, 2026 x Posted on October 15, 2024",
+      ),
+    ).toBeNull();
     // A date printed in the article isn't a publish date.
     expect(
       publishedDayOf("<p>x</p>", "November 24, 2026 Registration opens"),

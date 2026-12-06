@@ -61,7 +61,7 @@ import {
   TOP_ROW,
   venueSize,
 } from "./fit";
-import { NewsDetailSlide, NewsTeaserSlide } from "./NewsSlides";
+import { NewsCloseSlide, NewsDetailSlide, NewsTeaserSlide } from "./NewsSlides";
 import { placeLine } from "@/lib/social/compose";
 import { COPY, FEED, type SlideSpec, STORY } from "@/lib/social/model";
 
@@ -2785,6 +2785,8 @@ export function Slide({
       return <NewsTeaserSlide s={s} {...w} />;
     case "newsdetail":
       return <NewsDetailSlide s={s} {...w} />;
+    case "newsclose":
+      return <NewsCloseSlide s={s} {...w} />;
     case "headline":
       return <HeadlineSlide s={s} {...w} />;
     case "item":

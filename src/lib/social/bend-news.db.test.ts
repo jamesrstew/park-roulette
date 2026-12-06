@@ -67,13 +67,18 @@ const fetchStub = async (url: string): Promise<NewsPage> =>
   pages[url] != null
     ? { status: 200, main: pages[url], title: "News" }
     : { status: 404, main: "", title: "" };
-
+const PARKS = [
+  "Harmon Park",
+  "Juniper Park",
+  "Pine Nursery Park",
+  "Big Sky Park",
+];
 const quote = (n: number) =>
-  `The playground at park ${n} will be closed for path work through Dec. 18, 2026.`;
+  `The playground at ${PARKS[n]} will be closed for path work through Dec. 18, 2026.`;
 const story = (n: number) => ({
   topic: "closure",
   town: "Bend",
-  headline: `Park ${["one", "two", "three", "four"][n]} playground closes for work`,
+  headline: `${PARKS[n]} playground closes for work`,
   what: "The playground is closed while crews fix the paths.",
   details: [
     {
@@ -141,6 +146,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
   });
   beforeEach(async () => {
     await q("truncate social_posts restart identity cascade");
+    await q("delete from alert_log where key like 'bend_news:%'");
     await q(
       "update news_settings set social_lock_until = null, social_lock_owner = null",
     );
@@ -183,7 +189,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       origin: "writer",
     });
     expect(String(row.caption)).toMatch(
-      /^Bend: Park one playground closes for work\./,
+      /^Bend: Harmon Park playground closes for work\./,
     );
     expect((row.spec as PostSpec).facts.news?.items).toHaveLength(3);
     await settings.setBendNewsOn(false);
@@ -243,7 +249,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       "select status, spec, caption, reason from social_posts",
     );
     expect(row.status).toBe("queued");
-    expect(String(row.caption)).toMatch(/^Bend: Park three playground/);
+    expect(String(row.caption)).toMatch(/^Bend: Pine Nursery Park playground/);
     expect((row.spec as PostSpec).facts.news?.items).toHaveLength(1);
     expect(String(row.reason)).toMatch(/postponed/);
     expect(alerts.some((a) => /redrawn/.test(a.subject))).toBe(true);
@@ -274,22 +280,76 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(row.status).toBe("skipped");
   });
 
-  it("tells James Sunday night when nothing is queued, and records an empty Monday once", async () => {
+  it("one email for a week with nothing: Sunday night's; Monday records it quietly", async () => {
     const sun9 = new Date("2026-12-07T05:05:00Z"); // Sunday 9:05 pm Pacific
     expect(await news.bendNewsTomorrow(SUNDAY)).toBe("not yet");
     expect(await news.bendNewsTomorrow(sun9)).toMatch(/James told/);
-    expect(alerts.filter((a) => /nothing queued/.test(a.subject))).toHaveLength(
-      1,
-    );
+    expect(
+      await news.bendNewsTomorrow(new Date("2026-12-07T05:20:00Z")),
+    ).toMatch(/already told/);
     const at = new Date("2026-12-07T15:45:00Z");
-    expect(await news.bendNewsMissing(at)).toMatch(/nothing handed in/);
+    expect(await news.bendNewsMissing(at)).toMatch(/James heard Sunday/);
     expect(await news.bendNewsMissing(at)).toBe("handed in");
     expect(await q("select status from social_posts")).toEqual([
       { status: "skipped" },
     ]);
+    // One email in all, Sunday's.
+    expect(alerts.map((a) => a.subject)).toEqual([
+      "Bend family news: nothing queued for tomorrow",
+    ]);
     await q("truncate social_posts restart identity cascade");
     expect(await news.bendNewsMissing(MONDAY)).toBe("not yet");
     expect(await news.bendNewsMissing(SUNDAY)).toBe("not its day");
+  });
+
+  it("turning the switch on Monday morning records nothing and sends nothing", async () => {
+    await settings.setBendNewsOn(false);
+    expect(await news.bendNewsTomorrow(new Date("2026-12-07T05:05:00Z"))).toBe(
+      "off",
+    );
+    await settings.setBendNewsOn(true);
+    expect(
+      await news.bendNewsMissing(new Date("2026-12-07T15:45:00Z")),
+    ).toMatch(/no Sunday check/);
+    expect(await q("select id from social_posts")).toEqual([]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("emails James the preview once, with the veto link", async () => {
+    await queued();
+    const previews = alerts.filter((a) =>
+      /^Bend family news Monday/.test(a.subject),
+    );
+    expect(previews).toHaveLength(1);
+    expect(previews[0].key).toBe("social:bend_news:preview:1");
+    expect(previews[0].text).toMatch(
+      /Don't post this one: .*\/admin#bend-news/,
+    );
+    expect(previews[0].text).toContain(`${BASE}news-0/`);
+  });
+
+  it("waits on a source that didn't answer, and never falls to a backup for it", async () => {
+    const post = await queued();
+    const flaky = async (u: string): Promise<NewsPage> =>
+      u.endsWith("news-0/")
+        ? { status: 503, main: "", title: "" }
+        : fetchStub(u);
+    expect(await news.bendNewsGate(post, MONDAY, flaky)).toMatch(
+      /waiting .* answered 503/,
+    );
+    const [row] = await q("select status, spec from social_posts");
+    expect(row.status).toBe("queued");
+    expect((row.spec as PostSpec).facts.news?.items[0].headline).toMatch(
+      /Harmon Park/,
+    );
+    // A 404 is a definite answer: the backup goes.
+    const gone = async (u: string): Promise<NewsPage> =>
+      u.endsWith("news-0/")
+        ? { status: 404, main: "", title: "" }
+        : fetchStub(u);
+    expect(await news.bendNewsGate(post, MONDAY, gone)).toBe(
+      "redrawn with backup 1",
+    );
   });
 
   it("dry run: the gate, then the preview, and a one-frame Story echo", async () => {
@@ -333,7 +393,9 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
         (c) =>
           c.path.endsWith("/media") && c.body.get("media_type") === "CAROUSEL",
       );
-      expect(parent?.body.get("caption")).toMatch(/^Bend: Park two playground/);
+      expect(parent?.body.get("caption")).toMatch(
+        /^Bend: Juniper Park playground/,
+      );
       // 7:31: it publishes, and Facebook gets the post's own page.
       r = await store.runSocial(new Date("2026-12-07T15:31:00Z"), {
         fetchImpl: meta,
@@ -394,6 +456,18 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(await news.bendNewsMissing(new Date("2026-12-14T15:45:00Z"))).toBe(
       "handed in",
     );
+    // 7:20 pm: the pairings carousel is due; #17's pairing hold runs (no
+    // reel: it goes) and the news post isn't touched.
+    const r3 = await store.runSocial(new Date("2026-12-15T03:20:00Z"), {
+      newsFetch: fetchStub,
+    });
+    expect(r3.notes.join(" ")).toMatch(/2: dry run/);
+    expect(
+      await q("select kind, status from social_posts order by kind"),
+    ).toEqual([
+      { kind: "bend_news", status: "dry_run" },
+      { kind: "mashup", status: "dry_run" },
+    ]);
   });
 
   it("settings still read before migration 0041; the switch reads unknown", async () => {
