@@ -77,7 +77,7 @@ const REG_Q =
 const baseline = {
   topic: "registration",
   town: "Bend",
-  headline: "BPRD winter sign-ups open Tuesday at 6 am",
+  headline: "BPRD winter sign-ups open Dec 8 at 6 am",
   what: "Families can grab spots in swim lessons, camps and skating for January through June.",
   details: [
     {

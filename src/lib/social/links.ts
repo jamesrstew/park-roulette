@@ -385,6 +385,8 @@ export type GridTile = {
   src?: string;
   /** The tile leaves our site (press): a new tab, and no ?from= on it. */
   external?: boolean;
+  /** A news story the daily re-check found no longer holds: not pinned. */
+  unpinned?: boolean;
 };
 
 /** The day a post went out, in Pacific time (its slot day if unknown). */
@@ -430,6 +432,10 @@ export function gridTiles(
           href: dest.href,
           to: dest.to,
           cover: media[0],
+          // A news story whose page stopped holding it is never pinned.
+          ...((r.spec as PostSpec).facts?.news?.unpinned
+            ? { unpinned: true }
+            : {}),
         },
       ];
     });
@@ -448,7 +454,7 @@ export const NEWS_PIN_DAYS = 7;
  */
 export function pinNews(tiles: readonly GridTile[], today: string): GridTile[] {
   const at = tiles.findIndex((t) => {
-    if (t.kind !== "bend_news") return false;
+    if (t.kind !== "bend_news" || t.unpinned) return false;
     const age =
       (Date.parse(`${today}T12:00:00Z`) - Date.parse(`${t.day}T12:00:00Z`)) /
       86_400_000;

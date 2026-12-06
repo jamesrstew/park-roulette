@@ -22,7 +22,9 @@ import {
   type NewsDeps,
   type NewsPage,
   type NewsReport,
+  healthUrl,
   newsRules,
+  sourceHealth,
   PREVIEW_BY_MIN,
   PREVIEW_LEAD_MIN,
   previewSeen,
@@ -44,6 +46,7 @@ import { expireSocial } from "./public";
 import { bendNewsState } from "./settings";
 import { upsertPost } from "./store";
 import { venueHosts } from "./validate";
+import { NEWS_PIN_DAYS } from "./links";
 
 /**
  * Bend family news in the database: the plan the Sunday news routine
@@ -106,6 +109,7 @@ export async function newsFetch(url: string): Promise<NewsPage> {
     heads: read?.heads ?? [],
     publishedDay: read?.publishedDay ?? null,
     headAt: read?.headAt ?? [],
+    textLength: p.text.length,
     ...(p.movedOff ? { movedOff: true } : {}),
     ...(p.tooBig ? { tooBig: true } : {}),
     contentType: p.contentType,
@@ -191,13 +195,34 @@ export async function newsDeps(
 
 // --- The plan --------------------------------------------------------------------
 
-export async function newsPlan(now: Date) {
+/**
+ * Each source's front page, read once with our own User-Agent (in
+ * parallel): which ones read, and which are walled, moved, empty or too
+ * big this week, so the routine doesn't spend its tries on them.
+ */
+export async function sourcesHealth(
+  fetch: (url: string) => Promise<NewsPage> = newsFetch,
+): Promise<Map<string, ReturnType<typeof sourceHealth>>> {
+  const read = await Promise.all(
+    NEWS_SOURCES.map(async (s) => {
+      const page = await fetch(healthUrl(s)).catch(() => null);
+      return [s.host, sourceHealth(page)] as const;
+    }),
+  );
+  return new Map(read);
+}
+
+export async function newsPlan(
+  now: Date,
+  fetch: (url: string) => Promise<NewsPage> = newsFetch,
+) {
   const weekOf = newsWeek(now);
   const { publishAt } = slotFor("bend_news", weekOf);
-  const [state, deps, tips] = await Promise.all([
+  const [state, deps, tips, health] = await Promise.all([
     bendNewsState(),
     newsDeps(weekOf, now),
     recentIssues(10, now),
+    sourcesHealth(fetch),
   ]);
   return {
     week_of: weekOf,
@@ -216,12 +241,18 @@ export async function newsPlan(now: Date) {
       links: t.links,
     })),
     sources: [
-      ...NEWS_SOURCES.map((s) => ({
-        host: s.host,
-        ...(s.paths ? { paths: s.paths } : {}),
-        name: s.name,
-        towns: s.towns,
-      })),
+      ...NEWS_SOURCES.map((s) => {
+        const h = health.get(s.host);
+        return {
+          host: s.host,
+          ...(s.paths ? { paths: s.paths } : {}),
+          name: s.name,
+          towns: s.towns,
+          // Read this morning: anything but "ok" isn't worth a try.
+          usable: h?.state === "ok",
+          health: h ? `${h.state}: ${h.note}` : "unknown",
+        };
+      }),
       ...deps.venues.flatMap((v) =>
         [...v.hosts]
           .filter((h) => !NEWS_SOURCES.some((s) => s.host === h))
@@ -853,4 +884,79 @@ export async function refuseNewsItem(
       .where(and(eq(socialPosts.id, id), eq(socialPosts.status, "queued")));
   expireSocial();
   return { ok: true };
+}
+
+// --- While it's pinned ------------------------------------------------------------
+
+/**
+ * Once a day while a published story is pinned atop /social (7 days):
+ * its page is read again (recheckItem, with today's date). If it no
+ * longer holds (the date passed, it says canceled, the quote's gone), it
+ * isn't pinned any more and James hears. A page that didn't answer is
+ * tried again tomorrow.
+ */
+export async function bendNewsPinCheck(
+  now: Date,
+  fetch: (url: string) => Promise<NewsPage> = newsFetch,
+): Promise<string[]> {
+  const today = pacific(now).date;
+  const rows = await db
+    .select()
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "bend_news"),
+        eq(socialPosts.status, "published"),
+        gte(socialPosts.slotDate, addDays(today, -(NEWS_PIN_DAYS - 1))),
+        lte(socialPosts.slotDate, today),
+        sql`${socialPosts.spec} #>> '{facts,news,unpinned}' is null`,
+      ),
+    );
+  const out: string[] = [];
+  for (const row of rows) {
+    const it = (row.spec as PostSpec).facts.news?.items[0];
+    if (!it) continue;
+    const [fresh] = await db
+      .insert(alertLog)
+      .values({
+        key: `bend_news:pin-check:${row.id}:${today}`,
+        sentAt: new Date(),
+        suppressed: 0,
+      })
+      .onConflictDoNothing()
+      .returning({ key: alertLog.key });
+    if (!fresh) continue;
+    const page = await fetch(it.source.url).catch(() => null);
+    if (transientPage(page)) {
+      // Tomorrow's check tries again (today's marker goes).
+      await db
+        .delete(alertLog)
+        .where(eq(alertLog.key, `bend_news:pin-check:${row.id}:${today}`));
+      out.push(`${row.id}: pin check waits`);
+      continue;
+    }
+    const name = sourceFor(it.source.url, venueSites())?.name;
+    const bad = recheckItem(it, page, today, {
+      slotDate: row.slotDate,
+      anyTown: anyTown(it.source.url),
+      sameSource: (u) => sourceFor(u, venueSites())?.name === name,
+    });
+    if (!bad) {
+      out.push(`${row.id}: still pinned`);
+      continue;
+    }
+    await db.execute(sql`
+      update ${socialPosts} set
+        spec = jsonb_set(spec, '{facts,news,unpinned}', to_jsonb(${bad.slice(0, 300)}::text)),
+        updated_at = now()
+      where id = ${row.id}`);
+    expireSocial();
+    tell(
+      row,
+      "unpinned",
+      `It's no longer pinned atop /social: ${bad} The post itself stays up on Instagram; delete it there if it's wrong now.`,
+    );
+    out.push(`${row.id}: unpinned`);
+  }
+  return out;
 }

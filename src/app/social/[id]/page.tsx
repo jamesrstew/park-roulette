@@ -139,7 +139,10 @@ function Title({ post }: { post: PublicPost }) {
         <Icon name="arrow_left" size={20} /> All our posts
       </Link>
       <p className="font-hand text-lg text-ink-soft">
-        {KIND_LABEL[post.kind as "unpack"]} · {longDate(outDay(post))}
+        {/* A news post's kicker is its masthead ("Bend family news"). */}
+        {(post.kind === "bend_news" && post.spec.facts?.news?.title) ||
+          KIND_LABEL[post.kind as "unpack"]}{" "}
+        · {longDate(outDay(post))}
       </p>
       <h1 className="text-4xl text-balance">
         {h ? (
@@ -479,8 +482,8 @@ function BendNews({ post }: { post: PublicPost }) {
       ))}
       <p className="text-sm text-ink-soft">
         Source: {v.source.name}
-        {v.checked ? ` · ${v.checked}` : ""}. Plans change, so check with them
-        before you go.
+        {v.checked ? ` · ${v.checked}` : ""}.
+        {v.goNote ? " Plans change, so check with them before you go." : ""}
       </p>
     </article>
   );

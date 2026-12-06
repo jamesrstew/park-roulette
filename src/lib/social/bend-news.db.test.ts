@@ -422,6 +422,23 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     });
   });
 
+  it("a veto that lands mid-run in a dry run: no dry run, no preview of one", async () => {
+    await queued();
+    alerts.length = 0;
+    const r = await store.runSocial(MONDAY, {
+      newsFetch: async (u) => {
+        await news.refuseNewsItem(1, null);
+        return fetchStub(u);
+      },
+    });
+    expect(r.notes.join(" ")).toMatch(/1: no longer queued/);
+    expect(r.notes.join(" ")).not.toMatch(/1: dry run/);
+    expect(alerts.some((a) => /dry run/.test(a.subject))).toBe(false);
+    expect((await q("select status from social_posts"))[0].status).toBe(
+      "skipped",
+    );
+  });
+
   it("a veto that lands mid-run wins: nothing is made or published", async () => {
     await settings.setSocialSettings({ enabled: true, dryRun: false });
     process.env.VERCEL_ENV = "production";
@@ -611,6 +628,61 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       { kind: "bend_news", status: "dry_run" },
       { kind: "mashup", status: "dry_run" },
     ]);
+  });
+
+  it("unpins the week's story once a day if its page stops holding it", async () => {
+    await queued();
+    await q(
+      "update social_posts set status = 'published', published_at = '2026-12-07T15:31:00Z'",
+    );
+    const tue = new Date("2026-12-08T17:00:00Z");
+    expect(await news.bendNewsPinCheck(tue, fetchStub)).toEqual([
+      "1: still pinned",
+    ]);
+    // Once a day.
+    expect(await news.bendNewsPinCheck(tue, fetchStub)).toEqual([]);
+    pages[`${BASE}news-0/`] = `Park news. ${quote(0)} This work was canceled.`;
+    const wed = new Date("2026-12-09T17:00:00Z");
+    expect(await news.bendNewsPinCheck(wed, fetchStub)).toEqual([
+      "1: unpinned",
+    ]);
+    const [row] = await q("select spec from social_posts");
+    expect((row.spec as PostSpec).facts.news?.unpinned).toMatch(/canceled/);
+    expect(alerts.some((a) => /unpinned/.test(a.subject))).toBe(true);
+    // Unpinned stays unpinned (it's never checked again).
+    expect(
+      await news.bendNewsPinCheck(new Date("2026-12-10T17:00:00Z"), fetchStub),
+    ).toEqual([]);
+  });
+
+  it("the plan reads each source's front page: walled, moved, empty or fine", async () => {
+    const plan = await news.newsPlan(SUNDAY, async (u) =>
+      u.includes("tripcheck") || u.includes("ci.sisters")
+        ? { status: 200, main: "", title: "", blocked: "cloudflare" }
+        : u.includes("deschutes.org")
+          ? {
+              status: 0,
+              movedOff: true,
+              finalUrl: "https://www.deschutescounty.gov/",
+              main: "",
+              title: "",
+            }
+          : { status: 200, main: "x".repeat(500), title: "Home" },
+    );
+    const by = (h: string) => plan.sources.find((s) => s.host === h);
+    expect(by("bendparksandrec.org")).toMatchObject({
+      usable: true,
+      health: "ok: reads",
+    });
+    expect(by("ci.sisters.or.us")).toMatchObject({
+      usable: false,
+      health: "walled: shows a bot check",
+    });
+    expect(by("deschutes.org")).toMatchObject({
+      usable: false,
+      health: "moved: redirects to deschutescounty.gov",
+    });
+    expect(plan.topics.map((t) => t.id)).not.toContain("snow");
   });
 
   it("settings still read before migration 0041; the switch reads unknown", async () => {

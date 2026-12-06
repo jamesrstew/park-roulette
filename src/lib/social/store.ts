@@ -1947,6 +1947,14 @@ export async function runSocial(
           everyMinutes: 6 * 60,
         });
       }
+    // This week's pinned news story, re-read once a day: unpinned when it
+    // stops holding.
+    await import("./bend-news-store")
+      .then((m) => m.bendNewsPinCheck(now, newsFetch))
+      .then((r) => r.forEach((x) => notes.push(`bend_news ${x}`)))
+      .catch((e) =>
+        notes.push(`bend_news pin check failed (${(e as Error).message})`),
+      );
     if (wd === 0 || wd === 1)
       // Bend family news is handed in by the Sunday news routine: nothing
       // queued by Sunday 9 pm, or nothing at Monday's slot, and James hears.

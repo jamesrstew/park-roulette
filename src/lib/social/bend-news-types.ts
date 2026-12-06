@@ -64,6 +64,11 @@ export type NewsFacts = {
   /** The masthead ("Bend family news"). */
   title: string;
   items: NewsItem[];
+  /**
+   * Why the published story stopped holding (the daily re-check while it's
+   * pinned atop /social): it isn't pinned any more.
+   */
+  unpinned?: string;
 };
 
 export type NewsSlideSpec =

@@ -20,6 +20,8 @@ import {
   detailSizes,
   mastheadRest,
   mastheadRestSize,
+  newsWords,
+  justInWidth,
   teaserChipSize,
   sourceLine,
   TEASER,
@@ -76,7 +78,8 @@ function StoryFit({
       <div
         style={{
           display: "flex",
-          transform: "scale(0.95)",
+          // 20 px up: the card's foot clears the reply bar with room to spare.
+          transform: "translateY(-20px) scale(0.95)",
           transformOrigin: "50% 50%",
         }}
       >
@@ -108,7 +111,8 @@ function WholeWords({
   /** Center each line (the close's words). */
   center?: boolean;
 }) {
-  const words = text.trim().split(/\s+/);
+  // A date ("Dec 14") and a time ("6 am") stay on one line.
+  const words = newsWords(text).map((w) => w.replace(/\u00a0/g, " "));
   const gap = Math.round(size * 0.24);
   const widths = words.map((w) => textWidth(w, size, 1));
   const linesAt = (box: number) => {
@@ -142,7 +146,9 @@ function WholeWords({
       }}
     >
       {words.map((w, i) => (
-        <span key={i}>{w}</span>
+        <span key={i} style={{ whiteSpace: "nowrap" }}>
+          {w}
+        </span>
       ))}
     </div>
   );
@@ -233,7 +239,8 @@ function Masthead({ title }: { title: string }) {
       style={{
         display: "flex",
         alignItems: "flex-end",
-        columnGap: SPACE.m,
+        // "Bend-area": the hyphen sits just clear of the marker's edge.
+        columnGap: rest.startsWith("-") ? 16 : SPACE.m,
         flexShrink: 0,
       }}
     >
@@ -281,6 +288,18 @@ export function NewsTeaserSlide({
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsteaser" }> }) {
   const size = s.size ?? teaserFit(s.title, s.headline).size;
+  // "Just in" sits beside the date chip when both stay big; else it takes
+  // the icon's corner. Either way the stamp replaces the doodle.
+  const stampRoom = justInWidth(50) + SPACE.m;
+  const beside = s.isNew && !!s.when && teaserChipSize(s.when, stampRoom) >= 56;
+  const chip = s.when ? (
+    <NewsChip
+      icon="calendar"
+      text={s.when}
+      fill={tint(CRAYONS.yellow, 0.35)}
+      size={teaserChipSize(s.when, beside ? stampRoom : 0)}
+    />
+  ) : null;
   return (
     <StoryFit story={story}>
       <Frame page={story ? undefined : page} color={CRAYONS.red} story={story}>
@@ -308,15 +327,16 @@ export function NewsTeaserSlide({
             height: TEASER.foot,
           }}
         >
-          {s.isNew ? <JustIn size={50} /> : null}
-          {s.when ? (
-            <NewsChip
-              icon="calendar"
-              text={s.when}
-              fill={tint(CRAYONS.yellow, 0.35)}
-              size={teaserChipSize(s.when)}
-            />
-          ) : null}
+          {beside ? (
+            <div
+              style={{ display: "flex", alignItems: "center", gap: SPACE.m }}
+            >
+              {chip}
+              <JustIn size={50} />
+            </div>
+          ) : (
+            chip
+          )}
           <div
             style={{
               display: "flex",
@@ -348,9 +368,15 @@ export function NewsTeaserSlide({
                 </div>
               )}
             </div>
-            <div style={{ display: "flex", transform: "rotate(-6deg)" }}>
-              <Icon name={s.icon} size={TEASER.icon} />
-            </div>
+            {s.isNew ? (
+              beside ? null : (
+                <JustIn size={50} />
+              )
+            ) : (
+              <div style={{ display: "flex", transform: "rotate(-6deg)" }}>
+                <Icon name={s.icon} size={TEASER.icon} />
+              </div>
+            )}
           </div>
         </div>
       </Frame>
@@ -366,6 +392,7 @@ export function NewsDetailSlide({
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsdetail" }> }) {
   const color = DETAIL_CRAYONS[(s.n - 1) % DETAIL_CRAYONS.length];
+  const sparse = s.sections.length === 1 && s.sections[0].points.length <= 2;
   const fit =
     s.titleSize && s.body
       ? { title: s.titleSize, body: s.body }
@@ -380,7 +407,8 @@ export function NewsDetailSlide({
         ]);
   return (
     <Frame page={page} color={color} story={story}>
-      {/* Top-aligned, every detail slide alike. */}
+      {/* Top-aligned, unless it's sparse (one or two points): then centered. */}
+      {sparse ? <Gap /> : null}
       <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
         {s.sections.map((sec, k) => (
           <div

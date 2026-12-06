@@ -1,4 +1,36 @@
-import { CONTENT, lines, SPACE, textWidth } from "./fit";
+import { CONTENT, SPACE, textWidth } from "./fit";
+
+const MONTH =
+  "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?";
+/**
+ * A news text's words, with a date ("Dec 14") and a time ("6 am") kept
+ * whole, so a line never ends on "Dec". The slides and the fit agree.
+ */
+export function newsWords(text: string): string[] {
+  return text
+    .trim()
+    .replace(new RegExp(`\\b(${MONTH}) (\\d)`, "gi"), "$1\u00a0$2")
+    .replace(/\b(\d{1,2}(?::\d\d)?) ([ap]m)\b/gi, "$1\u00a0$2")
+    .split(/[ \t\n\r]+/)
+    .filter(Boolean);
+}
+
+/** Lines a news text wraps to at this size in this width (greedy, by words). */
+export function lines(text: string, size: number, width: number): number {
+  const space = textWidth(" ", size);
+  let n = 1;
+  let cur = 0;
+  for (const w of newsWords(text)) {
+    const ww = textWidth(w.replace(/\u00a0/g, " "), size);
+    if (cur === 0) cur = ww;
+    else if (cur + space + ww <= width) cur += space + ww;
+    else {
+      n++;
+      cur = ww;
+    }
+  }
+  return n;
+}
 
 /**
  * Will Bend family news fit? Conservative estimates for the teaser (slide
@@ -28,13 +60,17 @@ export const TEASER = {
 } as const;
 
 /** The masthead after "Bend": "family news", "+ nearby family news". */
+/** The space between "Bend" and the rest (a hair at a hyphen: "Bend-area"). */
+const mastGap = (title: string) =>
+  mastheadRest(title).startsWith("-") ? 16 : SPACE.m;
+
 export function mastheadRest(title: string): string {
   return title.replace(/^Bend\s*/, "");
 }
 
 /** The rest's type: the largest that keeps the masthead on one line. */
 export function mastheadRestSize(title: string): number {
-  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - SPACE.m;
+  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - mastGap(title);
   const rest = mastheadRest(title);
   for (const s of TEASER.rest) if (textWidth(rest, s) <= room) return s;
   return TEASER.rest[TEASER.rest.length - 1];
@@ -42,7 +78,7 @@ export function mastheadRestSize(title: string): number {
 
 /** The masthead fits on one line at all. */
 export function mastheadFits(title: string): boolean {
-  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - SPACE.m;
+  const room = CONTENT.width - textWidth("Bend", TEASER.bend) - mastGap(title);
   return textWidth(mastheadRest(title), mastheadRestSize(title)) <= room;
 }
 
@@ -186,9 +222,16 @@ export function detailSizes(
   };
 }
 
-/** The teaser's date chip type: 64 px, smaller only to stay one line. */
-export function teaserChipSize(text: string): number {
+/** The "Just in" stamp's width at a type size (its padding and border). */
+export const justInWidth = (size: number) =>
+  textWidth("Just in", size) + Math.round(size * 0.7) + 2 * (size > 40 ? 6 : 4);
+
+/**
+ * The teaser's date chip type: 64 px, smaller only to stay one line
+ * (beside the "Just in" stamp when `reserve` holds its room).
+ */
+export function teaserChipSize(text: string, reserve = 0): number {
   for (const s of [64, 60, 56, 52, 48, 44])
-    if (s + 12 + textWidth(text, s) + 54 <= CONTENT.width) return s;
+    if (s + 12 + textWidth(text, s) + 54 + reserve <= CONTENT.width) return s;
   return 44;
 }

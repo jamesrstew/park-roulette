@@ -44,8 +44,8 @@ const SAMPLE = {
   story: {
     topic: "registration",
     town: "Bend",
-    headline: "BPRD winter sign-ups open Tuesday at 6 am",
-    what: "No-school day camps, skating, art and more, for January to early June.",
+    headline: "BPRD winter sign-ups open Dec 8 at 6 am",
+    what: "No-school day camps, skating, art and more, January to early June.",
     details: [
       {
         title: "What opens",
@@ -128,8 +128,8 @@ const SAMPLE = {
 const LAYOUT: NewsItem = {
   topic: "closure",
   town: "Redmond",
-  headline: "The Hub pool closes for repairs next week",
-  what: "Lap and family swim are off for the week. The gym stays open.",
+  headline: "Redmond's Hub pool closes Dec 14 to 18",
+  what: "Lap and family swim are off for repairs. The gym stays open.",
   details: [
     {
       title: "What to know",

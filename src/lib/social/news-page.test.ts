@@ -103,3 +103,14 @@ describe("the list of other stories", () => {
     );
   });
 });
+
+describe("a project page's own updates", () => {
+  it("never ends the article at its Latest updates, only at a list of other stories", () => {
+    const p = mainPage(
+      "<main><h1>Harmon Park boat</h1><p>A new boat is planned.</p><h2>Latest updates</h2><p>Designs go up for review on Dec. 15, 2026.</p><h2>Latest News</h2><p>Pool closed</p></main>",
+    );
+    expect(p.main).toContain("Designs go up for review on Dec. 15, 2026.");
+    expect(p.main).not.toContain("Pool closed");
+    expect(p.headAt).toEqual([0, p.main.indexOf("Latest updates")]);
+  });
+});
