@@ -220,6 +220,9 @@ export async function newsPlan(now: Date) {
     })),
     towns: NEWS_TOWNS,
     story_towns: STORY_TOWNS,
+    // Another single town's story: only when no Bend or region story holds,
+    // and after them as a backup (rules.story).
+    fallback_towns: NEWS_TOWNS.filter((t) => !STORY_TOWNS.includes(t)),
     recent: deps.recent,
     avoid: {
       last_issue_pages: [...deps.issueUrls].slice(0, 60),

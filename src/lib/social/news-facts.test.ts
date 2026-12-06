@@ -416,3 +416,16 @@ describe("our claims against the quotes", () => {
     );
   });
 });
+
+describe("times come from the quote that dates the story", () => {
+  it("refuses a time another quote prints (the sharpening desk's hours)", () => {
+    const w = {
+      when: { kind: "on" as const, from: "2026-12-08" },
+      quotes: [REG, "Drop-offs are available 8 a.m. to 8 p.m., daily."],
+    };
+    expect(claimProblems("Doors open at 8 am.", w).join(" ")).toMatch(
+      /"8 am" isn't printed in the quote that gives the story's date/,
+    );
+    expect(claimProblems("Sign-ups open at 6 am.", w)).toEqual([]);
+  });
+});

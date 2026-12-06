@@ -92,3 +92,14 @@ describe("a primary page's main content", () => {
     expect(mainHash("a b c")).not.toBe(mainHash("a b d"));
   });
 });
+
+describe("the list of other stories", () => {
+  it("ends the article at a Related News heading, even with no chrome class", () => {
+    const p = mainPage(
+      "<main><h1>Story time moves</h1><p>Story time moves to the community room on Dec. 15, 2026.</p><h2>Related News</h2><ul><li>Pool closed Posted on October 15, 2024</li></ul></main>",
+    );
+    expect(p.main).toBe(
+      "Story time moves Story time moves to the community room on Dec. 15, 2026.",
+    );
+  });
+});
