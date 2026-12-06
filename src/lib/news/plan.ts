@@ -1,5 +1,5 @@
 import "server-only";
-import { CATALOG, type WeatherLabel } from "./catalog";
+import { CATALOG, emailPhoto, type WeatherLabel } from "./catalog";
 import { weekHello } from "./hello";
 import {
   closerToHome,
@@ -17,6 +17,7 @@ import {
   loadDeltas,
   loadHistory,
   loadParks,
+  recentInstagramParks,
   storePlan,
 } from "./data";
 import type { Plan } from "./plan-types";
@@ -100,14 +101,16 @@ async function buildPlan(
   now: Date,
   picks: string[],
 ): Promise<Plan> {
-  const [parks, history, since, forecast, alerts, air] = await Promise.all([
-    loadParks(),
-    loadHistory(issueDate),
-    lastSentAt(issueDate),
-    fetchForecast(),
-    fetchAlerts(),
-    airQuality(issueDate),
-  ]);
+  const [parks, history, since, forecast, alerts, air, onInstagram] =
+    await Promise.all([
+      loadParks(),
+      loadHistory(issueDate),
+      lastSentAt(issueDate),
+      fetchForecast(),
+      fetchAlerts(),
+      airQuality(issueDate),
+      recentInstagramParks(issueDate),
+    ]);
   const corner = await discoverCandidates({ issueDate, now, history, picks });
   const xBlocked = blockedAccounts("x");
   const xIds = blockedIds("x");
@@ -176,6 +179,8 @@ async function buildPlan(
   const pick = wheelPick(parks, history, issueDate, labels, CATALOG.parks, {
     exclude: closed,
     profiles: PROFILES,
+    // One park a week: not the park a pairing or reel just featured.
+    onInstagram,
   });
   const forDay = badDays[0] ?? null;
   const venues = forDay
@@ -277,8 +282,9 @@ async function buildPlan(
           // TODO: catalog photos have no season, so a summer splash-pad
           // shot can lead a December issue; pick by month once photos
           // carry one (review U9, December 2026).
-          photo:
-            CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo ?? null,
+          photo: emailPhoto(
+            CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo,
+          ),
         }
       : null,
     plan_b: {

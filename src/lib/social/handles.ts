@@ -451,8 +451,8 @@ export function dedupeTags(tags: readonly (Tag | null | undefined)[]): Tag[] {
 
 /**
  * The caption lines that tag, one line per post: "Hosts this week: @a @b"
- * on the roundup, "Park by @x" (the park's operator) on the park post and
- * the teaser, "On this list: @a @b" on the Unpack carousel and the park
+ * on the roundup, "Park by @x" (the park's operator) on the teaser (and
+ * the retired park post), "On this list: @a @b" on the Unpack carousel and the park
  * pairings. [] when none.
  */
 export function mentionLines(kind: PostKind, tags: readonly Tag[]): string[] {

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { socialPhotoChecks, socialPosts } from "@/db/schema";
+import { socialPosts } from "@/db/schema";
 import { alertLater } from "@/lib/alerts";
 import { SITE_URL } from "@/lib/site";
 import {
@@ -12,7 +12,8 @@ import {
   publishContainer,
   publishingQuota,
 } from "./graph";
-import { photoClear, type PhotoVerdicts } from "./links";
+import { photoClear, type PhotoVerdicts, verdictsOf } from "./links";
+import { verdictRows } from "./public";
 import { envKilled, getSocialSettings } from "./settings";
 import {
   DAILY_PUBLISH_LIMIT,
@@ -152,27 +153,48 @@ export function framePhoto(
   return ref && photoClear(ref, verdicts) ? ref : null;
 }
 
-/** The vision check's verdicts on these photos (never the whole table). */
+/**
+ * The vision check's verdicts on these photos (never the whole table), as
+ * for drawing one now: a clear counts only from the full-size look on.
+ */
 export async function verdictsFor(srcs: string[]): Promise<PhotoVerdicts> {
-  const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
-  if (!srcs.length) return v;
-  for (const c of await db
-    .select({
-      src: socialPhotoChecks.src,
-      sha256: socialPhotoChecks.sha256,
-      verdict: socialPhotoChecks.verdict,
-    })
-    .from(socialPhotoChecks)
-    .where(inArray(socialPhotoChecks.src, [...new Set(srcs)])))
-    if (c.verdict === "clear") v.clear.add(`${c.src} ${c.sha256}`);
-    else v.flagged.add(c.src);
-  return v;
+  return verdictsOf(await verdictRows(srcs), { draw: true });
 }
 
-/** Would this frame show a photo that isn't clear now? */
-async function frameFlagged(f: EchoFrame): Promise<boolean> {
-  return !!f.photo && !photoClear(f.photo, await verdictsFor([f.photo.src]));
+/**
+ * Would this frame show a photo that can't be drawn now? "flagged": a
+ * person was seen (at any size). "stale": the file changed on its site
+ * since its clear look. "unchecked": its clear came before the full-size
+ * look. In the last two, nobody saw a person in the bytes this frame
+ * shows. Null: fine.
+ */
+async function frameProblem(
+  f: EchoFrame,
+): Promise<"flagged" | "stale" | "unchecked" | null> {
+  if (!f.photo) return null;
+  const rows = await verdictRows([f.photo.src]);
+  const v = verdictsOf(rows, { draw: true });
+  if (photoClear(f.photo, v)) return null;
+  if (v.flagged.has(f.photo.src)) return "flagged";
+  // Its own clear: swapped since (stale), or from before the full-size
+  // look (no method: it doesn't count to draw now).
+  const own = rows.find(
+    (r) =>
+      r.src === f.photo!.src &&
+      r.sha256 === f.photo!.sha256 &&
+      r.verdict === "clear",
+  );
+  return own?.staleAt ? "stale" : "unchecked";
 }
+
+/** Why a frame was skipped, by its photo's problem. */
+const SKIP_REASON = {
+  flagged: "Photo flagged after the Story was made; never published.",
+  stale:
+    "The photo's file changed on its site after the Story was made; not published.",
+  unchecked:
+    "The photo's people check came before the full-size look; not published.",
+} as const;
 
 // --- Drawing -------------------------------------------------------------------
 
@@ -192,7 +214,9 @@ async function drawFrame(
   const ref = named
     ? framePhoto(spec, i, verdicts ?? (await verdictsFor([named.src])))
     : null;
-  const photo = ref ? await (await render()).loadPhoto(ref) : null;
+  const photo = ref
+    ? await (await render()).loadSlidePhoto(spec.slides, i, "story", ref)
+    : null;
   const E = await echoRender();
   const file = await E.storeFrame(await E.renderFrame(spec.slides, i, photo));
   return {
@@ -584,8 +608,9 @@ async function createFrame(
     notes.push(`${e.post.id}: echo waits (quota)`);
     return "stop";
   }
-  // The photo check, again: a flagged photo is redrawn as the crayon card.
-  if (await frameFlagged(e.frames[i]))
+  // The photo check, again: a photo that can't draw now is redrawn as the
+  // crayon card.
+  if (await frameProblem(e.frames[i]))
     e.frames[i] = await drawFrame(e.post.spec as PostSpec, i);
   // Recorded before Meta is asked, so a crash never draws a second one.
   await save(e);
@@ -621,13 +646,19 @@ async function safeToPublish(
   notes: string[],
   unanswered: boolean,
 ): Promise<boolean> {
-  if (!(await frameFlagged(e.frames[i]))) return true;
+  const problem = await frameProblem(e.frames[i]);
+  if (!problem) return true;
   Object.assign(e.frames[i], {
     status: "skipped",
-    reason: "Photo flagged after the Story was made; never published.",
+    reason: SKIP_REASON[problem],
   });
   e.status = "creating";
   await save(e);
+  if (problem !== "flagged") {
+    // The bytes this frame shows were looked at and clear: nothing to undo.
+    notes.push(`${e.post.id}: echo ${label(e, i)} skipped (photo ${problem})`);
+    return false;
+  }
   if (unanswered)
     // An earlier publish didn't answer: it may be up.
     tellEcho(
@@ -708,6 +739,24 @@ async function publishFrame(
   quota: Quota,
   unanswered: boolean,
 ): Promise<Step> {
+  if (unanswered) {
+    const problem = await frameProblem(e.frames[i]);
+    if (problem && problem !== "flagged") {
+      // Its bytes were cleared, and the earlier publish may be up: ask
+      // Meta before calling it skipped.
+      const st = await containerStatus(e.frames[i].containerId!, o).catch(
+        () => null,
+      );
+      if (!st) {
+        notes.push(`${e.post.id}: echo status unknown (${label(e, i)})`);
+        return "stop";
+      }
+      if (st.code === "PUBLISHED") {
+        await published(e, i, null, quota, notes, " (resolved)");
+        return "next";
+      }
+    }
+  }
   if (!(await safeToPublish(e, i, notes, unanswered))) return "next";
   // A switch flipped while Meta finished the container: hold it.
   const why = await stopped();

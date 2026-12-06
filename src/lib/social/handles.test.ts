@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   composeEventsWeek,
-  composeParkPost,
   composeTeaser,
   composeUnpack,
   type ParkInfo,
@@ -37,7 +36,7 @@ import {
   verifyPair,
   withoutMentions,
 } from "./handles";
-import { COPY, type ParkPostDraft, type UnpackDraft } from "./model";
+import { COPY, type UnpackDraft } from "./model";
 import { fitRoundup, withHostTags } from "./roundup";
 import type { Issue } from "@/lib/news/issue";
 
@@ -491,27 +490,26 @@ const park: ParkInfo = {
   play: "playground",
   features: [],
 };
-const draft: ParkPostDraft = {
-  type: "park_post",
-  park: park.slug,
-  story: "Al Moody Park has a tree-house play garden.",
-  who: "preschoolers",
-  bring: "mittens",
-  hashtags: ["#BendOregon"],
-} as ParkPostDraft;
+const pickIssue = {
+  issue_date: "2026-11-26",
+  preview: "A sunny weekend.",
+  wheel_pick: { park: park.slug, why_now: "The sled hill is open." },
+  weekend_ahead: { days: [] },
+} as unknown as Issue;
 
 describe("the park's operator", () => {
   it("credits the operator once, under the photo credit, Instagram only", () => {
-    const spec = composeParkPost(
-      draft,
+    const spec = composeTeaser(
+      pickIssue,
       park,
+      false,
+      [tag("x", "park"), tag("y", "park")],
+      null,
       {
         src: "s",
         sha256: "h",
         credit: "Photo: Bend Park & Recreation District",
       },
-      false,
-      [tag("x", "park"), tag("y", "park")],
     );
     const lines = spec.caption!.split("\n");
     const credit = lines.indexOf("Photo: Bend Park & Recreation District");
@@ -522,7 +520,7 @@ describe("the park's operator", () => {
     expect(spec.tags).toEqual([tag("x", "park")]);
   });
   it("says nothing without a verified operator", () => {
-    const spec = composeParkPost(draft, park, null, false);
+    const spec = composeTeaser(pickIssue, park, false);
     expect(spec.caption).not.toMatch(/Park by|@/);
     expect(spec.tags).toBeUndefined();
   });
@@ -645,7 +643,7 @@ describe("code's words never tag anyone", () => {
     const slide = spec.slides.find((x) => x.t === "event" && x.n === 1);
     expect(slide).toMatchObject({ title: "Storytime at 10am" });
   });
-  it("the teaser and park post clean the issue's and park's words", () => {
+  it("the teaser cleans the issue's and park's words", () => {
     const issue = {
       issue_date: "2026-11-26",
       preview: "Snow on Saturday @ the parks.",
@@ -657,13 +655,12 @@ describe("code's words never tag anyone", () => {
     } as unknown as Issue;
     const t = composeTeaser(issue, park, false);
     expect(t.caption).not.toMatch(/@/);
-    const pp = composeParkPost(
-      draft,
+    const named = composeTeaser(
+      issue,
       { ...park, name: "Al @Moody Park" },
-      null,
       false,
     );
-    expect(pp.caption).not.toMatch(/@/);
+    expect(named.caption).not.toMatch(/@/);
   });
 });
 

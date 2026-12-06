@@ -1228,6 +1228,17 @@ export const socialPhotoChecks = pgTable(
     checkedAt: timestamp("checked_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * A clear look whose bytes no longer load from its URL (BPRD swapped
+     * the file): it can't draw any more, and the URL is offered again.
+     */
+    staleAt: timestamp("stale_at", { withTimezone: true }),
+    /**
+     * How the look was made: "full" for the Sunday routine's full-size,
+     * four-quarter look (one park a week). Only a full look's clear draws
+     * a new post; older rows (null) still count as flags.
+     */
+    method: text("method"),
   },
   (t) => [
     primaryKey({ columns: [t.src, t.sha256] }),

@@ -42,14 +42,23 @@ const wordy = [
 ];
 
 describe("Friday's Weekend Pick Story keeps clear of Instagram's bars", () => {
-  it("fits every long park name with a wordy forecast, picture and all", () => {
-    for (const park of [...LONG_PARKS, "Ponderosa Park"])
+  it("fits every park we have with a wordy forecast, a picture about 2:1 and all", async () => {
+    const { default: all } = await import("../../../data/parks.json");
+    const names = [
+      ...LONG_PARKS,
+      ...(all as { name: string }[]).map((p) => p.name),
+    ];
+    for (const park of names)
       for (const days of [wordy, wordy.slice(0, 1), []]) {
         const f = storyPickFit({ park, days });
         expect(f.fits, `${park}, ${days.length} days`).toBe(true);
         expect(f.nameLines).toBeLessThanOrEqual(2);
-        expect(f.picture).toBeGreaterThanOrEqual(250);
+        expect(f.picture).toBeGreaterThanOrEqual(440);
       }
+    // The wordy weekend's box stays compact.
+    expect(
+      storyPickFit({ park: "Ponderosa Park", days: wordy }).forecast,
+    ).toBeLessThanOrEqual(300);
   });
 
   it("draws nothing over the top bar or the reply bar, even for the longest name", async () => {

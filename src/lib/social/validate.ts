@@ -20,12 +20,9 @@ import { HOLIDAY_GREETING, openerFor, previousOpener } from "./greeting";
 import {
   CONTEXT_KINDS,
   genericPhrases,
-  MIN_POST_TRAITS,
   type ParkProfile,
-  postKinds,
   postTraits,
   type Trait,
-  traitIn,
   type TraitKind,
 } from "@/lib/park-profiles";
 import {
@@ -56,7 +53,6 @@ import {
   breakWindow,
   composeAtHome,
   type Cover,
-  composeParkPost,
   composeUnpack,
   fridayToSunday,
   hostOf,
@@ -101,9 +97,6 @@ import {
   OVERLAP_LIMIT,
   OVERLAP_POSTS,
   SENTENCE_MAX_WORDS,
-  STORY_LIMITS,
-  type ParkPostDraft,
-  type PhotoRef,
   type PostDraft,
   type PostFacts,
   type PostKind,
@@ -113,12 +106,6 @@ import {
   type UnpackDraft,
   wordCount,
 } from "./model";
-import {
-  stapleIntroMessage,
-  stapleIntroProblems,
-  TELLING_MESSAGE,
-  tellingPhrases,
-} from "@/lib/familiarity";
 
 /**
  * The social validator. A post that breaks a rule comes back with errors
@@ -156,12 +143,8 @@ export type SocialCtx = {
   recent: readonly RecentPost[];
   /** Signature-trait profiles by park slug (data/park-profiles.json). */
   profiles: ReadonlyMap<string, ParkProfile>;
-  /** The plan's park-post candidates (code picked them, outside cooldowns). */
-  planParks: readonly string[];
   /** Parks featured on Instagram in the cooldown (other slots). */
   cooling: ReadonlySet<string>;
-  /** A park's photo that passed the vision check, or null (crayon card). */
-  photoFor: (slug: string) => PhotoRef | null;
   /** The keyword DM call to action (else "Link in bio"). */
   dms: boolean;
   /** "At home" ideas in the 12-week cooldown (other slots). */
@@ -172,12 +155,6 @@ export type SocialCtx = {
    * item is cut.
    */
   evidence?: (url: string, quote: string) => Promise<boolean>;
-  /**
-   * Parks readers already know (familiarity tier staple), read live for
-   * this check and never kept. Missing (the publish-time re-check, a
-   * redraw, an unknown tier): the staple rule isn't checked.
-   */
-  staples?: ReadonlySet<string>;
 };
 
 export type PostReport = {
@@ -396,7 +373,7 @@ export function textProblems(
 const ICE =
   /\b(?:skat\w*|walk\w*|play\w*|slid\w*|stand\w*|run\w*|step\w*|go|get) (?:out )?on(?:to)? (?:the |a )?(?:frozen )?(?:pond|lake|river|creek|ice|reservoir|canal)\b|\bfrozen (?:pond|lake|river|creek|reservoir|canal)s?\b|\b(?:thin|pond|lake|river) ice\b|\bon the ice\b|\bice (?:skat\w*|fishing)\b/i;
 
-// --- Grounding: the park post's own words ----------------------------------
+// --- Grounding: names the record backs --------------------------------------
 
 const MONTH_NAMES =
   /^(january|february|march|april|may|june|july|august|september|october|november|december)$/i;
@@ -434,78 +411,6 @@ const wordsOf = (t: string) =>
     .split(/[^a-z']+/)
     .flatMap((w) => [w, w.replace(/'s$/, "")])
     .filter(Boolean);
-
-/**
- * Facts a park post's words may not state: code and the record own them,
- * and nothing in the record backs a day, a time, a price, hours, a
- * superlative, a safety promise or an event.
- */
-const UNGROUNDED_FACTS: [RegExp, string][] = [
-  [
-    /\b(mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|weekdays?)\b/i,
-    "a day of the week",
-  ],
-  [
-    /\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.)(?![a-z])|\b(noon|midnight|o'clock)\b/i,
-    "a time",
-  ],
-  [
-    /\$\s?\d|\b(dollars?|cents?|prices?|costs?|fees?|tickets?|admission|paid|pay)\b/i,
-    "a price",
-  ],
-  [/\bfree\b/i, '"free"'],
-  [/\b(open|opens|opened|opening|closed|closes|closing|hours)\b/i, "hours"],
-  [
-    /\b(only|first|best|biggest|largest|tallest|longest|oldest|newest)\b(?:\s+[\w'-]+){0,4}?\s+in\b/i,
-    'a superlative ("the only ... in")',
-  ],
-  [/\b(safe|safer|safest|safety|safely|secure)\b/i, "a safety promise"],
-  [
-    /\b(santa|visits?|visiting|rink|sold|sells?|selling|festival|parade|concert|market|events?|registration|register|lights display|tree lighting)\b/i,
-    "an event",
-  ],
-];
-
-/**
- * The park post's grounding: no names but the park's own (its name, its
- * town, and the words of its traits and keys, which hold the
- * neighborhood), no other park or venue, and none of the facts above.
- */
-export function parkGroundingProblems(
-  text: string,
-  label: string,
-  park: Pick<ParkInfo, "name" | "city" | "address">,
-  traits: readonly Pick<Trait, "text" | "keys">[],
-  others: readonly string[],
-): string[] {
-  const t = norm(text);
-  const out: string[] = [];
-  const allowed = new Set([
-    ...wordsOf(park.name),
-    ...wordsOf(park.city),
-    ...wordsOf(park.address ?? ""),
-    ...traits.flatMap((x) => [...wordsOf(x.text), ...x.keys.flatMap(wordsOf)]),
-  ]);
-  const names = strayNames(t, allowed);
-  if (names.length)
-    out.push(
-      `${label}: "${names.join(", ")}" isn't the park, its town or in its traits. Name nothing else.`,
-    );
-  const own = norm(park.name).toLowerCase();
-  const other = others.filter(
-    (n) =>
-      norm(n).toLowerCase() !== own &&
-      new RegExp(`\\b${escapeRe(norm(n))}\\b`, "i").test(t),
-  );
-  if (other.length)
-    out.push(`${label}: names another place (${other.join(", ")}).`);
-  const facts = UNGROUNDED_FACTS.filter(([re]) => re.test(t)).map(([, l]) => l);
-  if (facts.length)
-    out.push(
-      `${label}: ${facts.join(", ")} isn't in the park's record. The scene is the weather and the season; code adds the facts.`,
-    );
-  return out;
-}
 
 /** Ages as parsed ("parsed:3-5", "parsed:all"), compared instead of the printed words. */
 export function parsedAges(a: {
@@ -1212,9 +1117,6 @@ async function resolveItem(
 
 // --- The posts -------------------------------------------------------------
 
-/** The park post's shortest first-sentence limit after a greeting. */
-const FIRST_WITH_OPENER = 95;
-
 /**
  * A post's warm first words (greeting.ts): the calendar's, never the
  * same as the post's just before it.
@@ -1475,158 +1377,6 @@ export function whenProblems(
         ]
       : [];
   });
-}
-
-export async function validateParkPost(
-  d: ParkPostDraft,
-  weekOf: string,
-  ctx: SocialCtx,
-): Promise<PostReport> {
-  const { date, publishAt } = slotFor("park_post", weekOf);
-  const r = base("park_post", date, publishAt);
-  const slot = slotProblems(weekOf, publishAt, ctx.now);
-  if (slot) r.errors.push(slot);
-  const month = Number(date.slice(5, 7));
-  const park = ctx.parks.get(d.park);
-  if (!ctx.planParks.includes(d.park))
-    r.errors.push(
-      `${d.park} isn't one of the plan's park candidates (code picks the park).`,
-    );
-  if (!park || !park.approved || park.status !== "active")
-    r.errors.push(`${d.park} isn't an open park on the map.`);
-  if (isClosedPark(d.park, ctx.catalog))
-    r.errors.push(`${d.park} is closed for now (catalog).`);
-  if (ctx.cooling.has(d.park))
-    r.errors.push(`${d.park} was on Instagram in the last 8 weeks.`);
-  const sentences = sentencesOf(d.story);
-  const first = sentences[0] ?? "";
-  if (
-    sentences.length > STORY_LIMITS.sentences ||
-    sentences.length < STORY_LIMITS.minSentences
-  )
-    r.errors.push(
-      `story: ${sentences.length} sentence${sentences.length === 1 ? "" : "s"}; ${STORY_LIMITS.minSentences} to ${STORY_LIMITS.sentences} (a short paragraph).`,
-    );
-  // A holiday week's greeting starts the same paragraph: the park still
-  // has to show before "more", so the first sentence gives up the room
-  // (never below FIRST_WITH_OPENER).
-  const opener = openerIn("park_post", date, ctx);
-  const firstMax = opener
-    ? Math.max(FIRST_WITH_OPENER, STORY_LIMITS.first - opener.length - 1)
-    : STORY_LIMITS.first;
-  if (first.length > firstMax)
-    r.errors.push(
-      `story: the first sentence runs ${first.length} characters; ${firstMax} at most (it shows before "more"${opener ? `, after code's greeting "${opener}"` : ""}).`,
-    );
-  r.errors.push(...longSentences(d.story, "story"));
-  const parts = [
-    ["story", d.story],
-    ["who", d.who],
-    ["bring", d.bring],
-  ] as const;
-  for (const [label, text] of parts) {
-    r.errors.push(...textProblems(text, { month, label }));
-    r.errors.push(...voiceProblems(text, label));
-  }
-  const bang = exclamationProblem(parts.map(([, t]) => t));
-  if (bang) r.errors.push(bang);
-  // A local staple is never introduced as new: the whole post is about it.
-  if (park && ctx.staples?.has(d.park)) {
-    const others = [
-      ...[...ctx.parks.values()].map((p) => p.name),
-      ...ctx.catalog.venues.map((v) => v.name),
-    ];
-    const LABEL = { story: "The story", who: "Best for", bring: "Bring" };
-    for (const [label, text] of parts)
-      for (const hit of stapleIntroProblems(
-        text,
-        [{ ref: `park:${d.park}`, name: park.name }],
-        `park:${d.park}`,
-        others,
-      ))
-        r.errors.push(
-          `${label}: ${stapleIntroMessage(LABEL[label], "fails the check", hit)}`,
-        );
-  }
-  // "You know Pine Nursery", "needs no introduction": a nudge, any tier.
-  const known = [
-    ...[...ctx.parks.values()].map((p) => p.name),
-    ...ctx.catalog.venues.map((v) => v.name),
-  ];
-  for (const [label, text] of parts)
-    for (const phrase of tellingPhrases(text, known))
-      r.warnings.push(`${label}: ${TELLING_MESSAGE(phrase)}`);
-  const profile = ctx.profiles.get(d.park) ?? null;
-  if (park) {
-    if (
-      !new RegExp(`\\b${escapeRe(norm(park.name))}\\b`, "i").test(norm(first))
-    )
-      r.errors.push(
-        `story: the first sentence must name the park exactly as post_parks[].name has it (${park.name}), with its signature trait ("This week we're featuring ${park.name} ...").`,
-      );
-    // In-season traits only; nearby and history traits can't lead.
-    const traits = postTraits(profile, month);
-    // Every name and fact is the record's: the profile's own words (all
-    // its traits, for the neighborhood) back names; nothing backs a day,
-    // a time, a price, hours, a superlative, safety or an event.
-    const others = [
-      ...[...ctx.parks.values()].map((p) => p.name),
-      ...ctx.catalog.venues.map((v) => v.name),
-    ];
-    for (const [label, text] of parts)
-      r.errors.push(
-        ...parkGroundingProblems(
-          text,
-          label,
-          park,
-          [...(profile?.traits ?? []), ...traits],
-          others,
-        ),
-      );
-    const leads = traits.filter((t) => !CONTEXT_KINDS.has(t.kind));
-    const n = postKinds(profile, month);
-    if (n < MIN_POST_TRAITS)
-      r.errors.push(
-        `${park.name} has signature traits of ${n} kind${n === 1 ? "" : "s"} this month; a park post needs ${MIN_POST_TRAITS}.`,
-      );
-    else if (!traitIn(first, leads))
-      r.errors.push(
-        "story: the first sentence opens the caption, so it must lead with one of the park's signature traits, using one of its keys (plan: post_parks[].profile.traits[].keys).",
-      );
-    const claims = unbackedClaims(
-      [d.story, d.who, d.bring].join(" "),
-      park.features,
-      traits,
-      month,
-    );
-    if (claims.length)
-      r.errors.push(
-        `The park's record doesn't list ${claims.join(", ")}. Only say what's recorded.`,
-      );
-  }
-  const school = schoolOutProblem(
-    [d.story, d.who, d.bring].join(" "),
-    d.break_id,
-    ctx,
-    date,
-    slotFor("story", weekOf).date,
-  );
-  if (school) r.errors.push(school);
-  if (!park) return r;
-  const spec = untaggedIfLong(
-    r,
-    (tags) =>
-      composeParkPost(d, park, ctx.photoFor(park.slug), ctx.dms, tags, opener),
-    [parkTag(park.slug)].filter((t): t is Tag => !!t),
-  );
-  common(r, spec, ctx, d.hashtags);
-  if (!spec.slides.some((s) => s.t === "parkcard" && s.photo))
-    r.warnings.push(
-      "No checked photo for this park: the post uses the crayon park card.",
-    );
-  r.spec = spec;
-  r.ok = r.errors.length === 0;
-  return r;
 }
 
 /**
@@ -2150,7 +1900,6 @@ export async function validatePost(
   weekOf: string,
   ctx: SocialCtx,
 ): Promise<PostReport> {
-  if (d.type === "park_post") return validateParkPost(d, weekOf, ctx);
   if (d.type === "at_home") return validateAtHome(d, weekOf, ctx);
   return validateUnpack(d, weekOf, ctx);
 }
