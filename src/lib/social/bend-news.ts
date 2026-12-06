@@ -1228,14 +1228,36 @@ export type NewsReport = {
   items?: NewsItem[];
 };
 
-/** A URL for comparing: no hash, no trailing slash, no www, lowercase host. */
+/**
+ * Query parameters that say which page it is on our sources: CivicPlus
+ * news and calendars (`?AID=`, `?EID=`), State Parks articles
+ * (`?do=v.feature-article&articleId=`), and the usual CMS ids (`id`, `p`,
+ * `page_id`, `nid`, `eventid`). Every other parameter (`ref`, `utm_*`,
+ * `fbclid`, sort and view options) is a way of arriving, not a page.
+ */
+const PAGE_PARAMS = new Set(
+  "id p page_id nid aid eid eventid articleid do".split(" "),
+);
+
+/**
+ * A URL for comparing pages: lowercase host without "www." or a default
+ * port, the path in lowercase without a trailing slash or "/index.html"
+ * ("/index.php"), no fragment, and only the query parameters that name the
+ * page (PAGE_PARAMS), sorted.
+ */
 export function sameUrl(u: string): string {
   try {
     const x = new URL(u);
-    x.hash = "";
-    for (const k of [...x.searchParams.keys()])
-      if (/^utm_|^fbclid$|^gclid$/i.test(k)) x.searchParams.delete(k);
-    return `${x.hostname.toLowerCase().replace(/^www\./, "")}${x.pathname.replace(/\/+$/, "")}${x.search}`;
+    const path = x.pathname
+      .toLowerCase()
+      .replace(/\/index\.(?:html?|php)$/, "")
+      .replace(/\/+$/, "");
+    const query = [...x.searchParams]
+      .filter(([k]) => PAGE_PARAMS.has(k.toLowerCase()))
+      .map(([k, v]) => `${k.toLowerCase()}=${v}`)
+      .sort()
+      .join("&");
+    return `${x.hostname.toLowerCase().replace(/^www\./, "")}${x.port ? `:${x.port}` : ""}${path}${query ? `?${query}` : ""}`;
   } catch {
     return u;
   }
@@ -1690,15 +1712,11 @@ export function newsRules() {
   };
 }
 
-/** Why a pinned story came off the pin when its day simply passed. */
-export const DATE_PASSED = "date passed";
 /**
- * A re-check that says plans changed (canceled or postponed, the quotes
- * gone, the page moved off its site): James hears, and the post's page
- * says so.
+ * Why a pinned story came off the pin when its day simply passed: no
+ * email and no "Plans changed" on its page. Any other reason gets both.
  */
-export const PLANS_CHANGED =
-  /now says|isn't in the page's main content|moved off its site|redirects off|answered 40[0-9]|answered 410|main content couldn't be found/;
+export const DATE_PASSED = "date passed";
 
 /** Days a post page keeps its "Just in" stamp. */
 export const JUST_IN_PAGE_DAYS = 7;

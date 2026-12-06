@@ -25,7 +25,6 @@ import {
   healthUrl,
   newsRules,
   DATE_PASSED,
-  PLANS_CHANGED,
   whenProblem,
   sourceHealth,
   PREVIEW_BY_MIN,
@@ -406,6 +405,8 @@ export async function handleNewsDraft(
         error: "That slot is already being published (or done).",
       },
     };
+  // A veto that landed while it was drawn (on the row it replaced).
+  await reapplyRefusals(id, slotDate);
   const previews = previewUrls(id, r.spec.slides.length);
   // James sees every candidate, with a veto on each; it posts without him,
   // but never a candidate his preview didn't reach.
@@ -833,24 +834,19 @@ export async function bendNewsPreviews(now: Date): Promise<string[]> {
 export type VetoResult =
   { ok: true; note?: string } | { ok: false; error: string };
 
-const normHeadline = (h: string) =>
-  h
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
 /**
- * The same candidate across hand-ins: its key, or (the routine may change
- * keys) its page and its headline. A refusal follows it.
+ * The same candidate across hand-ins: its key, or its page (sameUrl),
+ * whatever its headline says now. A refusal follows it, so a reworded
+ * story from a page James refused stays refused, and so does any other
+ * story from that page that week (the safe way to be wrong).
  */
 export function sameCandidate(
-  a: Pick<NewsItem, "key" | "headline" | "source">,
-  b: Pick<NewsItem, "key" | "headline" | "source">,
+  a: Pick<NewsItem, "key" | "source">,
+  b: Pick<NewsItem, "key" | "source">,
 ): boolean {
   return (
     (!!a.key && a.key === b.key) ||
-    (sameUrl(a.source.url) === sameUrl(b.source.url) &&
-      normHeadline(a.headline) === normHeadline(b.headline))
+    sameUrl(a.source.url) === sameUrl(b.source.url)
   );
 }
 
@@ -899,6 +895,37 @@ export async function keepRefusals(
   });
 }
 
+/**
+ * Right after a hand-in is stored: a veto James sent while it was being
+ * drawn landed on the row it replaced, so every refusal for the Monday is
+ * applied to the new row again (by key or page). A refused lead is the
+ * gate's to step past.
+ */
+export async function reapplyRefusals(
+  id: number,
+  slotDate: string,
+): Promise<void> {
+  const refused = await refusedFor(slotDate);
+  const [row] = await db
+    .select({ spec: socialPosts.spec })
+    .from(socialPosts)
+    .where(eq(socialPosts.id, id));
+  const items = (row?.spec as PostSpec | undefined)?.facts.news?.items ?? [];
+  for (const it of items)
+    if (!it.refused && it.key && refused.some((x) => sameCandidate(x, it)))
+      await db.execute(sql`
+        update ${socialPosts} set
+          spec = jsonb_set(spec, '{facts,news,items}', (
+            select jsonb_agg(
+              case when x ->> 'key' = ${it.key} then x || '{"refused": true}'::jsonb
+                   else x end
+              order by n)
+            from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items')
+              with ordinality as t(x, n))),
+          updated_at = now()
+        where id = ${id} and status = 'queued'`);
+}
+
 /** Where James's veto still stops a post: queued, or made but not yet up. */
 const STOPPABLE = sql`(${socialPosts.status} = 'queued' or (${socialPosts.status} = 'creating' and ${socialPosts.containerId} is null))`;
 
@@ -920,7 +947,8 @@ export async function refuseNewsItem(
     .from(socialPosts)
     .where(and(eq(socialPosts.id, id), eq(socialPosts.kind, "bend_news")));
   if (!row) return { ok: false, error: "There's no such news post." };
-  if (row.status === "replaced") {
+  // A link from a replaced preview: the same candidate on the live post.
+  const follow = async (): Promise<VetoResult> => {
     const [live] = await db
       .select()
       .from(socialPosts)
@@ -946,14 +974,16 @@ export async function refuseNewsItem(
       ok: false,
       error: "This preview was replaced; use the newest email.",
     };
-  }
+  };
   const stopped =
     row.status === "creating" ? "Stopped before it went up." : undefined;
   const why = async (): Promise<VetoResult> => {
     const [r] = await db
-      .select({ status: socialPosts.status, at: socialPosts.updatedAt })
+      .select({ status: socialPosts.status })
       .from(socialPosts)
       .where(eq(socialPosts.id, id));
+    // Replaced while this ran: the veto goes to the live post.
+    if (r?.status === "replaced") return follow();
     if (r?.status === "queued")
       return {
         ok: false,
@@ -967,7 +997,8 @@ export async function refuseNewsItem(
       };
     return {
       ok: false,
-      error: `Too late: it's ${r?.status ?? "gone"} (since ${r ? clock(r.at) : "?"}). If it went out, delete it on Instagram.`,
+      // No time: when it left the queue isn't stored.
+      error: `Too late: it's ${r?.status ?? "gone"}. If it went out, delete it on Instagram.`,
     };
   };
   if (!key) {
@@ -1025,8 +1056,8 @@ export async function refuseNewsItem(
  * Once a day while a published story is pinned atop /social (7 days):
  * a story whose date simply passed is unpinned quietly. Otherwise its
  * page is read again (recheckItem, with today's date); if it no longer
- * holds, it isn't pinned any more, and James hears when it's news
- * (canceled or postponed, the quotes gone, the page moved off its site).
+ * holds, it isn't pinned any more, its page says "Plans changed", and
+ * James hears (the same reasons for both).
  * A page that didn't answer is tried again on the next run.
  */
 export async function bendNewsPinCheck(
@@ -1094,12 +1125,11 @@ export async function bendNewsPinCheck(
       continue;
     }
     await unpin(row.id, bad);
-    if (PLANS_CHANGED.test(bad))
-      tell(
-        row,
-        "unpinned",
-        `It's no longer pinned atop /social, and its page says "Plans changed": ${bad} The post itself stays up on Instagram; delete it there if it's wrong now.`,
-      );
+    tell(
+      row,
+      "unpinned",
+      `It's no longer pinned atop /social, and its page there says "Plans changed": ${bad} The post itself stays up on Instagram; delete it there if it's wrong now.`,
+    );
     out.push(`${row.id}: unpinned`);
   }
   return out;

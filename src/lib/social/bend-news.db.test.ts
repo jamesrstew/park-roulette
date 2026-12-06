@@ -34,9 +34,16 @@ vi.mock("@/lib/alerts", () => ({
   },
 }));
 let renders = 0;
+/** Runs while a hand-in's slides are drawn (a veto landing mid-hand-in). */
+let onRender: (() => Promise<unknown>) | null = null;
 vi.mock("./render", () => ({
   renderPost: async (spec: { slides: unknown[] }) => {
     renders++;
+    if (onRender) {
+      const f = onRender;
+      onRender = null;
+      await f();
+    }
     return spec.slides.map((_, i) => ({
       bytes: Buffer.from(String(i)),
       file: {
@@ -417,7 +424,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(await news.refuseNewsItem(1, null)).toMatchObject({
       ok: false,
       error: expect.stringMatching(
-        /^Too late: it's publishing \(since \d{1,2}:\d{2} [ap]m\)/,
+        /^Too late: it's publishing\. If it went out/,
       ),
     });
   });
@@ -664,22 +671,28 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       ok: false,
       error: "This preview was replaced; use the newest email.",
     });
-    // A routine that changed the key (same page, same headline) can't bring
-    // it back either.
-    expect(
-      news.sameCandidate(
-        {
-          key: "aaaaaaaaaaaa",
-          headline: "Harmon Park playground closes for work!",
-          source: { name: "", url: `${BASE}news-0`, quotes: [] },
-        },
-        {
-          key: keys[0],
-          headline: "Harmon Park playground closes for work",
-          source: { name: "", url: `${BASE}news-0/`, quotes: [] },
-        },
-      ),
-    ).toBe(true);
+    // A routine that reworded the headline and came in by another link to
+    // the same page (`?ref=home`) can't bring it back either.
+    const ref = `${BASE}news-0/?ref=home`;
+    pages[ref] = pages[`${BASE}news-0/`];
+    const reworded = {
+      ...story(0),
+      headline: "Harmon Park's playground is closed for path work",
+      source: { ...story(0).source, url: ref },
+    };
+    const r3 = await news.handleNewsDraft(
+      { ...draft(0), story: story(1), backups: [reworded] },
+      new Date("2026-12-06T23:30:00Z"),
+      { store: true, deps: deps() },
+    );
+    expect(r3.status).toBe(200);
+    const live = (
+      (await store.postById((r3.body as { id: number }).id))!.spec as PostSpec
+    ).facts.news!.items;
+    expect(live.map((it) => [it.headline, it.refused ?? false])).toEqual([
+      ["Juniper Park playground closes for work", false],
+      ["Harmon Park's playground is closed for path work", true],
+    ]);
     // Every story refused: a hand-in of only those is refused.
     const only = { ...draft(0), story: story(0) };
     expect(
@@ -690,6 +703,34 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
         })
       ).status,
     ).toBe(409);
+  });
+
+  it("a veto sent while a re-hand-in is drawn holds on the new post", async () => {
+    await queued();
+    const key = ((await store.postById(1))!.spec as PostSpec).facts.news!
+      .items[1].key!;
+    let reply: unknown = null;
+    // James taps "Don't post this one" (backup 1) from the first email
+    // while the routine's second hand-in is being drawn.
+    onRender = async () => {
+      reply = await news.refuseNewsItem(1, key);
+    };
+    const r = await news.handleNewsDraft(
+      draft(),
+      new Date("2026-12-06T23:00:00Z"),
+      { store: true, deps: deps() },
+    );
+    expect(r.status).toBe(200);
+    expect(reply).toEqual({ ok: true });
+    const items = ((await store.postById(2))!.spec as PostSpec).facts.news!
+      .items;
+    expect(items.map((it) => it.refused ?? false)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    // The first email's link now reaches the live post, never "Too late".
+    expect(await news.refuseNewsItem(1, items[2].key!)).toEqual({ ok: true });
   });
 
   it("the veto stops a post being made until its post container exists", async () => {
@@ -720,7 +761,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     const late = await news.refuseNewsItem(1, null);
     expect(late.ok).toBe(false);
     expect(late.ok ? "" : late.error).toMatch(
-      /^Too late: it's creating \(since \d{1,2}:\d{2} [ap]m\)/,
+      /^Too late: it's creating\. If it went out/,
     );
   });
 
@@ -829,15 +870,15 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(
       await news.bendNewsPinCheck(new Date("2026-12-10T17:00:00Z"), fetchStub),
     ).toEqual([]);
-    // Unpinned for something that isn't plans changing (a banned word in
-    // the page's opening): off the pin, but no email.
+    // Unpinned for any reason but its date passing (a banned word in its
+    // opening, say): off the pin, "Plans changed" on its page, an email.
     await q("update social_posts set spec = spec #- '{facts,news,unpinned}'");
     alerts.length = 0;
     pages[`${BASE}news-0/`] = `Police news. ${quote(0)} More text.`;
     expect(
       await news.bendNewsPinCheck(new Date("2026-12-11T17:00:00Z"), fetchStub),
     ).toEqual(["1: unpinned"]);
-    expect(alerts.some((a) => /unpinned/.test(a.subject))).toBe(false);
+    expect(alerts.some((a) => /unpinned/.test(a.subject))).toBe(true);
   });
 
   it("the plan reads each source's front page: walled, moved, empty or fine", async () => {

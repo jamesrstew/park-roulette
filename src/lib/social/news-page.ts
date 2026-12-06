@@ -45,8 +45,8 @@ const CHROME_PART =
  * Only a list of sibling stories ("Related News", "More Stories"), never a
  * project page's own "Latest updates".
  */
-/** Headings read for their sections, at most (a page has dozens). */
-const MAX_HEADINGS = 400;
+/** Heading tags looked at, at most, nested or not (a page has dozens). */
+const MAX_HEADINGS = 2000;
 const MORE_NEWS =
   /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*){0,6}(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles)\s*(?:<[^>]+>\s*){0,6}<\/h[1-6]>/i;
 
@@ -290,8 +290,9 @@ export function mainPage(html: string, url?: string): MainPage {
   const lower = body.toLowerCase();
   let from = 0;
   let closed = 0;
+  let seen = 0;
   for (const h of body.matchAll(/<h([1-6])\b[^>]*>/gi)) {
-    if (headAt.length >= MAX_HEADINGS) break;
+    if (++seen > MAX_HEADINGS) break;
     if (h.index < closed) continue;
     const start = h.index + h[0].length;
     const end = lower.indexOf(`</h${h[1]}`, start);

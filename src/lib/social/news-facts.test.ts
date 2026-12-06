@@ -8,7 +8,9 @@ import {
   factsProblem,
   type FactsInput,
   hasSubstance,
+  ageRangesIn,
   moreChanges,
+  timesIn,
   newsTimeIn,
   placeProblem,
   quotePrintsDate,
@@ -597,9 +599,11 @@ describe("the final review's probes (round 5)", () => {
     expect(p("Come this weekend.")).toMatch(/"this weekend"/);
   });
   it("ages, counts and money words, as the quotes print them", () => {
-    expect(p("Lessons for ages 2-4.")).toMatch(/age 2 isn't an age/);
+    expect(p("Lessons for ages 2-4.")).toMatch(
+      /ages 2 to 4 aren't within an age range/,
+    );
     expect(p("For 6- to 12-year-olds.")).toBe("");
-    expect(p("For kids under 5.")).toMatch(/age 5 isn't an age/);
+    expect(p("For kids under 5.")).toMatch(/ages 0 to 4 aren't within/);
     expect(p("Lessons are 45 bucks per kid.")).toMatch(
       /"bucks" isn't in your quotes/,
     );
@@ -626,5 +630,54 @@ describe("round 5: what our words may count", () => {
       /"500 spots" isn't printed in one quote sentence with "spot"/,
     );
     expect(claimProblems("There are 20 spots left.", w)).toEqual([]);
+  });
+});
+
+describe("round 6: ranges, both ends checked", () => {
+  const w = (q: string) => ({
+    when: { kind: "on" as const, from: "2026-12-08" },
+    quotes: [q],
+  });
+  it("a time range in our words needs both ends with their a.m./p.m.", () => {
+    const am = w("Open Dec. 8, 2026, from 6 a.m. to 8 p.m. for open swim.");
+    expect(claimProblems("Open Dec 8 from 6-8 pm.", am).join(" ")).toMatch(
+      /"6-8 pm" isn't printed/,
+    );
+    const pm = w("Open Dec. 8, 2026, from 6:00-8:00 p.m. for open swim.");
+    expect(claimProblems("Open Dec 8 from 6:00-8:00 pm.", pm)).toEqual([]);
+    expect(claimProblems("Open Dec 8 from 6-8 pm.", pm)).toEqual([]);
+  });
+  it("never guesses a range that crosses noon, and 12 at night is midnight", () => {
+    const q = w("Open Dec. 8, 2026, 11 a.m. to 1 p.m.");
+    expect(claimProblems("Open Dec 8, 11-1 pm.", q).join(" ")).toMatch(
+      /"11-1 pm": give each end its own a\.m\. or p\.m\./,
+    );
+    expect(timesIn("open 11-1 p.m.")).toEqual([]);
+    expect(timesIn("until 12 at night")).toEqual([0]);
+  });
+  it("the last price keeps the rest of its clause", () => {
+    const q = {
+      when: { kind: "as_of" as const },
+      quotes: ["Admission is $5 for adults; kids are $3."],
+    };
+    expect(claimProblems("It's $5 for adults and kids.", q).join(" ")).toMatch(
+      /"\$5" isn't in your quotes for kids/,
+    );
+    expect(claimProblems("It's $5 for adults.", q)).toEqual([]);
+  });
+  it("ages as ranges: ours inside one the quotes give", () => {
+    const q = {
+      when: { kind: "as_of" as const },
+      quotes: ["Camps for ages 3-5 and ages 10-12 open in June."],
+    };
+    expect(claimProblems("Camps for ages 3-12.", q).join(" ")).toMatch(
+      /ages 3 to 12 aren't within/,
+    );
+    expect(claimProblems("Camps for ages 3-5.", q)).toEqual([]);
+    expect(claimProblems("Camps for ages 4 to 5.", q)).toEqual([]);
+    expect(ageRangesIn("Youth (3-18) and Honored Citizen (80+)")).toEqual([
+      [3, 18],
+      [80, 99],
+    ]);
   });
 });

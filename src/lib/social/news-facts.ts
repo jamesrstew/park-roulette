@@ -497,20 +497,35 @@ function minutesOf(h: number, m: number, mer: number | null): number | null {
  * shares its a.m./p.m. ("4:00-6:00 p.m." is 4 pm and 6 pm); a bare
  * "18:00" is 24-hour; a bare "6:00" with no a.m./p.m. is no time at all.
  */
+/** "6-8 p.m.", "6:00–8:00 pm": two times sharing one a.m./p.m. */
+const TIME_RANGE =
+  /\b(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])/gi;
+
+/**
+ * The time ranges a text prints, each as its two times, or null when it
+ * crosses noon or midnight with one a.m./p.m. for both ("11-1 p.m.": which
+ * 11?), which is never guessed.
+ */
+export function timeRanges(
+  text: string,
+): { text: string; times: [number, number] | null }[] {
+  return [...text.matchAll(TIME_RANGE)].map((g) => {
+    const mer = meridiem(g[5]);
+    const [h1, h2] = [Number(g[1]), Number(g[3])];
+    const a = minutesOf(h1, Number(g[2] ?? 0), mer);
+    const b = minutesOf(h2, Number(g[4] ?? 0), mer);
+    const crosses = h1 % 12 > h2 % 12;
+    return {
+      text: g[0],
+      times: a == null || b == null || crosses ? null : [a, b],
+    };
+  });
+}
+
 export function timesIn(text: string): number[] {
   const out: number[] = [];
-  let t = text;
-  const RANGE =
-    /\b(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])/gi;
-  t = t.replace(RANGE, (...g: string[]) => {
-    const mer = meridiem(g[5]);
-    for (const x of [
-      minutesOf(Number(g[1]), Number(g[2] ?? 0), mer),
-      minutesOf(Number(g[3]), Number(g[4] ?? 0), mer),
-    ])
-      if (x != null) out.push(x);
-    return " ";
-  });
+  for (const r of timeRanges(text)) if (r.times) out.push(...r.times);
+  const t = text.replace(TIME_RANGE, " ");
   for (const m of t.matchAll(
     /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\b(noon)\b|\b(midnight)\b|\b(\d{1,2}):(\d{2})\b|\b(\d{1,2})\s+(?:(o'clock)|in the (morning)|in the (afternoon|evening)|at (night))\b/gi,
   )) {
@@ -523,9 +538,11 @@ export function timesIn(text: string): number[] {
     else if (m[8])
       x = m[10]
         ? minutesOf(Number(m[8]), 0, 0)
-        : m[11] || m[12]
-          ? minutesOf(Number(m[8]), 0, 12)
-          : null;
+        : m[12] && Number(m[8]) === 12
+          ? 0 // "12 at night" is midnight
+          : m[11] || m[12]
+            ? minutesOf(Number(m[8]), 0, 12)
+            : null;
     if (x != null) out.push(x);
   }
   return out;
@@ -673,13 +690,16 @@ function priceHits(c: string): { at: number; end: number; hit: string }[] {
 
 /** The stretch of a clause a price speaks for: from the price before it to the next. */
 function stretch(c: string, hits: { at: number; end: number }[], i: number) {
+  const after = c.slice(
+    hits[i].end,
+    i + 1 < hits.length ? hits[i + 1].at : c.length,
+  );
   return {
     before: c.slice(i ? hits[i - 1].end : 0, hits[i].at),
-    after: c
-      .slice(hits[i].end, i + 1 < hits.length ? hits[i + 1].at : c.length)
-      // Only the words that belong to this price ("$45 for adults"), never
-      // the next group's (", and kids ...").
-      .split(/[,;]|\band\b|\bor\b/)[0],
+    // With another price after it, only the words that belong to this one
+    // ("$8, and adults pay $10": not adults); the last price keeps the
+    // rest of its clause ("$5 for adults and kids": both).
+    after: i + 1 < hits.length ? after.split(/[,;]|\band\b|\bor\b/)[0] : after,
   };
 }
 
@@ -767,11 +787,24 @@ const AGE_OURS = new RegExp(
   ].join("|"),
   "gi",
 );
-/** Every age a text gives. */
-function agesIn(text: string): number[] {
-  return [...text.matchAll(AGE_OURS)].flatMap((m) =>
-    m.slice(1).filter(Boolean).map(Number),
-  );
+/**
+ * Every age range a text gives, as [youngest, oldest]: "ages 6-12" is
+ * [6, 12], "under 3" [0, 2], "5 and up" and "80+" [5, 99] and [80, 99],
+ * "7-year-olds" [7, 7].
+ */
+export function ageRangesIn(text: string): [number, number][] {
+  return [...text.matchAll(AGE_OURS)].map((m): [number, number] => {
+    const n = (i: number) => Number(m[i]);
+    if (m[1])
+      return m[2] ? [n(1), n(2)] : /\+/.test(m[0]) ? [n(1), 99] : [n(1), n(1)];
+    if (m[3]) return [0, n(3) - 1];
+    if (m[4]) return m[5] ? [n(4), n(5)] : [n(4), n(4)];
+    if (m[6]) return /under|younger/i.test(m[0]) ? [0, n(6)] : [n(6), 99];
+    if (m[7]) return [n(7), 99];
+    if (m[8]) return [n(8), n(9)];
+    if (m[10]) return [n(10), n(10)];
+    return [n(11), n(12)];
+  });
 }
 /** Words after a number that aren't what it counts ("2 per week"). */
 const NUMBER_STOP = new Set(
@@ -855,7 +888,27 @@ export function claimProblems(
             : printedDates(c).length > 0,
         )
       : qClauses.filter((c) => days.some((d) => dateHits(c, d).length));
-  for (const m of t.matchAll(TIME_TOKEN)) {
+  // A range first: each end, with its shared a.m./p.m., printed in one
+  // dating line ("6-8 pm" needs 6 pm and 8 pm, not "6 a.m. to 8 p.m.").
+  for (const r of timeRanges(t)) {
+    if (!r.times) {
+      out.push(
+        `"${r.text.replace(/\.$/, "")}": give each end its own a.m. or p.m. (it crosses noon or midnight)`,
+      );
+      continue;
+    }
+    const [a, b] = r.times;
+    if (
+      !anchors.some((c) => {
+        const at = timesIn(c);
+        return at.includes(a) && at.includes(b);
+      })
+    )
+      out.push(
+        `"${r.text.replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line, both ends and their a.m. or p.m.)`,
+      );
+  }
+  for (const m of t.replace(TIME_RANGE, " ").matchAll(TIME_TOKEN)) {
     if (!anchors.some((c) => newsTimeIn(c, m[0])))
       out.push(
         `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line)`,
@@ -936,9 +989,15 @@ export function claimProblems(
       `"${rel[0]}": say the date ("Dec 9"), not a day relative to when it's read`,
     );
   // (6b) Ages: every age we give is one the quotes give.
-  const quoteAges = new Set(quotes.flatMap(agesIn));
-  for (const a of agesIn(t))
-    if (!quoteAges.has(a)) out.push(`age ${a} isn't an age your quotes give`);
+  // As ranges: ours sits inside one range a quote gives ("ages 3-12" needs
+  // "ages 3-12", or a wider one like "ages 3-18"; never "ages 3-5" and
+  // "ages 10-12" stitched together).
+  const quoteAges = quotes.flatMap(ageRangesIn);
+  for (const [lo, hi] of ageRangesIn(t))
+    if (!quoteAges.some(([a, b]) => a <= lo && hi <= b))
+      out.push(
+        `ages ${lo === hi ? lo : hi >= 99 ? `${lo}+` : `${lo} to ${hi}`} aren't within an age range your quotes give`,
+      );
   // (6c) Money words the quotes don't print.
   for (const m of t.matchAll(MONEY_WORDS))
     if (!all.toLowerCase().includes(m[0].toLowerCase()))
@@ -947,6 +1006,7 @@ export function claimProblems(
   // thing it counts ("500 spots" needs "500" and "spots" in one).
   const rest = t
     .replace(MONTH_DAY_RANGE, " ")
+    .replace(TIME_RANGE, " ")
     .replace(new RegExp(TIME_TOKEN.source, "gi"), " ")
     .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
     .replace(AGE_OURS, " ")

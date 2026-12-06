@@ -31,6 +31,7 @@ import {
   POINTS_TOTAL,
   recheckItem,
   sameHeadline,
+  sameUrl,
   sharedRun,
   sourceFor,
   specProblems,
@@ -1149,5 +1150,26 @@ describe("round 5: the chip's time", () => {
     expect(probs("6 pm")).toMatch(/when\.time: no quote prints 6 pm/);
     expect(probs("6:45 am")).toMatch(/when\.time: no quote prints 6:45 am/);
     expect(probs("6 am")).not.toMatch(/when\.time/);
+  });
+});
+
+describe("round 6: one page, however it's linked", () => {
+  it("keeps only the query parameters that name the page", () => {
+    const one = sameUrl(
+      "https://www.bendparksandrec.org/News/Story-1/index.html?ref=home&utm_source=x#top",
+    );
+    expect(one).toBe("bendparksandrec.org/news/story-1");
+    expect(sameUrl("https://bendparksandrec.org:443/news/story-1/")).toBe(one);
+    expect(
+      sameUrl("https://www.deschutescounty.gov/CivicAlerts.aspx?AID=12&sort=1"),
+    ).toBe("deschutescounty.gov/civicalerts.aspx?aid=12");
+    expect(
+      sameUrl(
+        "https://stateparks.oregon.gov/index.cfm?articleId=7&do=v.feature-article&lang=en",
+      ),
+    ).toBe("stateparks.oregon.gov/index.cfm?articleid=7&do=v.feature-article");
+    expect(sameUrl("https://x.org/a?id=1")).not.toBe(
+      sameUrl("https://x.org/a?id=2"),
+    );
   });
 });

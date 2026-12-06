@@ -127,3 +127,10 @@ describe("broken HTML", () => {
     expect(performance.now() - t2).toBeLessThan(2000);
   });
 });
+
+describe("a page of headings", () => {
+  it("looks at 2000 heading tags at most", () => {
+    const html = `<main>${Array.from({ length: 2100 }, (_, i) => `<h3>Day ${i}</h3><p>x</p>`).join("")}</main>`;
+    expect(mainPage(html).headAt.length).toBe(2000);
+  });
+});
