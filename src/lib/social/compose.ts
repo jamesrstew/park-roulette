@@ -29,7 +29,11 @@ import {
   type MashupCopy,
   type MashupTheme,
   isSummer,
+  mashupKicker,
+  mashupPayoff,
   type Pairing,
+  payoffLine,
+  townLead,
   THEME_ICON,
   traitClause,
 } from "./mashup";
@@ -252,20 +256,18 @@ export function atHomeCover(slotDate: string): Cover {
 /** The weather that shaped a park pairings set, as its cover says it. */
 export type MashupWeather = "wet" | "snow" | "cold" | null | undefined;
 
-/** The park pairings cover: what the set is, and Friday to Sunday after it. */
-export function mashupCover(slotDate: string, weather: MashupWeather): Cover {
+/**
+ * The park pairings cover: what the set is, with Bend in it when it's
+ * true (mashup.ts mashupKicker: "Bend park pairings"), and Friday to
+ * Sunday after it.
+ */
+export function mashupCover(
+  slotDate: string,
+  weather: MashupWeather,
+  towns: readonly string[] = [],
+): Cover {
   const w = fridayToSunday(slotDate);
-  return dated(
-    weather === "wet"
-      ? COPY.mashupWet
-      : weather === "snow"
-        ? COPY.mashupSnow
-        : weather === "cold"
-          ? COPY.mashupCold
-          : COPY.mashupKicker,
-    w.from,
-    w.to,
-  );
+  return dated(mashupKicker(weather, towns), w.from, w.to);
 }
 
 const strip = (s: string) => s.trim().replace(/[\s.:;,!-]+$/u, "");
@@ -1098,7 +1100,11 @@ export function composeMashup(
       t: "headline",
       words: copy.headline,
       highlight: copy.highlight,
-      ...mashupCover(o.slotDate, o.weather),
+      ...mashupCover(
+        o.slotDate,
+        o.weather,
+        rows.map((r) => r.town),
+      ),
       swipe: true,
       icon,
       pairIcon: true,
@@ -1145,7 +1151,21 @@ export function composeMashup(
       sub: COPY.free,
     },
   ];
+  // The first line says who it's for, Bend first, and the payoff.
+  const lead = payoffLine(
+    townLead(rows.map((r) => r.town)),
+    mashupPayoff(
+      theme,
+      {
+        allParks,
+        allSheltered: allIn,
+        anyEvent: rows.some((r) => r.kind === "event"),
+      },
+      o.month,
+    ),
+  );
   const caption = withOpener(o.opener, [
+    lead,
     copy.headline,
     "",
     copy.intro,

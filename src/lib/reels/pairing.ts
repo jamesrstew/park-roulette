@@ -10,20 +10,16 @@ import {
   cleanName,
   type CopyFacts,
   mashupCopy,
+  mashupKicker,
   mashupParity,
+  mashupPayoff,
   MASHUP_EPOCH,
   NO_DRINKS,
   PAIRS_MAX,
   PAIRS_MIN,
   THEME_ICON,
-  WINTER_MONTHS,
 } from "@/lib/social/mashup";
-import {
-  COPY,
-  type PostSpec,
-  type SlideSpec,
-  slotFor,
-} from "@/lib/social/model";
+import { type PostSpec, type SlideSpec, slotFor } from "@/lib/social/model";
 import { MENTION_LINE } from "@/lib/social/handles";
 import { clock } from "@/lib/events/model";
 import { daysBetween, weekdayOf } from "@/lib/news/time";
@@ -39,7 +35,7 @@ import type { ReelItem, ReelPair, ReelSpec, ReelSpecInput } from "./spec";
 
 /**
  * The pairing reel (docs/reels.md, "The pairing reel"): every other
- * Wednesday, the park pairings carousel's pairs as a reel over B-roll, in
+ * Monday, the park pairings carousel's pairs as a reel over B-roll, in
  * the carousel's slot and in its place. The server makes the pairs in the
  * morning as the carousel (lib/social/store.ts ensureMashup: Places, the
  * budget, the rules); the Mac drafts this reel from that queued carousel,
@@ -79,7 +75,7 @@ export const PAIRING = {
 
 export const PAIRING_END = LIST_END;
 export const PAIRING_SEND = LIST_SEND;
-export const PAIRING_FOLLOW = "New pairings every other Wednesday.";
+export const PAIRING_FOLLOW = "New pairings every other Monday.";
 
 /** The week's pairing day (the carousel's slot, and the reel's: SLOTS.mashup). */
 export const pairingDay = (week: string) => slotFor("mashup", week).date;
@@ -87,15 +83,16 @@ export const pairingDay = (week: string) => slotFor("mashup", week).date;
 /** The id the drafter gives a week's pairing reel. */
 export const pairingId = (week: string) => `${week}-pairing`;
 
-/** The kicker for the weather that shaped the set (compose.ts mashupCover). */
-export function pairingKicker(weather: ReelPairingMeta["weather"]): string {
-  return weather === "wet"
-    ? COPY.mashupWet
-    : weather === "snow"
-      ? COPY.mashupSnow
-      : weather === "cold"
-        ? COPY.mashupCold
-        : COPY.mashupKicker;
+/**
+ * The kicker (the hook's tab, the cards' tab, the cover): Bend in it when
+ * it's true, and the weather that shaped the set (mashup.ts mashupKicker,
+ * as the carousel's cover).
+ */
+export function pairingKicker(
+  weather: ReelPairingMeta["weather"],
+  towns: readonly string[],
+): string {
+  return mashupKicker(weather, towns);
 }
 
 export type ReelPairingMeta = NonNullable<ReelSpec["pairing"]>;
@@ -121,44 +118,24 @@ export function shortPlace(name: string): string {
 }
 
 /**
- * What the kids get, as the pairs allow (mashupCopy's own rule):
- * "playgrounds" only when every anchor is a park, "indoor play" only when
- * every one is indoors, "fun stuff" when one is an event.
- */
-function kidsSpot(f: CopyFacts): { spot: string; word: string } {
-  if (f.allParks) return { spot: "Playgrounds", word: "playgrounds" };
-  if (f.anyEvent) return { spot: "Fun stuff", word: "fun" };
-  if (f.allSheltered) return { spot: "Indoor play", word: "play" };
-  return { spot: "Play spots", word: "play" };
-}
-
-/**
  * The hook leads with the payoff, in two short lines of our words (8
  * words at most, as every Instagram hook: docs/voice.md): what the
  * grown-ups get, then what the kids get ("Coffee for you. / Playgrounds
- * for them."). Never drinks: a brewery is "brewery lunch". The
- * highlighter goes under the kids' word.
+ * for them."; lib/social/mashup.ts mashupPayoff, which the caption's
+ * first line shares). The highlighter goes under the kids' word.
  */
 export function pairingHook(
   theme: ReelPairingMeta["theme"],
   f: CopyFacts,
   month: number,
 ): { hook: string; highlight: string } {
-  const you =
-    theme === "coffee"
-      ? WINTER_MONTHS.has(month)
-        ? "Warm cups for you."
-        : "Coffee for you."
-      : theme === "food_trucks"
-        ? "Food trucks for you."
-        : theme === "breweries"
-          ? "Brewery lunch for you."
-          : "Treats for you.";
-  const { spot, word } = kidsSpot(f);
+  const p = mashupPayoff(theme, f, month);
   return {
     // The kids' line breaks by hand, so the card keeps its big type.
-    hook: [you, ...wrapLine(`${spot} for them.`, 16)].join("\n"),
-    highlight: word,
+    hook: [`${p.you} for you.`, ...wrapLine(`${p.them} for them.`, 16)].join(
+      "\n",
+    ),
+    highlight: p.word,
   };
 }
 
@@ -348,7 +325,10 @@ export function pairingFields(o: {
   });
   const hook = pairingHook(m.theme, facts, month);
   return {
-    title: pairingKicker(facts.weather),
+    title: pairingKicker(
+      facts.weather,
+      rows.map((r) => r.town),
+    ),
     sub: listDates(fridayToSunday(wed)),
     hook: hook.hook,
     end: PAIRING_END,

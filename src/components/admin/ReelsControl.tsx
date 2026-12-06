@@ -148,7 +148,7 @@ type WeekReel = {
 
 /**
  * This week's automatic reels: the list reel, and on a park pairings
- * week the pairing reel too (Wednesday's, in the carousel's place), each
+ * week the pairing reel too (Monday's, in the carousel's place), each
  * with its label, chip and controls.
  */
 export function ReelsThisWeek({
@@ -171,7 +171,7 @@ export function ReelsThisWeek({
   if (!pairing) return row(list, "This week:");
   return (
     <>
-      {row(pairing, "Wednesday's pairings:", "pairing")}
+      {row(pairing, "Monday's pairings:", "pairing")}
       {row(list, "Thursday's list:")}
     </>
   );

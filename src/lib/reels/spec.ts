@@ -21,7 +21,7 @@ export { softWhen };
 
 /**
  * A list reel ("This weekend with kids") and a pairing reel (the park
- * pairings, every other Wednesday) are made from data alone.
+ * pairings, every other Monday) are made from data alone.
  */
 export const REEL_KINDS = ["countdown", "weekend", "list", "pairing"] as const;
 export type ReelKind = (typeof REEL_KINDS)[number];

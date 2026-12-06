@@ -10,15 +10,15 @@ import type { PostSpec } from "@/lib/social/model";
 /**
  * For tests and the sample render: the week of December 14, 2026 (the
  * first pairing reel's week) and a park pairings carousel for its
- * Wednesday, composed as the server composes one (lib/social/store.ts
+ * Monday, composed as the server composes one (lib/social/store.ts
  * ensureMashup), from four coffee pairs by real Bend parks. The place
  * names and ids are made up for the fixture; one is long on purpose.
  */
 
 export const PAIRING_WEEK = "2026-12-14";
-export const PAIRING_WED = "2026-12-16";
-/** When the server made the carousel: Wednesday 5:00 am in Bend. */
-export const CAROUSEL_MADE = new Date("2026-12-16T13:00:00Z");
+export const PAIRING_DAY = "2026-12-14";
+/** When the server made the carousel: Monday 5:00 am in Bend. */
+export const CAROUSEL_MADE = new Date("2026-12-14T13:00:00Z");
 
 const park = (
   slug: string,
@@ -108,14 +108,14 @@ export function fixtureCarousel(rows = fixtureRows()) {
     variant: 0,
     weather: null,
     shops: null,
-    slotDate: PAIRING_WED,
+    slotDate: PAIRING_DAY,
     opener: null,
   });
   return {
     id: 41,
     kind: "mashup",
     status: "queued",
-    slotDate: PAIRING_WED,
+    slotDate: PAIRING_DAY,
     createdAt: CAROUSEL_MADE,
     spec,
   };

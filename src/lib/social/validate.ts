@@ -1718,7 +1718,11 @@ export function mashupProblems(
   else
     out.push(
       ...coverProblems(spec, {
-        expected: mashupCover(o.slotDate, spec.facts.mashup?.weather),
+        expected: mashupCover(
+          o.slotDate,
+          spec.facts.mashup?.weather,
+          slides.map((x) => x.town),
+        ),
         slotDate: o.slotDate,
         stored: !pairs,
       }),

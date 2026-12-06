@@ -11,7 +11,7 @@ import { SLOTS } from "@/lib/social/model";
  * social_posts row of kind "reel" that the social publisher
  * (lib/social/store.ts runSocial) creates 30 minutes ahead and publishes
  * at its slot: the weekly list reel Thursday at 7:45 pm Pacific, and the
- * pairing reel Wednesday at 7:45 pm on park pairings weeks (the
+ * pairing reel Monday at 7:45 pm on park pairings weeks (the
  * carousel's slot, in its place). The Mac writes it (`reel:publish
  * --auto`), the server posts it. Pure.
  */
@@ -24,7 +24,7 @@ export const isAutoKind = (k: unknown): k is AutoKind =>
 /**
  * Each automatic reel's slot: its day of the week (Monday is 0) and
  * Pacific time. The list reel goes Thursday, the evening before the
- * weekend; the pairing reel Wednesday, the park pairings carousel's slot.
+ * weekend; the pairing reel Monday, the park pairings carousel's slot.
  */
 export const REEL_SLOTS: Record<
   AutoKind,
@@ -38,7 +38,7 @@ export const REEL_SLOTS: Record<
   // (launchd/quest.parkroulette.reels-pairing.plist), pairing_too_late in
   // scripts/reels/runlib.sh, the morning cron window in vercel.json, the
   // "10:37 am" last Mac run in store.ts's 6 pm alert, the wording
-  // ("every other Wednesday": PAIRING_FOLLOW, admin labels) and the docs.
+  // ("every other Monday": PAIRING_FOLLOW, admin labels) and the docs.
   pairing: {
     day: SLOTS.mashup.weekday - 1,
     hh: SLOTS.mashup.hh,

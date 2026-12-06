@@ -328,7 +328,7 @@ async function draftPairingReel() {
     fail(
       row
         ? `this week's park pairings carousel (post ${row.id}) is ${row.status}: no pairing reel this week.`
-        : `there's no park pairings carousel for the week of ${week} yet (the server makes it Wednesday morning): no pairing reel now.`,
+        : `there's no park pairings carousel for the week of ${week} yet (the server makes it Monday morning): no pairing reel now.`,
       NOT_ENOUGH_EVENTS,
     );
   const src = pairingSource(row);

@@ -9,7 +9,7 @@ import { parseSpec, type ReelSpec } from "@/lib/reels/spec";
 
 /**
  * The pairing reel on the social publisher (docs/reels.md, "The pairing
- * reel"): it goes in its park pairings carousel's place on a Wednesday,
+ * reel"): it goes in its park pairings carousel's place on a Monday,
  * the carousel goes when it can't, and the two never both go. Against a
  * real (local) Postgres; opt-in with TEST_DATABASE_URL. Meta is a stub
  * that records every call; nothing reaches the real Instagram API.
@@ -62,7 +62,7 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
   if (/^IG\d+$/.test(path))
     return Response.json({
       permalink: "https://www.instagram.com/reel/PAIR1/",
-      timestamp: "2026-12-17T03:46:00+0000",
+      timestamp: "2026-12-15T03:46:00+0000",
     });
   if (/^C\d+$/.test(path))
     return unreadable.has(path)
@@ -72,11 +72,11 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
 };
 const fetchImpl = meta as unknown as typeof fetch;
 
-/** Wednesday, December 16, 2026, Pacific. */
-const T1800 = new Date("2026-12-17T02:00:00Z");
-const T1930 = new Date("2026-12-17T03:30:00Z");
-const T1945 = new Date("2026-12-17T03:45:00Z");
-const T2000 = new Date("2026-12-17T04:00:00Z");
+/** Monday, December 14, 2026, Pacific. */
+const T1800 = new Date("2026-12-15T02:00:00Z");
+const T1930 = new Date("2026-12-15T03:30:00Z");
+const T1945 = new Date("2026-12-15T03:45:00Z");
+const T2000 = new Date("2026-12-15T04:00:00Z");
 
 const creates = () =>
   calls.filter((c) => c.method === "POST" && c.path.endsWith("/media"));
@@ -196,11 +196,11 @@ describe.skipIf(!local)(
       return r;
     };
 
-    it("queues on the Wednesday, apart from the Thursday list reel", async () => {
+    it("queues on the Monday, apart from the Thursday list reel", async () => {
       const r = await queueReel();
       const p = await reelPost();
       expect(p).toMatchObject({ id: r.postId, status: "queued" });
-      expect(p.slot_date).toBe("2026-12-16");
+      expect(p.slot_date).toBe("2026-12-14");
       expect(new Date(p.publish_at)).toEqual(T1945);
       expect(await reels.reelPost(PAIRING_WEEK, "pairing")).toMatchObject({
         id: r.postId,
@@ -212,7 +212,7 @@ describe.skipIf(!local)(
         (await q(`select slot_date from social_posts where kind = 'reel'`))
           .map((x) => String(x.slot_date))
           .sort(),
-      ).toEqual(["2026-12-16", "2026-12-17"]);
+      ).toEqual(["2026-12-14", "2026-12-17"]);
       expect((await reels.pairingCarousel(PAIRING_WEEK))?.id).toBe(carouselId);
       // The queued carousel and its reel are one set in the rotation.
       expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
@@ -256,7 +256,7 @@ describe.skipIf(!local)(
       const history = await social.mashupHistory("2026-12-30");
       expect(history).toEqual([
         {
-          slotDate: "2026-12-16",
+          slotDate: "2026-12-14",
           theme: "coffee",
           cycle: 1,
           placeIds: fixtureRows().map((r) => r.placeId),
@@ -272,7 +272,7 @@ describe.skipIf(!local)(
 
     it("a carousel only made after the Mac's last run: the 6 pm alert says so, not that the Mac failed", async () => {
       await q(
-        `update social_posts set created_at = '2026-12-16T19:00:00Z' where kind = 'mashup'`,
+        `update social_posts set created_at = '2026-12-14T19:00:00Z' where kind = 'mashup'`,
       );
       await run(T1800);
       const told = alerts.find((a) => /none this week/.test(a.subject));
@@ -367,8 +367,16 @@ describe.skipIf(!local)(
         /The carousel stays home because the reel may be up\. Check @park_roulette\./,
       );
       expect(told?.text).not.toMatch(/goes out in its place|no pairings/);
-      // It may be up: the rotation and the cooldown count it.
+      // It may be up: the rotation and the cooldown count it, and so does
+      // the Thursday Wheel Pick's one-park-a-week rule.
       expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
+      const { recentInstagramParks } = await import("@/lib/news/data");
+      expect([...(await recentInstagramParks("2026-12-17"))].sort()).toEqual([
+        "al-moody-park-bend",
+        "canal-row-park-bend",
+        "compass-park-bend",
+        "farewell-bend-park-bend",
+      ]);
       expect(await social.coolingParks("2026-12-30")).toContain(
         "compass-park-bend",
       );
@@ -383,7 +391,7 @@ describe.skipIf(!local)(
       // Its publish's answer was lost: Meta says it's out.
       state.set(id, "PUBLISHED");
       await settings.setReelsMode("off");
-      await run(new Date("2026-12-17T04:30:00Z"));
+      await run(new Date("2026-12-15T04:30:00Z"));
       expect((await reelPost()).status).toBe("published");
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("skipped");
@@ -434,7 +442,7 @@ describe.skipIf(!local)(
       await run(T1930);
       const id = (await reelPost()).container_id;
       unreadable.add(id);
-      await run(new Date("2026-12-17T04:30:00Z"));
+      await run(new Date("2026-12-15T04:30:00Z"));
       expect((await reelPost()).status).toBe("creating");
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("queued");
@@ -444,7 +452,7 @@ describe.skipIf(!local)(
       await queueReel();
       await run(T1930);
       unreadable.add((await reelPost()).container_id);
-      await run(new Date("2026-12-17T05:45:00Z"));
+      await run(new Date("2026-12-15T05:45:00Z"));
       const p = await reelPost();
       expect(p.status).toBe("failed");
       expect(p.report.unconfirmed).toBe(true);
@@ -468,7 +476,7 @@ describe.skipIf(!local)(
       await q(
         `update social_posts set report = jsonb_set(report, '{previous}', '["C900"]'::jsonb || (report -> 'previous')) where kind = 'reel'`,
       );
-      await run(new Date("2026-12-17T04:30:00Z"));
+      await run(new Date("2026-12-15T04:30:00Z"));
       expect((await reelPost()).status).toBe("published");
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("skipped");
@@ -528,11 +536,11 @@ describe.skipIf(!local)(
       state.set(id, "IN_PROGRESS");
       await run(T1945);
       await run(T2000);
-      await run(new Date("2026-12-17T04:15:00Z"));
+      await run(new Date("2026-12-15T04:15:00Z"));
       expect((await reelPost()).status).toBe("creating");
       expect(carouselCreates()).toHaveLength(0);
       // 8:30 pm: past the give-up time. Skipped, and the carousel goes.
-      await run(new Date("2026-12-17T04:30:00Z"));
+      await run(new Date("2026-12-15T04:30:00Z"));
       const p = await reelPost();
       expect(p.status).toBe("skipped");
       expect(p.report.why).toBe("late");
@@ -542,7 +550,7 @@ describe.skipIf(!local)(
       ).toMatch(/carousel goes out in its place/);
       // Meta finishing it later never publishes it.
       state.set(id, "FINISHED");
-      await run(new Date("2026-12-17T04:45:00Z"));
+      await run(new Date("2026-12-15T04:45:00Z"));
       expect(publishes()).toHaveLength(1);
       expect((await carousel()).status).toBe("published");
       expect((await reelPost()).status).toBe("skipped");

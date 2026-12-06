@@ -155,7 +155,7 @@ async function Reels() {
         accent="reels"
         color="blue"
         underline="pink"
-        subtitle="A list every Thursday, pairings every other Wednesday."
+        subtitle="Pairings every other Monday, a list every Thursday."
       />
 
       <section className="doodle-box flex flex-col gap-4 p-4">

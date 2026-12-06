@@ -46,7 +46,7 @@
  *       the runbook: this week's reel post that never went out goes again
  *       at the next cron run, as it is.
  *
- * The pairing reel (kind pairing) is queued for its Wednesday, 7:45 pm
+ * The pairing reel (kind pairing) is queued for its Monday, 7:45 pm
  * Pacific, in its park pairings carousel's place, and only while that
  * carousel is still queued with the same pairs (the server checks again
  * before it goes; if the reel can't, the carousel goes).
@@ -351,7 +351,7 @@ async function main() {
       `\n${result.updated ? "Updated" : "Published"} ${result.id} v${result.version}` +
         `${result.wroteDb ? "" : " (row not written)"}${dryRun ? " [dry run]" : ""}` +
         (result.postId != null
-          ? `\n  Instagram post ${result.postId}: ${at === "now" ? "at the next cron run" : `${(spec as { kind?: string })?.kind === "pairing" ? "Wednesday" : "Thursday"} 7:45 pm Pacific`}`
+          ? `\n  Instagram post ${result.postId}: ${at === "now" ? "at the next cron run" : `${(spec as { kind?: string })?.kind === "pairing" ? "Monday" : "Thursday"} 7:45 pm Pacific`}`
           : "") +
         `\n  ${SITE_URL}/admin/reels/${result.id}`,
     );

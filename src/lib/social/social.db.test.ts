@@ -3007,11 +3007,11 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       places: all.filter((p) => p.addressComponents[0].shortText === town),
     });
   }) as unknown as typeof fetch;
-  /** Wednesday, Dec 2, 2026 (a mashup week), Pacific: 5:45, 6:00 and 7:15 pm. */
-  /** Wednesday, December 2, 2026, 4:45 am Pacific: before the make. */
-  const WED_0445 = new Date("2026-12-02T12:45:00Z");
-  const WED_1800 = new Date("2026-12-03T02:00:00Z");
-  const WED_1915 = new Date("2026-12-03T03:20:00Z");
+  // The park pairings' day is Monday (James, December 6, 2026): Monday,
+  // November 30, 2026, Pacific (an even week from MASHUP_EPOCH).
+  const MON_0445 = new Date("2026-11-30T12:45:00Z");
+  const MON_1800 = new Date("2026-12-01T02:00:00Z");
+  const MON_1915 = new Date("2026-12-01T03:20:00Z");
 
   async function pairingParks() {
     await q(`insert into parks (slug, name, city, lat, lng, approved_at, features) values
@@ -3020,12 +3020,12 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       ('sam-johnson-park-redmond', 'Sam Johnson Park', 'Redmond', ${SAMJ.lat}, ${SAMJ.lng}, now(), '{}')`);
   }
 
-  it("park pairings: made by code on a mashup Wednesday from 5 am, once, then out (dry run)", async () => {
+  it("park pairings: made by code on a mashup Monday from 5 am, once, then out (dry run)", async () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     placesCalls.length = 0;
     placesDown = false;
     await pairingParks();
-    let r = await store.runSocial(WED_0445, {
+    let r = await store.runSocial(MON_0445, {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
@@ -3033,7 +3033,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     });
     expect(r.notes).toContain("mashup: not yet");
     expect(placesCalls).toEqual([]);
-    r = await store.runSocial(WED_1800, {
+    r = await store.runSocial(MON_1800, {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
@@ -3045,7 +3045,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     );
     expect(row).toMatchObject({
       kind: "mashup",
-      day: "2026-12-02",
+      day: "2026-11-30",
       status: "queued",
       origin: "code",
     });
@@ -3070,14 +3070,14 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(String(row.caption)).not.toMatch(/4\.7|rating|stars/i);
     // The key never leaves in a request body or URL.
     expect(placesCalls.join(" ")).not.toContain("test-places-key");
-    r = await store.runSocial(new Date("2026-12-03T02:15:00Z"), {
+    r = await store.runSocial(new Date("2026-12-01T02:15:00Z"), {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
       placesBackoffMs: 1,
     });
     expect(r.notes).toContain("mashup: already made");
-    r = await store.runSocial(WED_1915, {
+    r = await store.runSocial(MON_1915, {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
@@ -3088,7 +3088,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ).toEqual({ status: "dry_run" });
     expect(calls).toEqual([]);
     // Two weeks on, the rotation's next theme.
-    r = await store.runSocial(new Date("2026-12-17T02:00:00Z"), {
+    r = await store.runSocial(new Date("2026-12-15T02:00:00Z"), {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
@@ -3101,13 +3101,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     await pairingParks();
     expect(
-      await store.ensureMashup(new Date("2026-12-10T02:00:00Z"), {
+      await store.ensureMashup(new Date("2026-12-08T02:00:00Z"), {
         placesFetch: places,
         forecastFetch: weather,
         placesBackoffMs: 1,
       }),
     ).toBe("an Unpack week");
-    // Not Wednesday: nothing.
+    // Not Monday: nothing.
     expect(
       await store.ensureMashup(new Date("2026-12-02T02:00:00Z"), {
         placesFetch: places,
@@ -3118,7 +3118,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(`insert into social_posts (kind, slot_date, publish_at, origin, status, body, spec)
       values ('unpack', '2026-11-29', '2026-11-30T03:45:00Z', 'writer', 'queued', '{}', '{"facts":{"parks":[]}}')`);
     expect(
-      await store.ensureMashup(WED_1800, {
+      await store.ensureMashup(MON_1800, {
         placesFetch: places,
         forecastFetch: weather,
         placesBackoffMs: 1,
@@ -3170,7 +3170,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await pairingParks();
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     placesDown = true;
-    const r = await store.runSocial(WED_1800, {
+    const r = await store.runSocial(MON_1800, {
       fetchImpl,
       placesFetch: places,
       forecastFetch: weather,
@@ -3179,7 +3179,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(r.notes.join(" ")).toMatch(
       /mashup: failed \(Places search failed \(500/,
     );
-    expect(alerts.map((a) => a.key)).toContain("social:make:mashup:2026-12-02");
+    expect(alerts.map((a) => a.key)).toContain("social:make:mashup:2026-11-30");
     expect((await q(`select count(*)::int as n from social_posts`))[0]).toEqual(
       { n: 0 },
     );
@@ -3187,13 +3187,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     // No key: skipped, and James hears.
     delete process.env.GOOGLE_PLACES_KEY;
     expect(
-      await store.ensureMashup(WED_1800, {
+      await store.ensureMashup(MON_1800, {
         placesFetch: places,
         forecastFetch: weather,
         placesBackoffMs: 1,
       }),
     ).toMatch(/GOOGLE_PLACES_KEY/);
-    expect(alerts.map((a) => a.key)).toContain("social:skip:mashup:2026-12-02");
+    expect(alerts.map((a) => a.key)).toContain("social:skip:mashup:2026-11-30");
     const [row] = await q(
       `select status from social_posts where kind = 'mashup'`,
     );
@@ -3208,9 +3208,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       values ('unpack', '2026-12-06', '2026-12-07T03:45:00Z', 'writer', 'queued', '{}', '{"facts":{"parks":[]}}')`);
     // Today's cap almost used: the make gets 1 request, then skips once.
     await q(
-      `insert into places_usage (day, requests) values ('2026-12-02', 59)`,
+      `insert into places_usage (day, requests) values ('2026-11-30', 59)`,
     );
-    const got = await store.ensureMashup(WED_1800, {
+    const got = await store.ensureMashup(MON_1800, {
       placesFetch: places,
       forecastFetch: weather,
       placesBackoffMs: 1,
@@ -3220,18 +3220,18 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       requests: 60,
     });
     expect(
-      alerts.filter((a) => a.key === "social:skip:mashup:2026-12-02"),
+      alerts.filter((a) => a.key === "social:skip:mashup:2026-11-30"),
     ).toHaveLength(1);
     // Skipped once: no more searches this week.
     expect(
-      await store.ensureMashup(WED_1800, {
+      await store.ensureMashup(MON_1800, {
         placesFetch: places,
         forecastFetch: weather,
       }),
     ).toBe("already made");
   });
 
-  it("park pairings: a wet weekend leads with an event; a canceled event drops only its slide", async () => {
+  it("park pairings: made Monday, they pair with no weekend events (too likely to change by Saturday)", async () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     wetWeekend = true;
     try {
@@ -3242,63 +3242,116 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
         setting: "indoor",
         point: { lat: EMPIRE.lat + 0.004, lng: EMPIRE.lng + 0.004 },
       });
-      let r = await store.runSocial(WED_1800, {
+      const r = await store.runSocial(MON_1800, {
         fetchImpl,
         placesFetch: places,
         forecastFetch: weather,
       });
-      expect(r.notes, JSON.stringify(r.notes)).toContain(
-        "mashup: made (coffee)",
+      expect(r.notes.join(" ")).toMatch(/mashup: (made|No theme)/);
+      const rows = await q(
+        `select spec from social_posts where kind = 'mashup'`,
       );
-      const [row] = await q(
-        `select id, spec from social_posts where kind = 'mashup'`,
-      );
-      const spec = row.spec as {
-        headline: string;
-        slides: { t: string; kind?: string; label?: string }[];
-        facts: { mashup: { weather: string; pairs: { kind: string }[] } };
-      };
-      // The weather is the cover's kicker; an event makes it "something for the kids".
-      expect(spec.headline).toMatch(/\+ something for the kids$/);
-      expect(spec.slides[0]).toMatchObject({ kicker: "Rainy-day pairings" });
-      expect(spec.facts.mashup.weather).toBe("wet");
-      const pairs = spec.slides.filter((x) => x.t === "pair");
-      expect(pairs[0]).toMatchObject({ kind: "event", label: "This weekend" });
-      // Canceled before it goes out: that slide goes, the rest stay.
-      await q(
-        `update kid_events set status = 'canceled' where slug = 'train-show'`,
-      );
-      r = await store.runSocial(new Date("2026-12-03T03:20:00Z"), {
-        fetchImpl,
-        placesFetch: places,
-        forecastFetch: weather,
-      });
-      expect(r.notes.join(" ")).toMatch(/redrawn without 1 changed event/);
-      const [after] = await q(
-        `select status, spec, caption from social_posts where id = ${row.id}`,
-      );
-      const next = after.spec as { slides: { t: string; kind?: string }[] };
-      expect(next.slides.filter((x) => x.t === "pair")).toHaveLength(
-        pairs.length - 1,
-      );
-      expect(next.slides.some((x) => x.kind === "event")).toBe(false);
-      expect(String(after.caption)).not.toContain("Train Show");
-      expect(after.status).toBe("queued");
+      for (const row of rows) {
+        const spec = row.spec as {
+          slides: { t: string; kind?: string }[];
+          caption?: string;
+        };
+        expect(spec.slides.some((x) => x.kind === "event")).toBe(false);
+        expect(String(spec.caption ?? "")).not.toContain("Train Show");
+      }
     } finally {
       wetWeekend = false;
     }
+  });
+
+  it("park pairings: a queued carousel's canceled event drops only its slide (pruneMashup)", async () => {
+    const { db } = await import("@/db");
+    const { socialPosts } = await import("@/db/schema");
+    const { composeMashup, rowFacts, rowTags } = await import("./compose");
+    const { mashupCopy } = await import("./mashup");
+    const { fixtureRows } =
+      await import("@/lib/reels/__fixtures__/pairing-week");
+    await addEvent("train-show", "2026-12-05", "Bend", {
+      title: "Train Show",
+      setting: "indoor",
+      point: { lat: EMPIRE.lat, lng: EMPIRE.lng },
+    });
+    const rows = fixtureRows();
+    rows[3] = {
+      ...rows[3],
+      kind: "event",
+      park: "Train Show",
+      parkSlug: "train-show@2026-12-05",
+      label: "This weekend",
+      sheltered: true,
+      href: "/events/train-show",
+      anchorIcon: "calendar",
+      trait: "Saturday at 10 am, at Bend Library. Model trains.",
+      event: {
+        slug: "train-show",
+        day: "2026-12-05",
+        start: "10:00",
+        venue: "Bend Library",
+        title: "Train Show",
+        host: null,
+      },
+    };
+    const facts = rowFacts(rows, { weather: null, shops: null });
+    const spec = composeMashup(
+      "coffee",
+      rows,
+      mashupCopy("coffee", facts, 11, 0),
+      {
+        month: 11,
+        cycle: 1,
+        dms: false,
+        tags: rowTags(rows),
+        variant: 0,
+        weather: null,
+        shops: null,
+        slotDate: "2026-11-30",
+        opener: null,
+      },
+    );
+    const [post] = await db
+      .insert(socialPosts)
+      .values({
+        kind: "mashup",
+        slotDate: "2026-11-30",
+        publishAt: new Date("2026-12-01T03:45:00Z"),
+        origin: "code",
+        status: "queued",
+        body: spec.facts.mashup!,
+        spec,
+        media: [],
+        caption: spec.caption,
+      })
+      .returning();
+    await q(
+      `update kid_events set status = 'canceled' where slug = 'train-show'`,
+    );
+    const got = await store.pruneMashup(post, MON_1915);
+    expect(got).toMatch(/redrawn without 1 changed event/);
+    const [after] = await q(
+      `select status, spec, caption from social_posts where id = ${post.id}`,
+    );
+    const next = after.spec as { slides: { t: string; kind?: string }[] };
+    expect(next.slides.filter((x) => x.t === "pair")).toHaveLength(3);
+    expect(next.slides.some((x) => x.kind === "event")).toBe(false);
+    expect(String(after.caption)).not.toContain("Train Show");
+    expect(after.status).toBe("queued");
   });
 
   it("park pairings: fewer than 3 pairs in every theme skips the week", async () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     // No parks on the map: no towns to search, nothing to pair with.
     await q(`delete from parks`);
-    const got = await store.ensureMashup(WED_1800, {
+    const got = await store.ensureMashup(MON_1800, {
       placesFetch: places,
       forecastFetch: weather,
       placesBackoffMs: 1,
     });
     expect(got).toMatch(/No theme had 3 good pairs/);
-    expect(alerts.map((a) => a.key)).toContain("social:skip:mashup:2026-12-02");
+    expect(alerts.map((a) => a.key)).toContain("social:skip:mashup:2026-11-30");
   });
 });

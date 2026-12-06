@@ -11,6 +11,12 @@ import {
 } from "./__fixtures__/pairing-week";
 import { brollCuts, musicKeyword } from "./list-format";
 import {
+  eventAnchorsAllowed,
+  mashupKicker,
+  townLead,
+  weekendOf,
+} from "@/lib/social/mashup";
+import {
   carouselMismatch,
   cardSeconds,
   pairCard,
@@ -75,7 +81,8 @@ describe("the pairing reel's spec, from its carousel", () => {
       id: "2026-12-14-pairing",
       kind: "pairing",
       week: PAIRING_WEEK,
-      title: "Park pairings",
+      // Bend, in the first second (every pair is in Bend).
+      title: "Bend park pairings",
       sub: "Dec 18–20",
       // The payoff first: what the grown-ups get, then the kids.
       hook: "Warm cups for you.\nPlaygrounds\nfor them.",
@@ -261,6 +268,53 @@ describe("the words on a card", () => {
   });
 });
 
+describe("Monday, and Bend first", () => {
+  it("pairs a Monday set with the coming weekend, and no events", () => {
+    expect(weekendOf("2026-12-14")).toEqual([
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+    ]);
+    expect(weekendOf("2026-12-16")).toEqual([
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+    ]);
+    expect(eventAnchorsAllowed("2026-12-14")).toBe(false);
+    expect(eventAnchorsAllowed("2026-12-16")).toBe(true);
+  });
+
+  it("says Bend when it's true, and never calls another town Bend", () => {
+    expect(mashupKicker(null, ["Bend"])).toBe("Bend park pairings");
+    expect(mashupKicker(null, ["Bend", "Redmond"])).toBe("Bend-area pairings");
+    expect(mashupKicker(null, ["Redmond", "Sisters"])).toBe("Park pairings");
+    expect(mashupKicker("wet", ["Bend"])).toBe("Rainy Bend pairings");
+    expect(mashupKicker("snow", ["Bend", "Sisters"])).toBe("Snow-day pairings");
+    expect(townLead(["Bend", "Bend"])).toBe("Bend parents");
+    expect(townLead(["Bend", "Redmond"])).toBe("Bend and nearby");
+    expect(townLead(["Redmond"])).toBe("Redmond parents");
+    expect(townLead(["Redmond", "Sisters"])).toBe(
+      "Redmond and Sisters parents",
+    );
+    expect(townLead(["Redmond", "Sisters", "Madras"])).toBe(
+      "Central Oregon parents",
+    );
+  });
+
+  it("leads the caption with Bend and the payoff, the carousel's and the reel's", () => {
+    const spec = drafted();
+    expect(spec.caption.split("\n")[0]).toBe(
+      "Bend parents: warm cups for you, playgrounds for them.",
+    );
+    expect(fixtureCarousel().spec.caption!.split("\n")[0]).toBe(
+      "Bend parents: warm cups for you, playgrounds for them.",
+    );
+    expect(fixtureCarousel().spec.slides[0]).toMatchObject({
+      kicker: "Bend park pairings",
+    });
+  });
+});
+
 describe("the hook", () => {
   it("is 8 words at most, for every theme, season and set", () => {
     const facts = [
@@ -292,7 +346,7 @@ describe("the hook", () => {
 describe("the pairing reel's music", () => {
   it("is a holiday search in December (never the list reel's), else a cafe sound", () => {
     expect(pairingMusicKeyword("2026-12-14")).toBe("holiday instrumental");
-    expect(pairingMusicKeyword("2026-11-30")).toBe("holiday instrumental");
+    expect(pairingMusicKeyword("2026-11-30")).not.toMatch(/holiday/);
     expect(pairingMusicKeyword("2026-12-28")).not.toMatch(/holiday/);
     for (let w = 0; w < 30; w++) {
       const week = new Date(Date.UTC(2027, 0, 11 + 14 * w))
@@ -413,7 +467,7 @@ describe("what the template draws", () => {
     });
     expect(v.pairs.map((p) => p.tilt)).toEqual([-1.5, 1, -0.5, -1.5]);
     expect(v).toMatchObject({
-      title: "Park pairings",
+      title: "Bend park pairings",
       dates: "Dec 18–20",
       highlight: "playgrounds",
       spots: "4 spots in Bend",
@@ -448,7 +502,10 @@ describe("what the template draws", () => {
       CLEARS_UP,
       CLEARS_UP,
     ]);
-    expect(view).toMatchObject({ title: "Rainy-day pairings", anchor: "rain" });
+    expect(view).toMatchObject({
+      title: "Rainy Bend pairings",
+      anchor: "rain",
+    });
     expect(wet.hook).toBe("Warm cups for you.\nPlay spots\nfor them.");
   });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife } from "next/cache";
-import { and, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   newsIssues,
@@ -101,13 +101,22 @@ export async function recentInstagramParks(
     .from(socialPosts)
     .where(
       and(
-        inArray(socialPosts.status, [
-          "queued",
-          "creating",
-          "publishing",
-          "published",
-          "dry_run",
-        ]),
+        or(
+          inArray(socialPosts.status, [
+            "queued",
+            "creating",
+            "publishing",
+            "published",
+            "dry_run",
+          ]),
+          // A reel whose publish never answered may be up (the Monday
+          // pairing reel's carousel stays home for it): its parks count.
+          and(
+            eq(socialPosts.kind, "reel"),
+            eq(socialPosts.status, "failed"),
+            sql`${socialPosts.report} ->> 'unconfirmed' = 'true'`,
+          ),
+        ),
         gte(socialPosts.slotDate, addDays(issueDate, -7)),
         lt(socialPosts.slotDate, issueDate),
       ),

@@ -153,7 +153,7 @@ async function writeReel(
 
 /**
  * A week's reel post of a kind (never a replaced one), locked inside a
- * transaction: the list reel's Thursday, the pairing reel's Wednesday.
+ * transaction: the list reel's Thursday, the pairing reel's Monday.
  */
 async function reelPostRow(
   tx: Tx | typeof db,
@@ -464,7 +464,7 @@ function noPairingResend(kind: AutoKind) {
 
 /**
  * The week's park pairings carousel (social_posts, kind mashup, on its
- * Wednesday; never a replaced one): what a pairing reel is drafted from
+ * Monday; never a replaced one): what a pairing reel is drafted from
  * (lib/reels/pairing.ts pairingSource), and whether it's still queued.
  */
 export async function pairingCarousel(week: string) {

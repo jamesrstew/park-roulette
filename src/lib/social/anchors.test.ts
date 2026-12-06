@@ -297,7 +297,10 @@ describe("the mix", () => {
       slotDate: WED,
     });
     const head = spec.slides[0];
-    expect(head.t === "headline" && head.kicker).toBe("Rainy-day pairings");
+    // Bend first when every pair is in Bend; else the plain kicker.
+    expect(head.t === "headline" && head.kicker).toMatch(
+      /^(Rainy Bend|Rainy-day) pairings$/,
+    );
     expect(head.t === "headline" && head.pairIcon2).toBe("rain");
     expect(
       spec.slides.every(

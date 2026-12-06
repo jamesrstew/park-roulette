@@ -25,18 +25,16 @@ function sh(line, env = {}) {
 const at = (day, hhmm) => ({ RUNLIB_DAY: String(day), RUNLIB_HHMM: hhmm });
 
 describe("pairing_too_late", () => {
-  it("lets Wednesday morning through, and stops from 6 pm Wednesday on", () => {
-    expect(sh("pairing_too_late", at(3, "0637")).code).toBe(1);
-    expect(sh("pairing_too_late", at(3, "1037")).code).toBe(1);
-    expect(sh("pairing_too_late", at(3, "1759")).code).toBe(1);
-    expect(sh("pairing_too_late", at(3, "1800")).code).toBe(0);
-    expect(sh("pairing_too_late", at(4, "0537")).code).toBe(0);
-    expect(sh("pairing_too_late", at(7, "1200")).code).toBe(0);
-    // Earlier in the week: not late (there's just no carousel yet).
-    expect(sh("pairing_too_late", at(1, "0900")).code).toBe(1);
+  it("lets Monday morning through, and stops from 6 pm Monday on", () => {
+    expect(sh("pairing_too_late", at(1, "0637")).code).toBe(1);
+    expect(sh("pairing_too_late", at(1, "1037")).code).toBe(1);
+    expect(sh("pairing_too_late", at(1, "1759")).code).toBe(1);
+    expect(sh("pairing_too_late", at(1, "1800")).code).toBe(0);
+    expect(sh("pairing_too_late", at(2, "0537")).code).toBe(0);
+    expect(sh("pairing_too_late", at(3, "1200")).code).toBe(0);
   });
   it("reads 08 and 09 as hours, not octal", () => {
-    expect(sh("pairing_too_late", at(3, "0809")).code).toBe(1);
+    expect(sh("pairing_too_late", at(1, "0809")).code).toBe(1);
   });
 });
 

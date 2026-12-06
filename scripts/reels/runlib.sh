@@ -17,13 +17,13 @@ too_late() {
   [ "$day" -ge 5 ] || { [ "$day" = 4 ] && [ "$((10#$hhmm))" -ge 2145 ]; }
 }
 
-# pairing_too_late: past this week's pairing reel (6 pm Wednesday, when
-# the server decides the carousel goes, or Thursday and later).
+# pairing_too_late: past this week's pairing reel (6 pm Monday, when the
+# server decides the carousel goes, or Tuesday and later).
 pairing_too_late() {
   local day hhmm
   day="$(now_day)"
   hhmm="$(now_hhmm)"
-  [ "$day" -ge 4 ] || { [ "$day" = 3 ] && [ "$((10#$hhmm))" -ge 1800 ]; }
+  [ "$day" -ge 2 ] || { [ "$day" = 1 ] && [ "$((10#$hhmm))" -ge 1800 ]; }
 }
 
 # finished_today: a second weekly or pairing start (the backup) does

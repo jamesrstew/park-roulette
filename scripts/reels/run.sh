@@ -14,7 +14,7 @@
 #   run.sh daily    Twice a day: read Instagram numbers for posted reels,
 #                   and only if James flagged a line on an older reel, fix
 #                   it the same day. Nothing flagged: no Claude.
-#   run.sh pairing  Wednesday morning: on a park pairings week, the
+#   run.sh pairing  Monday morning: on a park pairings week, the
 #                   pairing reel, with no Claude: drafted from the
 #                   carousel the server made that morning, rendered,
 #                   checked and queued to post itself in the carousel's
@@ -647,7 +647,7 @@ pairing_reel() {
     fail "the pairing reel's render isn't clean"
   env_open || fail "couldn't pull the production env to publish"
   if pairing_too_late; then
-    PAIRING_RESULT="the render finished after 6 pm Wednesday; the carousel goes instead"
+    PAIRING_RESULT="the render finished after 6 pm Monday; the carousel goes instead"
     echo "$PAIRING_RESULT"
     return 0
   fi
@@ -660,7 +660,7 @@ pairing_reel() {
   code=0
   runenv publish.mts --auto ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
   case "$code" in
-    0) PAIRING_RESULT="queued $id to post Wednesday 7:45 pm, in the carousel's place" ;;
+    0) PAIRING_RESULT="queued $id to post Monday 7:45 pm, in the carousel's place" ;;
     5) PAIRING_RESULT="this week's pairing reel post moved on; nothing to do" ;;
     *) fail "reel:publish --auto refused $id" ;;
   esac

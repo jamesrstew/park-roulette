@@ -38,7 +38,9 @@ import { composeStory, composeTeaser, type ParkInfo } from "./compose";
 import { type EchoFrame, runEchoes } from "./echo";
 import {
   eventAnchors,
+  eventAnchorsAllowed,
   indoorAnchors,
+  weekendOf,
   mashupCopy,
   PAIRS_MIN,
   type Weather,
@@ -554,8 +556,9 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       breaks: CATALOG.breaks,
       previous: previousOpener(ctx.recent, day),
     });
-  // Every other week the Wednesday carousel is code's park pairings; the
-  // holiday Unpack (Sunday) may still take a school-break week.
+  // Every other week Monday has code's park pairings in place of
+  // Wednesday's Unpack; the holiday Unpack (Sunday) may still take a
+  // school-break week.
   const mashupWeek = mashupParity(weekOf);
   // Either way, only a whole-district break of 3 or more weekdays.
   const sundayOk = !!holidayBreak(CATALOG, weekOf);
@@ -565,9 +568,9 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       ...(mashupWeek
         ? {
             mashup: {
-              day: wed.date,
-              publish_at: wed.publishAt.toISOString(),
-              note: "Park pairings week: code makes Wednesday's carousel from Google Places and our parks, indoor places and this weekend's events. Write no Unpack this week, unless unpack_sunday is offered and the school break makes it the better post (then there's no park pairings post this week).",
+              day: slotFor("mashup", weekOf).date,
+              publish_at: slotFor("mashup", weekOf).publishAt.toISOString(),
+              note: "Park pairings week: code makes Monday's park pairings (a reel, or the carousel when the reel can't go) from Google Places and our parks and indoor places. Write no Unpack this week, unless unpack_sunday is offered and the school break makes it the better post (then there's no park pairings post this week).",
             },
           }
         : {
@@ -1303,7 +1306,7 @@ export async function ensureEventsWeek(
 /**
  * The park pairings already made (live), for the rotation and the cycles:
  * carousels, and pairing reels (a reel that went out in its carousel's
- * place counts, and its carousel is skipped). One per Wednesday: a queued
+ * place counts, and its carousel is skipped). One per day: a queued
  * carousel and the reel made from it are the same set.
  */
 export async function mashupHistory(
@@ -1365,13 +1368,15 @@ export async function mashupHistory(
  * 35°F or less, on Saturday or Sunday. No forecast: not bad.
  */
 async function weekendWeatherNow(
-  wed: string,
+  day: string,
   fetchImpl?: typeof fetch,
 ): Promise<Weather> {
   try {
     const byTown = await fetchForecast(fetchImpl);
-    const days = weekendForecast(addDays(wed, 1), byTown.Bend) ?? [];
-    return weekendWeather(days, wed);
+    // weekendForecast reads the 3 days after the Thursday before them.
+    const fri = weekendOf(day)[0];
+    const days = weekendForecast(addDays(fri, -1), byTown.Bend) ?? [];
+    return weekendWeather(days, day);
   } catch {
     return { bad: false };
   }
@@ -1520,9 +1525,12 @@ export async function parkPoints() {
 }
 
 /**
- * Wednesday's park pairings, made by code on a mashup week (the weeks
- * alternate with the Unpack: lib/social/mashup.ts mashupParity), from 5
- * am Pacific that morning, with Places fetched then: the Mac makes the
+ * Monday's park pairings, made by code on a mashup week (the weeks
+ * alternate with Wednesday's Unpack: lib/social/mashup.ts mashupParity),
+ * from 5 am Pacific that morning, with Places fetched then (parks and
+ * indoor places only: from Monday a weekend event is too likely to
+ * change; eventAnchorsAllowed), and the weather mix from that morning's
+ * forecast, 5 days out: the Mac makes the
  * pairing reel from it, and it goes out at 7:45 pm only if that reel
  * doesn't (runSocial, pairingHold). A holiday Unpack handed in for the
  * week wins: then there's no pairings post. Fewer than 3 pairs in every
@@ -1548,8 +1556,7 @@ export async function ensureMashup(
   if (!mashupParity(weekOf)) return "an Unpack week";
   if (await slotTaken("mashup", date)) return "already made";
   // The week's Unpack, if the routine handed one in: the holiday Unpack
-  // (the Sunday before) or a Wednesday one stored before the alternation
-  // began. Only this week's: never next week's Sunday.
+  // (the Sunday before). Only this week's: never next week's Sunday.
   const [unpack] = await db
     .select({ id: socialPosts.id })
     .from(socialPosts)
@@ -1621,7 +1628,11 @@ export async function ensureMashup(
     eventRows(),
     weekendWeatherNow(date, forecastFetch),
   ]);
-  const events = eventAnchors(eventInputs(rows.values(), date, now), date);
+  // A Monday set pairs with no weekend events (more likely to change by
+  // Saturday); a set made closer to the weekend may.
+  const events = eventAnchorsAllowed(date)
+    ? eventAnchors(eventInputs(rows.values(), date, now), date)
+    : [];
   const anchors = [...vetted, ...indoorAnchors(cooling), ...events];
   // Places are searched in the parks' towns (the indoor places and events
   // are in the same towns): the budget stays small.
@@ -2126,7 +2137,7 @@ export async function runSocial(
         );
       return { action: "ran", notes };
     }
-    // Wednesday from 6 pm: a park pairings week with no pairing reel.
+    // The pairing day from 6 pm: a park pairings week with no pairing reel.
     if (
       wd === SLOTS.mashup.weekday &&
       pacific(now).minutes >= REEL_CHECK_MIN &&
@@ -2429,7 +2440,7 @@ type ReelCtx = {
 const REEL_RUNBOOK =
   'To send it again tonight: /admin/reels ("Try again"), or on James\'s Mac, pnpm reel:publish --auto --at now with the production env (docs/reels.md, "Runbook"). The next cron run picks it up.';
 
-/** A pairing reel's post (on a park pairings Wednesday), by its spec. */
+/** A pairing reel's post (on a park pairings Monday), by its spec. */
 const isPairingPost = (post: { kind: string; spec: unknown }) =>
   post.kind === "reel" && (post.spec as { kind?: unknown })?.kind === "pairing";
 
@@ -3214,7 +3225,7 @@ function lastRunTonight(day: string): string {
   return clockOf(new Date(`${addDays(day, 1)}T05:45:00Z`));
 }
 
-/** The pairing reel post for a Wednesday (never a replaced one), or null. */
+/** The pairing reel post for its day (never a replaced one), or null. */
 async function pairingReelOn(slotDate: string): Promise<PostRow | null> {
   const rows = await db
     .select()
@@ -3354,7 +3365,7 @@ async function pairingReelProblem(
 }
 
 /**
- * Wednesday from 6 pm Pacific, on a park pairings week (a carousel for
+ * The pairing day (Monday) from 6 pm Pacific, on a park pairings week (a carousel for
  * today): no pairing reel handed in means the carousel goes at 7:45 pm.
  * James hears once (the Mac's runs didn't make one). From 9:30 pm, a
  * pairing reel still waiting or going up: he hears that too.
@@ -3381,10 +3392,10 @@ async function pairingWeekCheck(now: Date, notes: string[]) {
     alertLater({
       key: `social:pairing-reel-missing:${today}`,
       subject: "Instagram pairing reel: none this week, the carousel goes",
-      text: `It's Wednesday evening and there's no pairing reel for ${today}, so the park pairings carousel (post ${carousel.id}) goes out at 7:45 pm as before. ${
+      text: `It's the evening of ${today} and there's no pairing reel, so the park pairings carousel (post ${carousel.id}) goes out at 7:45 pm as before. ${
         carousel.createdAt.getTime() > pacificInstant(today, 10, 37).getTime()
           ? `The carousel itself was only made at ${clockOf(carousel.createdAt)}, after the Mac's last pairing run (10:37 am), so there was nothing to make a reel from: check why the morning's make (from 5 am) didn't happen (the social cron's notes in Vercel's logs).`
-          : "The Mac's Wednesday runs (6:37 am and 10:37 am) didn't hand one in: check ~/park-roulette-data/reels/status-pairing.json and the logs on James's Mac."
+          : "The Mac's morning runs (6:37 am and 10:37 am) didn't hand one in: check ~/park-roulette-data/reels/status-pairing.json and the logs on James's Mac."
       }`,
       everyMinutes: 24 * 60,
     });

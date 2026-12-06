@@ -91,32 +91,32 @@ describe("the reel chip", () => {
 });
 
 describe("the pairing reel's chip", () => {
-  /** Wednesday, December 16, 2026: the pairing reel's slot. */
-  const WED = "2026-12-16";
+  /** Monday, December 14, 2026: the pairing reel's slot. */
+  const MON = "2026-12-14";
   const pairing = (o: Partial<ReelPostView> = {}) =>
     view({
-      slotDate: WED,
-      publishAt: at("2026-12-17T03:45:00Z"),
+      slotDate: MON,
+      publishAt: at("2026-12-15T03:45:00Z"),
       body: { reelId: "2026-12-14-pairing", video: "v", cover: "c" },
       ...o,
     });
-  const pchip = (post: ReelPostView | null, now = at("2026-12-16T20:00:00Z")) =>
+  const pchip = (post: ReelPostView | null, now = at("2026-12-14T20:00:00Z")) =>
     reelChip({
       reelStatus: "ready",
       post,
       mode: "live",
-      slotDate: WED,
+      slotDate: MON,
       now,
       kind: "pairing",
     });
 
-  it("goes Wednesday, on the week's Wednesday", () => {
-    expect(slotDateOf("2026-12-14", "pairing")).toBe(WED);
+  it("goes Monday, on the week's Monday", () => {
+    expect(slotDateOf("2026-12-14", "pairing")).toBe(MON);
     expect(slotDateOf("2026-12-14")).toBe("2026-12-17");
-    expect(pchip(pairing()).label).toBe("Posts Wed, Dec 16, 7:45 pm");
-    // No post yet: calm until Wednesday 6 pm.
+    expect(pchip(pairing()).label).toBe("Posts Mon, Dec 14, 7:45 pm");
+    // No post yet: calm until Monday 6 pm.
     expect(pchip(null).color).toBe("#2f78d4");
-    expect(pchip(null, at("2026-12-17T02:01:00Z")).color).toBe("#f58a2c");
+    expect(pchip(null, at("2026-12-15T02:01:00Z")).color).toBe("#f58a2c");
   });
 
   it("says when the carousel went in its place, and when its pairs changed", () => {
@@ -131,11 +131,11 @@ describe("the pairing reel's chip", () => {
   it("is never offered Try again: its carousel goes in its place", () => {
     for (const status of ["failed", "skipped", "dry_run"])
       expect(
-        reelAction(pairing({ status }), at("2026-12-17T03:30:00Z"), "pairing"),
+        reelAction(pairing({ status }), at("2026-12-15T03:30:00Z"), "pairing"),
       ).toEqual({ kind: "next-week" });
     // Queued: still "Don't post this one".
     expect(
-      reelAction(pairing(), at("2026-12-17T03:00:00Z"), "pairing"),
+      reelAction(pairing(), at("2026-12-15T03:00:00Z"), "pairing"),
     ).toEqual({ kind: "stop" });
   });
 

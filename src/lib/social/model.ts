@@ -12,9 +12,10 @@ import type { Tag } from "./handles";
  *
  *   Tue  7:30 am  events_week  family events this week (code only, from kid_events)
  *   Wed  7:45 pm  unpack       the Unpack carousel (@nowbam pattern), every other week
- *   Wed  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks:
+ *   Mon  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks:
  *                              made that morning, and posted only when the pairing reel
- *                              (lib/reels/pairing.ts) made from it doesn't go
+ *                              (lib/reels/pairing.ts) made from it doesn't go (James,
+ *                              December 6, 2026: Monday, so the week starts with a plan)
  *   Thu  7:15 am  teaser       the issue teaser (code only, from the sent issue)
  *   Fri  4:30 pm  story        the Weekend Pick Story (code only)
  *   Sat  7:45 am  at_home      things to do at home (the Sunday routine, 6 days ahead)
@@ -92,7 +93,7 @@ export const SLOTS: Record<
   events_week: { weekday: 2, hh: 7, mm: 30 },
   at_home: { weekday: 6, hh: 7, mm: 45 },
   // Unpack's slot: the two alternate week by week (mashup.ts mashupParity).
-  mashup: { weekday: 3, hh: 19, mm: 45 },
+  mashup: { weekday: 1, hh: 19, mm: 45 },
 };
 /** The school-break carousel: Sunday 7:45 pm, the day before week_of. */
 export const HOLIDAY_UNPACK = { weekday: 0, hh: 19, mm: 45 } as const;
