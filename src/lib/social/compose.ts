@@ -1412,6 +1412,10 @@ function dayWords(d: {
 /** Each slide's words, as its alt text. */
 export function slideAlt(s: SlideSpec): string {
   switch (s.t) {
+    case "newscover":
+      return `${s.title}, ${s.dateline}. ${s.index.map((x, i) => `${i + 1}. ${x.isNew ? "Just in: " : ""}${x.headline} (${x.town})`).join(". ")}. ${s.ticker}. Swipe for more.`;
+    case "news":
+      return `${s.n} of ${s.of}. ${s.isNew ? "Just in. " : ""}${s.topic}, ${s.town}: ${s.headline}. ${strip(s.what)}. ${s.when}. Source: ${s.source}.`;
     case "headline":
       return `${s.kicker}${s.date ? `, ${s.date}` : ""}: ${s.words}.${s.sub?.length ? ` ${s.sub.join(", ")}.` : ""}${s.swipe ? " Swipe for more." : ""}`;
     case "item":

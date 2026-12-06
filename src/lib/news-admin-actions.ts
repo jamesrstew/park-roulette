@@ -9,6 +9,7 @@ import { pingIndexNow } from "./indexnow";
 import { SITE_URL } from "./site";
 import {
   REELS_MODES,
+  setBendNewsOn,
   setReelsMode,
   setSocialSettings,
 } from "./social/settings";
@@ -19,7 +20,8 @@ export type NewsSwitch =
   | "textsPaused"
   | "textsDryRun"
   | "socialPaused"
-  | "socialDryRun";
+  | "socialDryRun"
+  | "bendNews";
 
 /**
  * /admin's two switches for Bend Playground Passport: the kill switch
@@ -40,12 +42,15 @@ export async function setNewsSwitch(
         "textsDryRun",
         "socialPaused",
         "socialDryRun",
+        "bendNews",
       ])
       .parse(which);
     const value = z.boolean().parse(on);
     // Instagram (lib/social): the kill switch is "enabled" in the database.
     if (key === "socialPaused") await setSocialSettings({ enabled: !value });
     else if (key === "socialDryRun") await setSocialSettings({ dryRun: value });
+    // Bend family news: its own switch, on means it runs.
+    else if (key === "bendNews") await setBendNewsOn(value);
     else await setNewsSettings({ [key]: value });
     refresh();
     return { ok: true };

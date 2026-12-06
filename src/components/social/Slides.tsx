@@ -61,6 +61,7 @@ import {
   TOP_ROW,
   venueSize,
 } from "./fit";
+import { NewsCoverSlide, NewsSlide } from "./NewsSlides";
 import { placeLine } from "@/lib/social/compose";
 import { COPY, FEED, type SlideSpec, STORY } from "@/lib/social/model";
 
@@ -254,7 +255,7 @@ for (const f of [FRAME.feed, FRAME.story])
  * outer spacer, so a group sits centered). Every gap on a slide grows
  * alike, so spare room spreads evenly instead of pooling in one hole.
  */
-function Gap({ min = 0, max }: { min?: number; max?: number }) {
+export function Gap({ min = 0, max }: { min?: number; max?: number }) {
   return (
     <div
       style={{
@@ -1210,7 +1211,7 @@ function PairSlide({
 }
 
 /** A number in a hand-drawn circle (the slide's place, or a step). */
-function NumberBlob({
+export function NumberBlob({
   n,
   color,
   size,
@@ -2780,6 +2781,10 @@ export function Slide({
   const page = slides.length > 1 ? { n: i + 1, of: slides.length } : undefined;
   const w = { page, story };
   switch (s.t) {
+    case "newscover":
+      return <NewsCoverSlide s={s} {...w} />;
+    case "news":
+      return <NewsSlide s={s} {...w} />;
     case "headline":
       return <HeadlineSlide s={s} {...w} />;
     case "item":

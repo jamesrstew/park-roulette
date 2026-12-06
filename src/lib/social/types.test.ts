@@ -110,7 +110,7 @@ describe("post kinds and slots", () => {
   });
 
   it("the latest kinds migration and the schema allow every kind", () => {
-    const sql = readFileSync("drizzle/0028_social_mashup.sql", "utf8");
+    const sql = readFileSync("drizzle/0041_bend_news.sql", "utf8");
     for (const k of POST_KINDS) expect(sql).toContain(`'${k}'`);
   });
 

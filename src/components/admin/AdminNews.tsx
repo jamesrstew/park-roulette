@@ -53,6 +53,8 @@ export function AdminNews({
     enabled: boolean;
     dryRun: boolean;
     envOff: boolean;
+    /** Bend family news (Monday's news carousel) is on. */
+    bendNews: boolean;
     /** IG_ACCESS_TOKEN and IG_USER_ID are set (preflight can run). */
     canPreflight: boolean;
     posts: {
@@ -135,6 +137,16 @@ export function AdminNews({
             social.dryRun
               ? "On: posts are drawn and checked, and the preview is emailed. Nothing posts, and the weekly reel goes no further than Practice."
               : "Off: posts publish to @park_roulette. The weekly reel follows How reels post below."
+          }
+        />
+        <Switch
+          which="bendNews"
+          on={social.bendNews}
+          label="Bend family news"
+          line={
+            social.bendNews
+              ? "On: Monday's news carousel is checked against each source and goes out at 7:30 am (dry run and the kill switch still apply)."
+              : "Off: no Monday news carousel. The routine's drafts are refused and a queued one is skipped."
           }
         />
         <div className="doodle-box flex flex-col gap-3 p-3">
@@ -228,7 +240,8 @@ function Switch({
     | "textsPaused"
     | "textsDryRun"
     | "socialPaused"
-    | "socialDryRun";
+    | "socialDryRun"
+    | "bendNews";
   on: boolean;
   label: string;
   line: string;

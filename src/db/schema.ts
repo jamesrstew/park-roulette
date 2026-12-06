@@ -695,6 +695,12 @@ export const newsSettings = pgTable(
      * the environment overrides it. Starts on stage.
      */
     reelsMode: text("reels_mode").notNull().default("stage"),
+    /**
+     * Bend family news (kind bend_news, lib/social/bend-news.ts): Monday's
+     * news carousel. Starts off; /admin turns it on. Off: drafts are
+     * refused and a queued one is skipped.
+     */
+    bendNewsOn: boolean("bend_news_on").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1133,7 +1139,7 @@ export const socialPosts = pgTable(
   {
     id: serial("id").primaryKey(),
     /**
-     * park_post | unpack | teaser | story | events_week | at_home | mashup
+     * park_post | unpack | teaser | story | events_week | at_home | mashup | bend_news
      * | reel (the weekly list reel, rendered on James's Mac: body names its
      * reels row and Blob files, spec is its reel spec)
      */
@@ -1197,7 +1203,7 @@ export const socialPosts = pgTable(
     index("social_posts_due").on(t.status, t.publishAt),
     check(
       "social_posts_kind",
-      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story', 'events_week', 'at_home', 'mashup', 'reel')`,
+      sql`${t.kind} in ('park_post', 'unpack', 'teaser', 'story', 'events_week', 'at_home', 'mashup', 'reel', 'bend_news')`,
     ),
     check(
       "social_posts_status",

@@ -110,6 +110,33 @@ export async function reelsState(dryRun?: boolean): Promise<ReelsState> {
   };
 }
 
+/**
+ * Bend family news (lib/social/bend-news.ts) has its own switch on /admin,
+ * off until James turns it on. Off: the routine's drafts are refused and a
+ * queued news post is skipped. Off too when the column can't be read
+ * (code running before its migration).
+ */
+export async function getBendNewsOn(): Promise<boolean> {
+  try {
+    await getSocialSettings();
+    const [s] = await db
+      .select({ on: newsSettings.bendNewsOn })
+      .from(newsSettings)
+      .where(eq(newsSettings.id, 1));
+    return s?.on === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setBendNewsOn(on: boolean): Promise<void> {
+  await getSocialSettings();
+  await db
+    .update(newsSettings)
+    .set({ bendNewsOn: on, updatedAt: sql`now()` })
+    .where(eq(newsSettings.id, 1));
+}
+
 /** The mode the publisher uses now. */
 export async function getReelsMode(dryRun?: boolean): Promise<ReelsMode> {
   return (await reelsState(dryRun)).effective;
@@ -175,9 +202,10 @@ export { socialOk } from "@/lib/news/http";
 
 /** /admin: the switches, recent posts and the week's signups from Instagram. */
 export async function socialAdmin() {
-  const [settings, reels, posts, signups] = await Promise.all([
+  const [settings, reels, bendNews, posts, signups] = await Promise.all([
     getSocialSettings(),
     reelsState(),
+    getBendNewsOn(),
     db
       .select({
         id: socialPosts.id,
@@ -211,6 +239,7 @@ export async function socialAdmin() {
     ...settings,
     envOff: envKilled(),
     reels,
+    bendNews,
     canPreflight: !!graphOpts(),
     posts,
     signups: Object.fromEntries(

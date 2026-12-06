@@ -1918,6 +1918,15 @@ export async function runSocial(
           everyMinutes: 6 * 60,
         });
       }
+    if (wd === 1)
+      // Bend family news is handed in by the Sunday news routine: when
+      // nothing came, James hears once.
+      await import("./bend-news-store")
+        .then((m) => m.bendNewsMissing(now))
+        .then((r) => notes.push(`bend_news: ${r}`))
+        .catch((e) =>
+          notes.push(`bend_news: failed (${(e as Error).message})`),
+        );
     if (wd === SLOTS.mashup.weekday)
       try {
         notes.push(
@@ -2081,6 +2090,24 @@ export async function runSocial(
           });
           if (pruned) {
             notes.push(`${post.id}: ${pruned}`);
+            continue;
+          }
+        }
+        if (post.kind === "bend_news") {
+          // Bend family news: its switch, then every item's page again.
+          const held = await import("./bend-news-store")
+            .then((m) => m.bendNewsGate(post, now))
+            .catch((e) => {
+              tell(
+                post,
+                "news re-check failed",
+                `Re-checking its sources before it goes out failed (${(e as Error).message}). The next run tries again until it's 2 hours late.`,
+                6 * 60,
+              );
+              return `news re-check failed (${(e as Error).message})`;
+            });
+          if (held) {
+            notes.push(`${post.id}: ${held}`);
             continue;
           }
         }
