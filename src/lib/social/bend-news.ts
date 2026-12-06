@@ -477,11 +477,6 @@ export function nameProblems(
   return [...new Set(out)];
 }
 
-/** @deprecated name kept for tests: runs of two or more name-like words. */
-export function personLike(text: string): string[] {
-  return nameProblems(text).filter((r) => r.split(" ").length >= 2);
-}
-
 /** The district's name has two towns in it; it's not a claim about them. */
 const DISTRICT_NAMES = /\bBend-La Pine( Schools)?\b/gi;
 
@@ -980,13 +975,6 @@ export function recheckItem(
     return `${it.source.url} changed: "${fresh.join('", "')}" is new next to the quotes.`;
   return null;
 }
-
-/** @deprecated the old name. */
-export const itemHolds = (
-  it: Pick<NewsItem, "source" | "when" | "topic" | "town" | "page">,
-  page: NewsPage | null,
-  day: string,
-) => recheckItem(it, page, day);
 
 /** What one candidate story came to: kept (resolved), or cut with why. */
 type Checked =

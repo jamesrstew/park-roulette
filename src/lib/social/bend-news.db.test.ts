@@ -355,6 +355,31 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     }
   });
 
+  it("settings still read before migration 0041; the switch reads unknown", async () => {
+    await q("alter table news_settings drop column bend_news_on");
+    try {
+      await q("delete from news_settings");
+      const s = await settings.getSocialSettings();
+      expect(s.enabled).toBe(true);
+      expect(await settings.bendNewsState()).toBe("unknown");
+    } finally {
+      await q(
+        "alter table news_settings add column bend_news_on boolean default false not null",
+      );
+    }
+  });
+
+  it("a dry run never counts as told; a published story does", async () => {
+    await queued();
+    await q("update social_posts set status = 'dry_run'");
+    const next = "2026-12-14";
+    expect((await news.newsDeps(next, SUNDAY, fetchStub)).recent).toEqual([]);
+    await q("update social_posts set status = 'published'");
+    const told = (await news.newsDeps(next, SUNDAY, fetchStub)).recent;
+    // The story it showed, not its backups.
+    expect(told.map((x) => x.url)).toEqual([`${BASE}news-0/`]);
+  });
+
   it("a re-check that breaks tells James and tries again; late, it's skipped", async () => {
     await queued();
     const broken = (() => {

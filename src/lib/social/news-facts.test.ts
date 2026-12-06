@@ -261,6 +261,21 @@ describe("factsProblem", () => {
       ),
     ).toMatch(/no quote prints 2026-12-09/);
   });
+  it("an as_of story needs a quote with a date or year", () => {
+    const undated =
+      "Bend Park and Recreation District is opening registration for programs.";
+    const main = `${undated} ${MAIN}`;
+    expect(
+      factsProblem(
+        item({ when: { kind: "as_of" }, quotes: [undated] }),
+        page(main),
+        SLOT,
+      ),
+    ).toMatch(/as_of item needs a quote that prints a date or year/);
+    expect(
+      factsProblem(item({ when: { kind: "as_of" } }), page(main), SLOT),
+    ).toBeNull();
+  });
   it("needs a Central Oregon place for a statewide source", () => {
     expect(factsProblem(item({ anyTown: true }), page(), SLOT)).toMatch(
       /Central Oregon place/,
