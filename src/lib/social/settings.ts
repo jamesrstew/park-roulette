@@ -15,7 +15,11 @@ export type SocialSettings = {
 };
 
 export async function getSocialSettings(): Promise<SocialSettings> {
-  await db.insert(newsSettings).values({ id: 1 }).onConflictDoNothing();
+  // Only the id: an insert through the schema names every column, so code
+  // deployed before a column's migration would fail here (raw SQL doesn't).
+  await db.execute(
+    sql`insert into news_settings (id) values (1) on conflict do nothing`,
+  );
   const [s] = await db
     .select({
       enabled: newsSettings.socialEnabled,
@@ -113,20 +117,27 @@ export async function reelsState(dryRun?: boolean): Promise<ReelsState> {
 /**
  * Bend family news (lib/social/bend-news.ts) has its own switch on /admin,
  * off until James turns it on. Off: the routine's drafts are refused and a
- * queued news post is skipped. Off too when the column can't be read
- * (code running before its migration).
+ * queued news post is skipped. "unknown" when it can't be read (a database
+ * hiccup, or code running before migration 0041): callers fail closed for
+ * that run only (nothing stored, nothing posted, nothing marked skipped)
+ * and the next run reads it again.
  */
-export async function getBendNewsOn(): Promise<boolean> {
+export async function bendNewsState(): Promise<"on" | "off" | "unknown"> {
   try {
     await getSocialSettings();
     const [s] = await db
       .select({ on: newsSettings.bendNewsOn })
       .from(newsSettings)
       .where(eq(newsSettings.id, 1));
-    return s?.on === true;
+    return s?.on === true ? "on" : "off";
   } catch {
-    return false;
+    return "unknown";
   }
+}
+
+/** Is Bend family news on right now? (Unknown counts as no.) */
+export async function getBendNewsOn(): Promise<boolean> {
+  return (await bendNewsState()) === "on";
 }
 
 export async function setBendNewsOn(on: boolean): Promise<void> {

@@ -1,11 +1,21 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type { NewsDeps, NewsPage } from "./bend-news";
 import type { PostSpec } from "./model";
 
 /**
  * Bend family news against a real (local) Postgres: the hand-in, the
- * switch, the re-check before posting and the missing-week alert.
- * Opt-in: set TEST_DATABASE_URL. Pages, rendering and Blob are stubs.
+ * switch, the Monday re-check (story, then backups), the missing-post
+ * alerts, and the whole publisher path (gate, redraw, container, publish,
+ * Facebook, the one-frame Story echo). Opt-in: set TEST_DATABASE_URL.
+ * Pages, rendering, Blob and Meta are stubs.
  */
 const URL_ = process.env.TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
@@ -33,31 +43,53 @@ vi.mock("./render", () => ({
     }));
   },
   storeMedia: async (files: { file: unknown }[]) => files.map((f) => f.file),
+  photosFor: async () => [],
+}));
+const echoes: number[] = [];
+vi.mock("./echo-render", () => ({
+  renderFrame: async (_slides: unknown[], i: number) => {
+    echoes.push(i);
+    return {
+      bytes: Buffer.from("frame"),
+      file: { sha: `${i}e`.repeat(32), ext: "jpg", width: 1080, height: 1920 },
+    };
+  },
+  storeFrame: async (r: { file: unknown }) => r.file,
+}));
+vi.mock("@vercel/blob", () => ({
+  get: async () => ({ stream: new Blob(["jpeg"]).stream(), blob: { size: 4 } }),
+  put: async () => ({}),
 }));
 
 const BASE = "https://www.bendparksandrec.org/";
 let pages: Record<string, string> = {};
 const fetchStub = async (url: string): Promise<NewsPage> =>
   pages[url] != null
-    ? { status: 200, text: pages[url] }
-    : { status: 404, text: "" };
+    ? { status: 200, main: pages[url], title: "News" }
+    : { status: 404, main: "", title: "" };
 
-const item = (n: number) => ({
-  topic: "park_project",
+const quote = (n: number) =>
+  `The playground at park ${n} will be closed for path work through Dec. 18, 2026.`;
+const story = (n: number) => ({
+  topic: "closure",
   town: "Bend",
-  headline: `Park number ${["one", "two", "three", "four"][n]} gets work`,
-  what: "Crews start on the paths this month, and the playground stays open.",
-  when: { kind: "as_of" },
-  source: {
-    url: `${BASE}news-${n}/`,
-    quotes: [`The playground at park ${n} remains open during the path work.`],
-  },
+  headline: `Park ${["one", "two", "three", "four"][n]} playground closes for work`,
+  what: "The playground is closed while crews fix the paths.",
+  details: [
+    {
+      title: "What to know",
+      points: ["Crews fix the paths, and it opens again after Dec 18"],
+    },
+  ],
+  when: { kind: "until", to: "2026-12-18" },
+  source: { url: `${BASE}news-${n}/`, quotes: [quote(n)] },
 });
 
-const draft = (n = 4) => ({
+const draft = (backups = 2) => ({
   type: "bend_news",
   week_of: "2026-12-07",
-  items: Array.from({ length: n }, (_, i) => item(i)),
+  story: story(0),
+  backups: Array.from({ length: backups }, (_, i) => story(i + 1)),
 });
 
 const deps = (): NewsDeps => ({
@@ -74,15 +106,34 @@ const SUNDAY = new Date("2026-12-06T22:00:00Z");
 /** Monday 7:05 am Pacific: the run that makes the container. */
 const MONDAY = new Date("2026-12-07T15:05:00Z");
 
+/** Meta's stand-in: every call recorded, every answer a fresh id. */
+const calls: { method: string; path: string; body: URLSearchParams }[] = [];
+const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(String(u));
+  const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
+  calls.push({
+    method: init?.method ?? "GET",
+    path,
+    body: new URLSearchParams(String(init?.body ?? "")),
+  });
+  if (path.endsWith("/content_publishing_limit"))
+    return Response.json({ data: [{ quota_usage: 1 }] });
+  if (url.searchParams.get("fields")?.includes("status_code"))
+    return Response.json({ status_code: "FINISHED" });
+  return Response.json({ id: `ID${calls.length}` });
+};
+
 describe.skipIf(!local)("Bend family news, against Postgres", () => {
   let news: typeof import("./bend-news-store");
   let settings: typeof import("./settings");
+  let store: typeof import("./store");
   let q: (s: string) => Promise<Record<string, unknown>[]>;
 
   beforeAll(async () => {
     process.env.DATABASE_URL = URL_;
     news = await import("./bend-news-store");
     settings = await import("./settings");
+    store = await import("./store");
     const { db } = await import("@/db");
     const { sql } = await import("drizzle-orm");
     q = (s) =>
@@ -90,14 +141,25 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
   });
   beforeEach(async () => {
     await q("truncate social_posts restart identity cascade");
+    await q(
+      "update news_settings set social_lock_until = null, social_lock_owner = null",
+    );
     await settings.setBendNewsOn(true);
+    await settings.setSocialSettings({ enabled: true, dryRun: true });
     alerts.length = 0;
+    calls.length = 0;
+    echoes.length = 0;
     pages = Object.fromEntries(
       [0, 1, 2, 3].map((n) => [
         `${BASE}news-${n}/`,
-        `Park news. The playground at park ${n} remains open during the path work. More text.`,
+        `Park news for families. ${quote(n)} More text about the park.`,
       ]),
     );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.SOCIAL_FACEBOOK;
+    delete process.env.FB_PAGE_ID;
   });
 
   it("plans Monday's slot until hand-ins close, then the next one", () => {
@@ -105,14 +167,14 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(news.newsWeek(MONDAY)).toBe("2026-12-14");
   });
 
-  it("queues a good hand-in, and refuses one while the switch is off", async () => {
+  it("queues a good hand-in, and refuses one off, late, or for a later Monday", async () => {
     const r = await news.handleNewsDraft(draft(), SUNDAY, {
       store: true,
       deps: deps(),
     });
     expect(r.status).toBe(200);
     const [row] = await q(
-      "select kind, slot_date::text as d, status, origin, caption from social_posts",
+      "select kind, slot_date::text as d, status, origin, caption, spec from social_posts",
     );
     expect(row).toMatchObject({
       kind: "bend_news",
@@ -120,82 +182,195 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
       status: "queued",
       origin: "writer",
     });
-    expect(String(row.caption)).toMatch(/^Bend family news/);
+    expect(String(row.caption)).toMatch(
+      /^Bend: Park one playground closes for work\./,
+    );
+    expect((row.spec as PostSpec).facts.news?.items).toHaveLength(3);
     await settings.setBendNewsOn(false);
-    const off = await news.handleNewsDraft(draft(), SUNDAY, {
-      store: true,
-      deps: deps(),
-    });
-    expect(off.status).toBe(409);
+    expect(
+      (
+        await news.handleNewsDraft(draft(), SUNDAY, {
+          store: true,
+          deps: deps(),
+        })
+      ).status,
+    ).toBe(409);
     // A check still works while it's off.
-    const chk = await news.handleNewsDraft(draft(), SUNDAY, {
-      store: false,
-      deps: deps(),
-    });
-    expect(chk.status).toBe(200);
-    // Too late for Monday.
+    expect(
+      (
+        await news.handleNewsDraft(draft(), SUNDAY, {
+          store: false,
+          deps: deps(),
+        })
+      ).status,
+    ).toBe(200);
     await settings.setBendNewsOn(true);
-    const late = await news.handleNewsDraft(draft(), MONDAY, {
+    expect(
+      (
+        await news.handleNewsDraft(draft(), MONDAY, {
+          store: true,
+          deps: deps(),
+        })
+      ).status,
+    ).toBe(409);
+    const later = { ...draft(), week_of: "2026-12-14" };
+    const r2 = await news.handleNewsDraft(later, SUNDAY, {
       store: true,
       deps: deps(),
     });
-    expect(late.status).toBe(409);
+    expect(r2.status).toBe(409);
+    expect(JSON.stringify(r2.body)).toMatch(/plan's week_of \(2026-12-07\)/);
   });
 
   async function queued() {
     await news.handleNewsDraft(draft(), SUNDAY, { store: true, deps: deps() });
-    const { postById } = await import("./store");
-    return (await postById(1))!;
+    return (await store.postById(1))!;
   }
 
-  it("goes ahead untouched when every page still holds", async () => {
+  it("goes ahead untouched when the story's page is unchanged", async () => {
     const post = await queued();
     expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toBeNull();
   });
 
-  it("drops a changed item and redraws the post", async () => {
+  it("posts the first backup that holds when the story changed", async () => {
     const post = await queued();
-    pages[`${BASE}news-2/`] = "The path work is postponed.";
-    const r = await news.bendNewsGate(post, MONDAY, fetchStub);
-    expect(r).toMatch(/redrawn without 1/);
-    const [row] = await q("select status, spec, reason from social_posts");
-    expect(row.status).toBe("queued");
-    const spec = row.spec as PostSpec;
-    expect(spec.facts.news?.items).toHaveLength(3);
-    expect(spec.slides).toHaveLength(5);
-    expect(String(row.reason)).toMatch(/Park number three/);
-  });
-
-  it("skips the post and tells James under three items", async () => {
-    const post = await queued();
-    delete pages[`${BASE}news-0/`];
+    pages[`${BASE}news-0/`] =
+      `Park news. ${quote(0)} This work was postponed until spring.`;
     pages[`${BASE}news-1/`] = "Gone.";
     const r = await news.bendNewsGate(post, MONDAY, fetchStub);
-    expect(r).toMatch(/skipped/);
+    expect(r).toBe("redrawn with backup 2");
+    const [row] = await q(
+      "select status, spec, caption, reason from social_posts",
+    );
+    expect(row.status).toBe("queued");
+    expect(String(row.caption)).toMatch(/^Bend: Park three playground/);
+    expect((row.spec as PostSpec).facts.news?.items).toHaveLength(1);
+    expect(String(row.reason)).toMatch(/postponed/);
+    expect(alerts.some((a) => /redrawn/.test(a.subject))).toBe(true);
+  });
+
+  it("skips the post and tells James when no story holds", async () => {
+    const post = await queued();
+    for (const n of [0, 1, 2]) delete pages[`${BASE}news-${n}/`];
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toMatch(/skipped/);
     const [row] = await q("select status, reason from social_posts");
     expect(row.status).toBe("skipped");
-    expect(String(row.reason)).toMatch(/Only 2 items held up/);
+    expect(String(row.reason)).toMatch(/no longer hold/);
     expect(alerts.some((a) => /skipped/.test(a.subject))).toBe(true);
   });
 
-  it("skips a queued post once the switch is turned off", async () => {
+  it("skips a queued post once the switch is off, and waits when it can't be read", async () => {
     const post = await queued();
+    const spy = vi
+      .spyOn(settings, "bendNewsState")
+      .mockResolvedValueOnce("unknown");
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toMatch(/waiting/);
+    spy.mockRestore();
+    const [still] = await q("select status from social_posts");
+    expect(still.status).toBe("queued");
     await settings.setBendNewsOn(false);
     expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toMatch(/off/);
     const [row] = await q("select status from social_posts");
     expect(row.status).toBe("skipped");
   });
 
-  it("records a Monday with nothing handed in, once", async () => {
+  it("tells James Sunday night when nothing is queued, and records an empty Monday once", async () => {
+    const sun9 = new Date("2026-12-07T05:05:00Z"); // Sunday 9:05 pm Pacific
+    expect(await news.bendNewsTomorrow(SUNDAY)).toBe("not yet");
+    expect(await news.bendNewsTomorrow(sun9)).toMatch(/James told/);
+    expect(alerts.filter((a) => /nothing queued/.test(a.subject))).toHaveLength(
+      1,
+    );
     const at = new Date("2026-12-07T15:45:00Z");
     expect(await news.bendNewsMissing(at)).toMatch(/nothing handed in/);
     expect(await news.bendNewsMissing(at)).toBe("handed in");
-    const rows = await q("select status from social_posts");
-    expect(rows).toEqual([{ status: "skipped" }]);
-    expect(alerts.filter((a) => /skipped/.test(a.subject))).toHaveLength(1);
-    // Before the slot, and on other days: nothing.
+    expect(await q("select status from social_posts")).toEqual([
+      { status: "skipped" },
+    ]);
     await q("truncate social_posts restart identity cascade");
     expect(await news.bendNewsMissing(MONDAY)).toBe("not yet");
     expect(await news.bendNewsMissing(SUNDAY)).toBe("not its day");
+  });
+
+  it("dry run: the gate, then the preview, and a one-frame Story echo", async () => {
+    await queued();
+    const r = await store.runSocial(MONDAY, { newsFetch: fetchStub });
+    expect(r.notes.join(" ")).toMatch(/1: dry run/);
+    const [row] = await q(
+      "select status, echo_status, echo_frames from social_posts",
+    );
+    expect(row.status).toBe("dry_run");
+    expect(echoes).toEqual([0]);
+    expect((row.echo_frames as unknown[]).length).toBe(1);
+  });
+
+  it("live: a changed story gives way to a backup, then container, publish and Facebook", async () => {
+    process.env.IG_ACCESS_TOKEN = "test-token";
+    process.env.IG_USER_ID = "17841400000000";
+    process.env.VERCEL_ENV = "production";
+    process.env.SOCIAL_FACEBOOK = "on";
+    process.env.FB_PAGE_ID = "1234567890";
+    vi.stubGlobal("fetch", meta);
+    try {
+      await settings.setSocialSettings({ dryRun: false });
+      await queued();
+      pages[`${BASE}news-0/`] =
+        "The page changed completely and now says nothing about it.";
+      // 7:05: the story no longer holds; backup 1 is drawn in its place.
+      let r = await store.runSocial(MONDAY, {
+        fetchImpl: meta,
+        newsFetch: fetchStub,
+      });
+      expect(r.notes.join(" ")).toMatch(/redrawn with backup 1/);
+      expect(calls.filter((c) => c.path.endsWith("/media"))).toHaveLength(0);
+      // 7:10: it holds now; the containers are made.
+      r = await store.runSocial(new Date("2026-12-07T15:10:00Z"), {
+        fetchImpl: meta,
+        newsFetch: fetchStub,
+      });
+      expect(r.notes.join(" ")).toMatch(/container/);
+      const parent = calls.find(
+        (c) =>
+          c.path.endsWith("/media") && c.body.get("media_type") === "CAROUSEL",
+      );
+      expect(parent?.body.get("caption")).toMatch(/^Bend: Park two playground/);
+      // 7:31: it publishes, and Facebook gets the post's own page.
+      r = await store.runSocial(new Date("2026-12-07T15:31:00Z"), {
+        fetchImpl: meta,
+        newsFetch: fetchStub,
+      });
+      const [row] = await q("select status, fb_post_id from social_posts");
+      expect(row.status).toBe("published");
+      const fbText = calls
+        .filter((c) => c.path.startsWith("1234567890"))
+        .map((c) => c.body.get("message") ?? c.body.get("caption") ?? "")
+        .join("\n");
+      expect(fbText).toContain("parkroulette.quest/social/1?from=fb");
+      expect(fbText).not.toMatch(/link in bio/i);
+    } finally {
+      await settings.setSocialSettings({ dryRun: true });
+      delete process.env.VERCEL_ENV;
+      delete process.env.IG_ACCESS_TOKEN;
+      delete process.env.IG_USER_ID;
+    }
+  });
+
+  it("a re-check that breaks tells James and tries again; late, it's skipped", async () => {
+    await queued();
+    const broken = (() => {
+      throw new Error("reader broke");
+    }) as unknown as (url: string) => Promise<NewsPage>;
+    let r = await store.runSocial(MONDAY, { newsFetch: broken });
+    expect(r.notes.join(" ")).toMatch(/news re-check failed \(reader broke\)/);
+    expect(alerts.some((a) => /news re-check failed/.test(a.subject))).toBe(
+      true,
+    );
+    const [row] = await q("select status from social_posts");
+    expect(row.status).toBe("queued");
+    r = await store.runSocial(new Date("2026-12-07T17:45:00Z"), {
+      newsFetch: broken,
+    });
+    const [late] = await q("select status from social_posts");
+    expect(late.status).toBe("skipped");
   });
 });

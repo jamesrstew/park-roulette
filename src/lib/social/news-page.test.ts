@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { mainHash, mainPage, publishedDayOf } from "./news-page";
+
+const PAGE = `<!doctype html><html><head>
+<title>Ice season opens | BPRD</title>
+<meta property="article:published_time" content="2026-12-05T21:52:14+00:00" />
+<script type="application/ld+json">{"datePublished":"2026-01-01T00:00:00Z"}</script>
+</head><body>
+<header><nav class="navbar"><a>Closures</a> <a>The Pavilion is closed for the season</a></nav></header>
+<main id="main">
+  <div class="breadcrumbs">home news</div>
+  <h1>Ice season opens at The Pavilion</h1>
+  <p>The ice sheet is ready for the 2026-27 season at The Pavilion.</p>
+  <div class="share social-links">Share this: Larkspur Community Center is closed</div>
+  <aside><p>Juniper Swim &amp; Fitness Center is closed Dec. 25.</p></aside>
+  <p>All public skate sessions are drop-in with rental skates available.</p>
+</main>
+<footer><p>Larkspur Community Center is closed for repairs until Dec. 20, 2026.</p></footer>
+</body></html>`;
+
+describe("a primary page's main content", () => {
+  const p = mainPage(PAGE);
+  it("keeps the article and drops menus, sidebars, share bars and footers", () => {
+    expect(p.main).toContain("The ice sheet is ready for the 2026-27 season");
+    expect(p.main).toContain("All public skate sessions are drop-in");
+    expect(p.main).not.toMatch(/is closed/);
+    expect(p.main).not.toContain("home news");
+  });
+  it("reads the headline and the page's own publish date", () => {
+    expect(p.title).toBe("Ice season opens at The Pavilion");
+    // article:published_time wins (it's the page's own), read in Bend.
+    expect(p.publishedDay).toBe("2026-12-05");
+  });
+  it("falls back to JSON-LD, then a Posted on line, then none", () => {
+    expect(
+      publishedDayOf('<script>{"datePublished":"2026-12-06"}</script>', ""),
+    ).toBe("2026-12-06");
+    expect(
+      publishedDayOf("<p>x</p>", "Posted on December 4, 2026 by staff"),
+    ).toBe("2026-12-04");
+    // A date printed in the article isn't a publish date.
+    expect(
+      publishedDayOf("<p>x</p>", "November 24, 2026 Registration opens"),
+    ).toBeNull();
+  });
+  it("uses the body when a page has no main or article", () => {
+    const q = mainPage(
+      "<body><nav>Menu</nav><div><p>Story time moves to the community room on Dec. 15, 2026.</p></div><footer>Hours</footer></body>",
+    );
+    expect(q.main).toBe(
+      "Story time moves to the community room on Dec. 15, 2026.",
+    );
+  });
+  it("fingerprints the main content, not its spacing", () => {
+    expect(mainHash("a  b\nc")).toBe(mainHash("a b c"));
+    expect(mainHash("a b c")).not.toBe(mainHash("a b d"));
+  });
+});

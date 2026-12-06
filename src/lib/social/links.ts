@@ -20,6 +20,7 @@ import {
  *   unpack       /social/<id>
  *   at_home      /social/<id>
  *   mashup       /social/<id>
+ *   bend_news    /social/<id> (the story, the date and the source link)
  *
  * Stories aren't on the grid (they're gone in a day, and they echo a post).
  */
@@ -32,6 +33,7 @@ export const GRID_KINDS = [
   "teaser",
   "at_home",
   "mashup",
+  "bend_news",
 ] as const satisfies readonly PostKind[];
 export type GridKind = (typeof GRID_KINDS)[number];
 export const isGridKind = (k: string): k is GridKind =>
@@ -42,6 +44,7 @@ export const PAGE_KINDS = [
   "unpack",
   "at_home",
   "mashup",
+  "bend_news",
 ] as const satisfies GridKind[];
 export const hasPostPage = (k: string) =>
   (PAGE_KINDS as readonly string[]).includes(k);
@@ -58,6 +61,7 @@ export const KIND_LABEL: Record<GridKind, string> = {
   teaser: "Weekend email",
   at_home: "At home",
   mashup: "Park combos",
+  bend_news: "Bend news",
 };
 
 const SLUG = /^[a-z0-9-]+$/;
@@ -97,6 +101,7 @@ export function destinationOf(p: {
     case "unpack":
     case "at_home":
     case "mashup":
+    case "bend_news":
       return { href: postPath(p.id), to: "post" };
     default:
       return null;

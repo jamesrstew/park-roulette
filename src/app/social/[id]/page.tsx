@@ -37,6 +37,7 @@ import {
 } from "@/lib/social/post-page";
 import { outDay, withFrom } from "@/lib/social/links";
 import { carryFrom } from "@/lib/social/sources";
+import { newsView } from "@/lib/social/bend-news";
 import { type PublicPost, socialPost } from "@/lib/social/public";
 
 /**
@@ -65,6 +66,10 @@ async function load(raw: string): Promise<PublicPost | null> {
 }
 
 function describe(p: PublicPost): string {
+  if (p.kind === "bend_news") {
+    const v = newsView(p.spec, p.slotDate);
+    return v ? `${v.what} Source: ${v.source.name}.` : "Bend family news.";
+  }
   if (p.kind === "mashup")
     return "Each place and the park beside it, with a link to each.";
   if (p.kind === "at_home")
@@ -423,6 +428,59 @@ function AtHome({ post }: { post: PublicPost }) {
   );
 }
 
+/**
+ * Bend family news: the story in our words, its date and town, and the
+ * primary source's own page (the link the post's "link in bio" promises).
+ */
+function BendNews({ post }: { post: PublicPost }) {
+  const v = newsView(post.spec, post.slotDate);
+  if (!v) return null;
+  return (
+    <article className="doodle-box flex flex-col gap-3 px-4 py-4">
+      <p className="flex flex-wrap items-center gap-2 font-hand text-lg">
+        {v.isNew ? (
+          <span className="rounded-md border-2 border-crayon-red px-2 text-crayon-red">
+            Just in
+          </span>
+        ) : null}
+        {v.when ? (
+          <span className="chip">
+            <Icon name="calendar" size={18} /> {v.when}
+          </span>
+        ) : null}
+        <span className="chip">
+          <Icon name="pin" size={18} /> {v.town}
+        </span>
+      </p>
+      <p className="text-lg leading-snug">{v.what}</p>
+      {v.details.map((d, i) => (
+        <section key={i} className="flex flex-col gap-1">
+          <h2 className="font-hand text-2xl">{d.title}</h2>
+          <ul className="flex list-disc flex-col gap-1 pl-6 leading-snug">
+            {d.points.map((p, j) => (
+              <li key={j}>{p}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-sm text-ink-soft">
+        Source: {v.source.name}
+        {v.checked ? ` · ${v.checked}` : ""}. Plans change, so check with them
+        before you go.
+      </p>
+      <a
+        href={v.source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-social="source"
+        className="crayon-btn wax min-h-12 self-stretch bg-crayon-yellow text-xl"
+      >
+        {v.source.label} <Icon name="arrow_right" size={22} />
+      </a>
+    </article>
+  );
+}
+
 async function Post({ params, searchParams }: Props) {
   const raw = (await params).id;
   const post = await load(raw);
@@ -443,6 +501,8 @@ async function Post({ params, searchParams }: Props) {
           <Unpack post={post} from={carryFrom((await searchParams).from)} />
         ) : post.kind === "mashup" ? (
           <Mashup post={post} from={carryFrom((await searchParams).from)} />
+        ) : post.kind === "bend_news" ? (
+          <BendNews post={post} />
         ) : (
           <AtHome post={post} />
         )}

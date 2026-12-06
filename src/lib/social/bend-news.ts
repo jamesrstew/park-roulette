@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { monthDay, shortDate } from "@/lib/events/model";
 import { addDays, daysBetween } from "@/lib/news/time";
-import { blockedLink, normalizeText } from "@/lib/news/validate";
 import {
-  newsCoverFit,
-  newsFits,
-  newsSizes,
+  blockedLink,
+  normalizeText,
+  quoteHasPrice,
+  quoteHasTime,
+} from "@/lib/news/validate";
+import {
+  detailFits,
+  detailSizes,
+  sourceLine,
+  teaserFit,
 } from "@/components/social/news-fit";
 import type { NewsFacts, NewsItem, NewsWhen } from "./bend-news-types";
 import { sentencesOf, slideAlt, spanText } from "./compose";
@@ -15,18 +21,29 @@ import {
   HASHTAGS,
   MAX_HASHTAGS,
   OVERLAP_LIMIT,
+  type PostKind,
   type PostSpec,
   type SlideSpec,
   SENTENCE_MAX_WORDS,
 } from "./model";
 import {
+  bannedTopic,
+  changeWords,
+  factsProblem,
+  MONTH_WORDS,
+  whenDays,
+} from "./news-facts";
+import { mainHash } from "./news-page";
+import {
   exclamationProblem,
   longSentences,
   overlap,
-  strayNames,
   textProblems,
+  trigrams,
   voiceProblems,
 } from "./validate";
+
+export { bannedTopic, quotePrintsDate, whenDays } from "./news-facts";
 
 /**
  * Bend family news: Monday's news-desk carousel for @park_roulette (James,
@@ -35,32 +52,58 @@ import {
  * (.claude/commands/bend-news.md) reads them, finds each story on its
  * primary source (the city, the parks district, the schools, the county,
  * the library, ODOT, the venue's own site), and hands in our own words
- * with verbatim quotes from that page. This module holds the rules, the
- * pure checks and the composer; bend-news-store.ts fetches the pages,
- * stores the post and re-checks every item before it goes out.
+ * with verbatim quotes from that page's main content. This module holds
+ * the rules, the checks and the composer (news-facts.ts holds what a
+ * page must show, news-page.ts reads a page); bend-news-store.ts fetches
+ * the pages, stores the post and re-checks every item before it goes out.
  *
  * Pure: no database or network (the fetcher comes in through `deps`).
  */
 
 // --- The shape --------------------------------------------------------------
 
-/** Items in a post: fewer, and the week is skipped; more is a newspaper. */
-export const NEWS_MIN = 3;
-export const NEWS_MAX = 5;
-/** "Lead with Bend": at least this many Bend items, always first. */
-export const NEWS_BEND_MIN = 2;
-/** "Just in" only when the source published it this recently (days, ~48 h). */
+/**
+ * One story a post (James, December 2026: "1 story at a time, first slide
+ * being a teaser and 1-2 more slides with more details"), plus up to 3
+ * backups the publisher tries, in order, if the story no longer holds on
+ * Monday morning.
+ */
+export const BACKUPS_MAX = 3;
+/** Detail slides after the teaser. */
+export const DETAILS_MIN = 1;
+export const DETAILS_MAX = 2;
+/** A detail slide: its heading, and 1 to 3 points. */
+export const DETAIL_TITLE_MAX = 36;
+export const POINT_MAX = 80;
+/** A detail slide's points together (so 3 long ones still read big). */
+export const POINTS_TOTAL = 180;
+export const POINTS_MAX = 3;
+/** The hero headline: a scroll-stopper, 8 words at most. */
+export const HEADLINE_WORDS_MAX = 8;
+/**
+ * "Lead with Bend": a story is a Bend story, or a county- or region-wide
+ * one that includes Bend ("Bend and nearby"). Another town's own news is
+ * a follow-up (a "Bend and Redmond" masthead on one Redmond story reads
+ * as a stretch).
+ */
+export const STORY_TOWNS = ["Bend", "Deschutes County", "Central Oregon"];
+/** "Just in" when the page says it was published this recently (days, ~48 h). */
 export const NEW_DAYS = 2;
 /** A news item isn't repeated for this many weeks (same page and date). */
 export const NEWS_REPEAT_WEEKS = 4;
 /** Words we may share in a row with a tip issue or the source page. */
 export const COPY_RUN = 6;
+/** Words a short headline may share in a row with a tip's subject line. */
+export const SUBJECT_RUN = 4;
 /** Dates may be this far out (days). */
 export const NEWS_AHEAD_DAYS = 90;
 /** A "starts" date may be this far back ("Since Dec 1"). */
 export const STARTED_BACK_DAYS = 14;
 /** Tip issues compared for copying (days back). */
 export const TIP_DAYS = 14;
+/** Headlines this alike (trigram overlap, or word sets when short) repeat. */
+export const HEADLINE_REPEAT = 0.5;
+export const HEADLINE_WORDS_REPEAT = 0.6;
 
 export const HEADLINE_MAX = 48;
 export const WHAT_MAX = 130;
@@ -243,9 +286,18 @@ export function sourceFor(
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const Https = z.url({ protocol: /^https$/, error: "Use an https link" });
 const Words = (max: number, min = 1) => z.string().trim().min(min).max(max);
+/** A clock time as the chip prints it: "6 am", "10:30 am", "noon". */
+const Time = z
+  .string()
+  .regex(/^(noon|(1[0-2]|[1-9])(:[0-5]\d)? (am|pm))$/, 'Like "6 am" or "noon"');
 
 export const NewsWhenSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(["on", "starts", "by"]), from: Day }),
+  z.strictObject({
+    kind: z.enum(["on", "starts", "by"]),
+    from: Day,
+    /** Printed in a quote; the chip says "Tue, Dec 8 · 6 am". */
+    time: Time.optional(),
+  }),
   z.strictObject({ kind: z.literal("until"), to: Day }),
   z.strictObject({ kind: z.literal("range"), from: Day, to: Day }),
   z.strictObject({ kind: z.literal("as_of") }),
@@ -254,19 +306,34 @@ export const NewsWhenSchema = z.discriminatedUnion("kind", [
 export const NewsItemDraft = z.strictObject({
   topic: z.enum(TOPIC_IDS),
   town: z.enum(NEWS_TOWNS),
-  /** Our words: what happened, as a short headline. */
+  /** Our words: the teaser's hero headline, 8 words at most. */
   headline: Words(HEADLINE_MAX, 12),
-  /** Our words: what it means for families, 1 or 2 short sentences. */
+  /** Our words: what it means for families (the caption's facts). */
   what: Words(WHAT_MAX, 20),
+  /** The 1 or 2 detail slides, in our words, every fact from the quotes. */
+  details: z
+    .array(
+      z.strictObject({
+        title: Words(DETAIL_TITLE_MAX, 6),
+        points: z
+          .array(Words(POINT_MAX, 8))
+          .min(1)
+          .max(POINTS_MAX)
+          .refine(
+            (p) => p.join("").length <= POINTS_TOTAL,
+            `${POINTS_TOTAL} characters at most, all points together`,
+          ),
+      }),
+    )
+    .min(DETAILS_MIN)
+    .max(DETAILS_MAX),
   when: NewsWhenSchema,
   source: z.strictObject({
     /** The primary page (NEWS_SOURCES or a catalog venue's own site). */
     url: Https,
-    /** Verbatim from that page: the facts, and every date `when` names. */
+    /** Verbatim from the page's main content: the facts and every date. */
     quotes: z.array(Words(300, 20)).min(1).max(3),
   }),
-  /** When the source published it (only for "Just in"): the day, proven. */
-  published: z.strictObject({ day: Day, quote: Words(300, 8) }).optional(),
   /** The inbox issue that tipped us off ("issue:<id>"). Never shown. */
   tip: z
     .string()
@@ -279,7 +346,10 @@ export const BendNewsDraft = z.strictObject({
   type: z.literal("bend_news"),
   /** The Monday the post goes out. */
   week_of: Day,
-  items: z.array(NewsItemDraft).min(NEWS_MIN).max(NEWS_MAX),
+  /** The week's one story. */
+  story: NewsItemDraft,
+  /** Up to 3 more, in order: tried if the story no longer holds Monday. */
+  backups: z.array(NewsItemDraft).max(BACKUPS_MAX).default([]),
   hashtags: z
     .array(z.string())
     .max(MAX_HASHTAGS, `At most ${MAX_HASHTAGS} hashtags`)
@@ -289,89 +359,127 @@ export type BendNewsDraft = z.infer<typeof BendNewsDraft>;
 
 // --- Words ---------------------------------------------------------------------
 
-/** Topics we never post, in our words or in the quotes we stand on. */
-export const BANNED_TOPICS: [RegExp, string][] = [
-  [
-    /\b(arrest\w*|police|sheriff'?s?|deput(y|ies)|suspects?|crimes?|criminal\w*|theft|thie(f|ves)|burglar\w*|robber(y|ies)|shootings?|stabb\w*|assault\w*|homicides?|murder\w*|vandal\w*|jail\w*|indict\w*|lawsuits?|sued|charged with)\b/i,
-    "crime or courts",
-  ],
-  [
-    /\b(died|dies|death\w*|dead|killed|fatal\w*|tragic\w*|traged(y|ies)|drown\w*|obituar\w*|memorial service|funerals?|missing (child|children|person|boy|girl|teen|hiker))\b/i,
-    "death or tragedy",
-  ],
-  [
-    /\b(crash\w*|collisions?|wreck\w*|injur\w*|accidents?|hospitali[sz]ed|rescued?)\b/i,
-    "accidents",
-  ],
-  [
-    /\b(elections?|ballots?|vot(e|es|ed|ing|ers?)|candidates?|campaign\w*|recall|protest\w*|rally|rallies|republican\w*|democrat\w*|partisan|levy|bond measure|measure \d+)\b/i,
-    "politics",
-  ],
-  [
-    /\b(lockdowns?|threat\w*|shelter in place|evacuat\w*|bomb\w*|weapons?|guns?)\b/i,
-    "threats or emergencies",
-  ],
-];
-
-export function bannedTopic(text: string): string | null {
-  for (const [re, what] of BANNED_TOPICS) {
-    const m = re.exec(text);
-    if (m) return `${what} ("${m[0]}")`;
-  }
-  return null;
-}
-
 /** Words that make a capitalized run a place or organization, not a person. */
 const PLACE_WORDS = new Set(
-  `park parks library libraries school schools center centre pavilion trail trails street st road rd avenue ave way lane drive dr district county city museum pool rink hill butte lake river creek elementary middle high academy department recreation rec mountain mt mount forest national state oregon bridge field fields plaza square hall garden gardens community fitness aquatic aquatics swim stadium campus ranch resort nature highway hwy odot us sno-park nordic lodge loop the and of at la public central downtown east west north south snow skate`.split(
+  `park parks library libraries school schools center centre pavilion trail trails street st road rd avenue ave way lane drive dr district county city museum pool rink hill butte lake river creek elementary middle high academy department recreation rec mountain mt mount forest national state oregon bridge field fields plaza square hall garden gardens community fitness aquatic aquatics swim stadium campus ranch resort nature highway hwy us sno-park nordic lodge loop the and of at la public central downtown east west north south snow skate hub club league team program programs pass sports`.split(
     " ",
   ),
 );
-const MONTHS =
-  /^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?$/i;
-const WEEKDAYS = /^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?$/i;
+/** Names our news may use that no place word explains. */
+const NAME_ALLOW = new Set(
+  "bprd odot raprd sharc aqi tripcheck santa lego".split(" "),
+);
+const MONTH_WORD = new RegExp(`^(${MONTH_WORDS.join("|")})\\.?$`, "i");
+const WEEKDAY_WORD =
+  /^(mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\.?$/i;
 
 /**
- * A run of capitalized words that reads like a person's name ("Ken
- * Lehto"): two or more of its words aren't place, town, month or weekday
- * words. Our news never names private people.
+ * Everyday words that may open a sentence (capitalized there, but not a
+ * name). A sentence's first word must be one of these, a word the quotes
+ * or our words also use in lowercase, or a place, town, month or weekday.
  */
-export function personLike(text: string): string[] {
-  const out: string[] = [];
-  const townWords = new Set(
-    PLACE_TOWNS.flatMap((t) => t.toLowerCase().split(/[\s-]+/)),
+const COMMON = new Set(
+  `log join see find call visit read save look ask apply book reserve carry leave bring pack arrive wear dress pick expect give keep make use watch wait stay skip come meet grab head go got get set rent buy pay print enter follow ride hike sled what what's how who where why designs a an the this that these those it its it's there here they their you your we our all any both each every some no not one two three four five six seven eight nine ten first last next new now more most less few many much and but or so if when while after before until since because as at by for from in into of on to with without about over under up down out off again also just only even still yet then than very too please plan plans bring check get go head take try walk bike drive park ride swim skate sign sign-ups sign-up registration register classes class lessons lesson camps camp kids kid families family parents youth teens little littles toddlers babies designs design building build work crews crew construction public drop-in drop rental rentals free admission tickets ticket doors hours hours. open opens opening closed closes closing reopens starts start begins begin runs run ends end winter spring summer fall autumn snow ice weather roads road trail trails paths path parking lot lots story stories music songs games art crafts books library school schools no-school break holidays holiday days day week weekend tonight today tomorrow morning afternoon evening programs program sessions session spots space seats signups enrollment applications`.split(
+    " ",
+  ),
+);
+
+const cleanWord = (raw: string) =>
+  raw
+    .replace(/[‘’]/g, "'")
+    .replace(/^[^A-Za-z&]+|[^A-Za-z.]+$/g, "")
+    .replace(/'s$/, "");
+
+function townWordSet(): Set<string> {
+  return new Set(PLACE_TOWNS.flatMap((t) => t.toLowerCase().split(/[\s-]+/)));
+}
+
+/** A word that explains itself: a place word, a town, a month or weekday, an allowed name. */
+function knownWord(w: string, extra: ReadonlySet<string>): boolean {
+  const l = w.toLowerCase().replace(/\.$/, "");
+  const towns = townWordSet();
+  return (
+    PLACE_WORDS.has(l) ||
+    towns.has(l) ||
+    l.split("-").every((p) => towns.has(p) || PLACE_WORDS.has(p)) ||
+    MONTH_WORD.test(w) ||
+    WEEKDAY_WORD.test(w) ||
+    NAME_ALLOW.has(l) ||
+    extra.has(l)
   );
-  const words = text.replace(/[‘’]/g, "'").split(/\s+/);
-  let run: string[] = [];
-  const flush = () => {
-    const named = run.filter((w) => {
-      const l = w.toLowerCase().replace(/[^a-z-]/g, "");
-      return (
-        l &&
-        !PLACE_WORDS.has(l) &&
-        !townWords.has(l) &&
-        !l.split("-").every((p) => townWords.has(p) || PLACE_WORDS.has(p)) &&
-        !MONTHS.test(w) &&
-        !WEEKDAYS.test(w)
+}
+
+/**
+ * Words that read like a person's name. Every run of capitalized words
+ * must hold a place or organization word ("Harmon Park", "The Pavilion"),
+ * or be only towns, months, weekdays, the source's own name and a few
+ * known names. A sentence's first word must also be an everyday word, or
+ * one the quotes use in lowercase ("Kebler cuts the ribbon" is refused,
+ * even when the page names Kebler).
+ */
+export function nameProblems(
+  ours: string,
+  {
+    sourceName = "",
+    quotes = [],
+  }: { sourceName?: string; quotes?: readonly string[] } = {},
+): string[] {
+  const out: string[] = [];
+  const own = new Set(
+    sourceName
+      .toLowerCase()
+      .split(/[\s&-]+/)
+      .filter(Boolean),
+  );
+  const lower = new Set(
+    `${quotes.join(" ")} ${ours}`
+      .split(/\s+/)
+      .map(cleanWord)
+      .filter((w) => /^[a-z]/.test(w))
+      .map((w) => w.toLowerCase()),
+  );
+  for (const sentence of sentencesOf(ours)) {
+    const words = sentence.split(/\s+/);
+    let run: string[] = [];
+    const flush = () => {
+      if (!run.length) return;
+      const named = run.filter((w) => w !== "&" && !knownWord(w, own));
+      const hasPlace = run.some((w) =>
+        PLACE_WORDS.has(w.toLowerCase().replace(/\.$/, "")),
       );
-    });
-    if (named.length >= 2) out.push(run.join(" "));
-    run = [];
-  };
-  for (const raw of words) {
-    const w = raw.replace(/^[^A-Za-z&]+|[^A-Za-z.]+$/g, "").replace(/'s$/, "");
-    if (w === "&") {
-      if (run.length) run.push(w);
-      continue;
-    }
-    if (/^[A-Z]/.test(w)) {
+      if (named.length && !(hasPlace && named.length < 2))
+        out.push(run.join(" ").replace(/\.$/, ""));
+      run = [];
+    };
+    words.forEach((raw, i) => {
+      const w = cleanWord(raw);
+      if (w === "&") {
+        if (run.length) run.push(w);
+        return;
+      }
+      if (!/^[A-Z]/.test(w)) return flush();
+      if (i === 0) {
+        // The sentence's first word: an everyday word stands alone.
+        const l = w.toLowerCase();
+        // Everyday word shapes too: "Getting", "Planned", "Usually".
+        if (
+          COMMON.has(l) ||
+          lower.has(l) ||
+          /(ing|ed|ly|tion|ment|ness)$/.test(l)
+        )
+          return;
+      }
       run.push(w);
-      // A comma, period or colon after the word ends the run.
       if (/[,.:;!?)]$/.test(raw) && !/^(Mt|St|Dr)\.$/.test(raw)) flush();
-    } else flush();
+    });
+    flush();
   }
-  flush();
-  return out.filter((r) => r.split(" ").length >= 2);
+  return [...new Set(out)];
+}
+
+/** @deprecated name kept for tests: runs of two or more name-like words. */
+export function personLike(text: string): string[] {
+  return nameProblems(text).filter((r) => r.split(" ").length >= 2);
 }
 
 /** The district's name has two towns in it; it's not a claim about them. */
@@ -412,71 +520,54 @@ export function sharedRun(
   return null;
 }
 
-const MONTH_RE = [
-  "jan",
-  "feb",
-  "mar",
-  "apr",
-  "may",
-  "jun",
-  "jul",
-  "aug",
-  "sep",
-  "oct",
-  "nov",
-  "dec",
-];
+const STOP = new Set(
+  "a an the is are at on in of to for and or with its it by from".split(" "),
+);
 
 /**
- * Does a quote print this date: its month and day ("Dec. 8", "December
- * 21", "12/8", "2026-12-08")? A weekday alone isn't enough.
+ * Are two headlines the same news? Trigram overlap, or for short ones
+ * (fewer than 3 trigrams) their content words.
  */
-export function quotePrintsDate(quote: string, date: string): boolean {
-  const q = normalizeText(quote).toLowerCase();
-  const [, m, d] = date.split("-").map(Number);
-  if (new RegExp(`\\b${MONTH_RE[m - 1]}[a-z]*\\.?\\s+${d}(?!\\d)`).test(q))
-    return true;
-  if (new RegExp(`(^|[^\\d/])${m}/${d}(?![\\d])`).test(q)) return true;
-  return q.includes(date);
+export function sameHeadline(a: string, b: string): boolean {
+  if (trigrams(a).size >= 3 && trigrams(b).size >= 3)
+    return overlap(a, b) >= HEADLINE_REPEAT;
+  const set = (s: string) => new Set(lowerWords(s).filter((w) => !STOP.has(w)));
+  const x = set(a);
+  const y = set(b);
+  if (!x.size || !y.size) return false;
+  let shared = 0;
+  for (const w of x) if (y.has(w)) shared++;
+  return shared / (x.size + y.size - shared) >= HEADLINE_WORDS_REPEAT;
 }
 
-/** The days `when` names. */
-export function whenDays(w: NewsWhen): string[] {
-  switch (w.kind) {
-    case "on":
-    case "starts":
-    case "by":
-      return [w.from];
-    case "until":
-      return [w.to];
-    case "range":
-      return [w.from, w.to];
-    case "as_of":
-      return [];
-  }
-}
-
-/** The date chip: "Tue, Dec 8", "Dec 21 to Jan 1", "As of Dec 7". */
+/** The date chip: "Tue, Dec 8 · 6 am", "Dec 21 to Jan 1"; "" for "as of". */
 export function whenLabel(w: NewsWhen, slotDate: string): string {
+  const at = (s: string) => ("time" in w && w.time ? `${s} · ${w.time}` : s);
   switch (w.kind) {
     case "on":
-      return shortDate(w.from);
+      return at(shortDate(w.from));
     case "starts":
-      return w.from > slotDate
-        ? `Starts ${shortDate(w.from)}`
-        : w.from === slotDate
-          ? "Starts today"
-          : `Since ${monthDay(w.from)}`;
+      return at(
+        w.from > slotDate
+          ? `Starts ${shortDate(w.from)}`
+          : w.from === slotDate
+            ? "Starts today"
+            : `Since ${monthDay(w.from)}`,
+      );
     case "by":
-      return `By ${shortDate(w.from)}`;
+      return at(`By ${shortDate(w.from)}`);
     case "until":
       return `Through ${shortDate(w.to)}`;
     case "range":
       return spanText(w.from, w.to);
     case "as_of":
-      return `As of ${monthDay(slotDate)}`;
+      return "";
   }
 }
+
+/** "checked Dec 7": an "as of" item's date, on its source line. */
+export const checkedLabel = (slotDate: string) =>
+  `checked ${monthDay(slotDate)}`;
 
 /** Is the date still worth posting on `day` (null) or why not? */
 export function whenProblem(w: NewsWhen, day: string): string | null {
@@ -503,23 +594,33 @@ export function whenProblem(w: NewsWhen, day: string): string | null {
 
 /**
  * Problems with the words of one item (the routine fixes these; the post
- * isn't stored while any is left). `quotes` and `sourceName` ground the
- * capitalized words.
+ * isn't stored while any is left).
  */
 export function itemWordProblems(
   it: NewsItemDraft,
   i: number,
   { month, sourceName }: { month: number; sourceName: string | null },
 ): string[] {
-  const label = `items[${i}]`;
-  const ours = `${it.headline}. ${it.what}`;
+  const label = i === 0 ? "story" : `backups[${i - 1}]`;
+  const ours = ourWords(it);
   const out: string[] = [
     ...textProblems(ours, { month, label }),
     ...voiceProblems(ours, label),
     ...longSentences(it.what, `${label}.what`),
+    ...it.details.flatMap((d, j) =>
+      d.points.flatMap((p) => longSentences(p, `${label}.details[${j}]`)),
+    ),
   ];
   if (sentencesOf(it.what).length > 2)
     out.push(`${label}.what: 1 or 2 short sentences.`);
+  if (it.headline.trim().split(/\s+/).length > HEADLINE_WORDS_MAX)
+    out.push(
+      `${label}.headline: ${HEADLINE_WORDS_MAX} words at most (it's the teaser's hero).`,
+    );
+  for (const n of ungroundedNumbers(ours, it.source.quotes))
+    out.push(
+      `${label}: "${n}" isn't in your quotes. Every number, price and time comes from the source's own words.`,
+    );
   if (/[—–]|--/.test(ours))
     out.push(`${label}: no dashes; use a period or a comma.`);
   if (/[.!?]$/.test(it.headline.trim()) && !/\b(Mt|St)\.$/.test(it.headline))
@@ -529,25 +630,21 @@ export function itemWordProblems(
       `${label}: never "breaking". Code marks a truly new item "Just in".`,
     );
   if (/\b(just in|just announced)\b/i.test(ours))
-    out.push(`${label}: code adds "Just in" when the source proves it's new.`);
+    out.push(`${label}: code adds "Just in" when the page says it's new.`);
+  if (/\bupdate[sd]?\b/i.test(ours))
+    out.push(`${label}: no "update" (say what changed).`);
   const banned = bannedTopic(`${ours} ${it.source.quotes.join(" ")}`);
   if (banned)
     out.push(
-      `${label}: ${banned} is never Bend family news (no crime, tragedy, accidents, politics or threats).`,
+      `${label}: ${banned} is never Bend family news (no crime, courts, tragedy, accidents, politics, illness or threats).`,
     );
-  for (const p of personLike(ours))
+  for (const p of nameProblems(ours, {
+    sourceName: sourceName ?? "",
+    quotes: it.source.quotes,
+  }))
     out.push(
-      `${label}: "${p}" reads like a person's name. Never name people; name the place or the organization.`,
+      `${label}: "${p}" reads like a person's name. Never name people; name the place or the organization (capitalize only place names).`,
     );
-  // Every capitalized word: in the quotes, the source's name, a town, a
-  // month or a weekday (the facts come from the page, not from memory).
-  const allowed = new Set(
-    lowerWords(
-      `${it.source.quotes.join(" ")} ${sourceName ?? ""} ${NEWS_TOWNS.join(" ")} monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun ${MONTH_RE.join(" ")} sept`,
-    ),
-  );
-  for (const w of strayNames(ours, allowed))
-    out.push(`${label}: "${w}" isn't in your quotes from the source.`);
   // Towns: our words name only the item's own town.
   for (const t of townsNamed(ours))
     if (t !== it.town)
@@ -558,142 +655,226 @@ export function itemWordProblems(
       );
   if (it.when.kind === "range" && it.when.to <= it.when.from)
     out.push(`${label}.when: a range ends after it starts (one day: "on").`);
+  if (
+    "time" in it.when &&
+    it.when.time &&
+    !it.source.quotes.some((q) =>
+      quoteHasTime(
+        normalizeText(q),
+        it.when.kind !== "as_of" && "time" in it.when ? it.when.time! : "",
+      ),
+    )
+  )
+    out.push(
+      `${label}.when.time: no quote prints ${it.when.time}. Leave the time out, or quote it.`,
+    );
   return out;
+}
+
+const stop = (s: string) =>
+  /[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`;
+
+/** Every word of ours in a story: headline, what, detail titles and points. */
+export function ourWords(it: {
+  headline: string;
+  what: string;
+  details: readonly { title: string; points: readonly string[] }[];
+}): string {
+  return [
+    stop(it.headline),
+    stop(it.what),
+    ...it.details.flatMap((d) => [stop(d.title), ...d.points.map(stop)]),
+  ].join(" ");
+}
+
+/**
+ * Numbers in our words the quotes don't print: prices ("$8" against
+ * "$8.00"), clock times and plain numbers. Every number comes from the
+ * source.
+ */
+export function ungroundedNumbers(
+  ours: string,
+  quotes: readonly string[],
+): string[] {
+  const q = normalizeText(quotes.join(" ")).toLowerCase();
+  const out = new Set<string>();
+  for (const m of ours.matchAll(/\$\s?\d+(?:\.\d{2})?|\d+(?::\d{2})?/g)) {
+    const tok = m[0];
+    if (tok.startsWith("$")) {
+      if (!quoteHasPrice(q, tok)) out.add(tok);
+    } else if (tok.includes(":")) {
+      if (!q.includes(tok)) out.add(tok);
+    } else if (!new RegExp(`(^|[^\\d])${Number(tok)}(?!\\d)`).test(q))
+      out.add(tok);
+  }
+  return [...out];
+}
+
+/** The headline repeats its own date chip ("Tuesday", "Dec 8"): a warning. */
+function restatesDate(it: NewsItemDraft): boolean {
+  const days = whenDays(it.when);
+  if (!days.length) return false;
+  const h = it.headline.toLowerCase();
+  return days.some((d) => {
+    const [, m, dd] = d.split("-").map(Number);
+    const wd = shortDate(d).slice(0, 3).toLowerCase();
+    return (
+      new RegExp(`\\b${wd}[a-z]*\\b`).test(h) ||
+      new RegExp(`\\b(${MONTH_WORDS[m - 1]})\\.?\\s+${dd}\\b`).test(h)
+    );
+  });
 }
 
 // --- Composing ---------------------------------------------------------------
 
 const isBend = (t: string) => t === "Bend";
 
-/** The masthead: "Bend family news", or the towns it really covers. */
-export function newsTitle(towns: readonly string[]): string {
-  const others = [...new Set(towns.filter((t) => !isBend(t)))];
-  if (!others.length) return "Bend family news";
-  if (others.length === 1 && !REGION.includes(others[0] as NewsTown))
-    return `Bend and ${others[0]} family news`;
-  return "Bend and nearby family news";
+/**
+ * The masthead: "Bend family news" for a Bend story; "Bend and nearby
+ * family news" for one the county or the region shares with Bend.
+ */
+export function newsTitle(town: string): string {
+  return isBend(town) ? "Bend family news" : "Bend and nearby family news";
 }
 
-/** Bend items first, the rest in the routine's order. */
-export function bendFirst<T extends { town: string }>(
-  items: readonly T[],
-): T[] {
-  return [
-    ...items.filter((x) => isBend(x.town)),
-    ...items.filter((x) => !isBend(x.town)),
-  ];
-}
+/** The caption's first words: "Bend" or "Bend and nearby". */
+const captionPlace = (town: string) =>
+  isBend(town) ? "Bend" : "Bend and nearby";
 
+/**
+ * Code's words. The close is one block (`line`, `sub`, `cta`, `fine`), so
+ * a later change of where the link goes is a copy swap.
+ */
 export const NEWS_COPY = {
-  ticker: "Checked with each source",
-  fine: "We check every item with its source the morning it posts. Plans change, so check with them before you go.",
-  close:
+  fine: "Checked with its source the morning it posts. Plans change, so check before you go.",
+  captionClose:
     "Every Thursday we send the weekend forecast and one good plan. It's free.",
-  ctaLine: "Bend family news, every Monday",
-  cta: COPY.bio,
+  captionLink: "Link in bio for the source.",
+  close: {
+    line: "Details and the source link: link in bio.",
+    sub: "Free Thursday email: the weekend plan.",
+    cta: COPY.bio,
+    fine: "Checked with its source the morning it posts.",
+  },
   justIn: "Just in",
 } as const;
 
-const endStop = (s: string) =>
-  /[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`;
-
-/** The carousel: the news cover, one slide per item, the close. */
+/**
+ * The carousel: the teaser (slide 1), the 1 or 2 detail slides, the
+ * close. `backups` ride along in the facts for the Monday re-check.
+ */
 export function composeBendNews(
-  items: readonly NewsItem[],
+  story: NewsItem,
   {
     slotDate,
     hashtags = [...HASHTAGS],
-  }: { slotDate: string; hashtags?: readonly string[] },
+    backups = [],
+  }: {
+    slotDate: string;
+    hashtags?: readonly string[];
+    backups?: readonly NewsItem[];
+  },
 ): PostSpec {
-  const list = bendFirst(items);
-  const title = newsTitle(list.map((x) => x.town));
-  const dateline = `Week of ${monthDay(slotDate)}`;
-  const towns = list.some((x) => !isBend(x.town));
-  const index = list.map((x) => ({
-    headline: x.headline,
-    town: x.town,
-    isNew: x.isNew,
-  }));
-  const cover: SlideSpec = {
-    t: "newscover",
+  const title = newsTitle(story.town);
+  const topic = NEWS_TOPICS[story.topic as NewsTopic];
+  const teaser: SlideSpec = {
+    t: "newsteaser",
     title,
-    dateline,
-    index,
-    ticker: NEWS_COPY.ticker,
-    size: newsCoverFit(title, index, towns).size,
+    headline: story.headline,
+    topic: topic?.label ?? "News",
+    icon: topic?.icon ?? "heads_up",
+    when: story.whenLabel,
+    town: story.town,
+    isNew: story.isNew,
+    size: teaserFit(title, story.headline).size,
   };
-  const sizes = newsSizes(
-    list.map((x) => ({
-      headline: x.headline,
-      what: x.what,
-      when: x.whenLabel,
-      town: x.town,
-      source: x.source.name,
-    })),
-  );
-  const n = list.length;
-  const stories: SlideSpec[] = list.map((x, i) => ({
-    t: "news",
+  const checked = story.whenLabel ? undefined : checkedLabel(slotDate);
+  const copies = story.details.map((d) => ({
+    title: d.title,
+    points: d.points,
+    when: story.whenLabel,
+    town: story.town,
+    source: sourceLine(story.source.name, checked),
+  }));
+  const sizes = detailSizes(copies);
+  const details: SlideSpec[] = story.details.map((d, i) => ({
+    t: "newsdetail",
     n: i + 1,
-    of: n,
-    topic: NEWS_TOPICS[x.topic as NewsTopic]?.label ?? "News",
-    icon: NEWS_TOPICS[x.topic as NewsTopic]?.icon ?? "heads_up",
-    town: x.town,
-    headline: x.headline,
-    what: x.what,
-    when: x.whenLabel,
-    source: x.source.name,
-    isNew: x.isNew,
-    headSize: sizes.head,
+    of: story.details.length,
+    title: d.title,
+    points: d.points,
+    when: story.whenLabel,
+    town: story.town,
+    source: story.source.name,
+    ...(checked ? { checked } : {}),
+    titleSize: sizes.title,
     body: sizes.body,
   }));
   const close: SlideSpec = {
     t: "cta",
-    line: NEWS_COPY.ctaLine,
-    cta: NEWS_COPY.cta,
-    // The caption carries the Thursday email; the slide keeps the promise.
-    sub: null,
-    fine: NEWS_COPY.fine,
-    icon: "calendar",
+    line: NEWS_COPY.close.line,
+    cta: NEWS_COPY.close.cta,
+    sub: NEWS_COPY.close.sub,
+    fine: NEWS_COPY.close.fine,
+    icon: "link",
   };
-  const slides = [cover, ...stories, close];
+  const slides = [teaser, ...details, close];
+  const lead = `${captionPlace(story.town)}${story.isNew ? `, ${NEWS_COPY.justIn.toLowerCase()}` : ""}: ${stop(story.headline)}`;
   const caption = [
-    `${title.replace(/^./, (c) => c.toUpperCase())} for the week of ${monthDay(slotDate)}.`,
+    lead,
+    stop(story.what),
+    ...(story.whenLabel ? [`When: ${story.whenLabel}.`] : []),
+    `Source: ${story.source.name}.`,
+    NEWS_COPY.captionLink,
     "",
-    ...list.flatMap((x, i) => [
-      `${i + 1}. ${x.isNew ? `${NEWS_COPY.justIn}: ` : ""}${x.headline}${towns ? ` (${x.town})` : ""}`,
-      `${endStop(x.what)} ${x.whenLabel}. Source: ${x.source.name}.`,
-      "",
-    ]),
     NEWS_COPY.fine,
-    NEWS_COPY.close,
-    NEWS_COPY.cta,
+    NEWS_COPY.captionClose,
     "",
     hashtags.join(" "),
   ].join("\n");
-  const facts: NewsFacts = { title, items: list.map((x) => ({ ...x })) };
+  const facts: NewsFacts = {
+    title,
+    items: [story, ...backups].map((x) => ({ ...x })),
+  };
   return {
     kind: "bend_news",
     size: "feed",
     slides,
     alts: slides.map(slideAlt),
     caption,
-    // Facebook has no bio link: the grid (bend_news has no page of its own).
+    // Facebook has no bio link: its caption links the post's own page
+    // (links.ts fills the pending link with /social/<id>).
     fbCaption: caption.replace(
-      NEWS_COPY.cta,
+      NEWS_COPY.captionLink,
       `${COPY.fbDetails} ${PENDING_POST_LINK}`,
     ),
-    headline: title,
-    modelText: list.map((x) => `${x.headline}. ${x.what}`).join("\n"),
+    headline: story.headline,
+    modelText: ourWords(story),
     facts: { news: facts, parks: [], events: [], venues: [], issue: null },
   };
 }
 
+/**
+ * How many of a post's slides its Story echo draws: a news post echoes
+ * its cover only (seven news frames in a row is a lot of Story).
+ */
+export function echoSlides(kind: PostKind | string, slides: number): number {
+  return kind === "bend_news" ? Math.min(1, slides) : slides;
+}
+
 // --- Validating (with the network through deps) ----------------------------------
 
+/** A primary page as the news checks read it (news-page.ts). */
 export type NewsPage = {
   status: number;
-  text: string;
+  /** Where redirects ended (the source rule holds for it too). */
+  finalUrl?: string;
+  /** The main content only: never menus, headers, footers or sidebars. */
+  main: string;
+  /** The page's headline. */
+  title: string;
+  /** When the page says it was published (its own metadata), or null. */
+  publishedDay?: string | null;
   blocked?: string;
   unreachable?: string;
 };
@@ -712,8 +893,8 @@ export type NewsDeps = {
   venues: readonly VenueSite[];
   /** News items posted in the last NEWS_REPEAT_WEEKS (other slots). */
   recent: readonly RecentNews[];
-  /** The tip issues' text (inbox, last TIP_DAYS days). */
-  tips: readonly { ref: string; text: string }[];
+  /** The tip issues' subject and text (inbox, last TIP_DAYS days). */
+  tips: readonly { ref: string; text: string; subject?: string }[];
   /** Pages the last sent Thursday issue linked or quoted. */
   issueUrls: ReadonlySet<string>;
   /** Kids' events' own pages in the next 10 days (the Tuesday roundup's). */
@@ -748,31 +929,212 @@ export function sameUrl(u: string): string {
 const sameWhen = (a: NewsWhen, b: NewsWhen) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * Is a stored item still true on its page? Null when it holds, else why
- * not: the page gone or walled, a quote no longer on it, a date passed.
- */
-export function itemHolds(
-  it: Pick<NewsItem, "source" | "when">,
-  page: NewsPage | null,
-  day: string,
-): string | null {
+/** A page that can't be read at all, or null. */
+function pageProblem(url: string, page: NewsPage | null): string | null {
   if (!page || page.status === 0)
-    return `${it.source.url} didn't answer${page?.unreachable ? ` (${page.unreachable})` : ""}.`;
-  if (page.status !== 200) return `${it.source.url} answered ${page.status}.`;
-  if (page.blocked) return `${it.source.url} showed a bot check.`;
-  const text = normalizeText(page.text);
-  for (const q of it.source.quotes)
-    if (!text.includes(normalizeText(q)))
-      return `"${q.slice(0, 60)}..." isn't on ${it.source.url} any more.`;
-  return whenProblem(it.when, day);
+    return `${url} didn't answer${page?.unreachable ? ` (${page.unreachable})` : ""}.`;
+  if (page.status !== 200) return `${url} answered ${page.status}.`;
+  if (page.blocked) return `${url} showed a bot check.`;
+  return null;
 }
 
 /**
- * Check a hand-in: every item's words, its primary source (fetched now),
- * its dates and its repeats. Word problems are errors (fix and hand in
- * again); an item whose facts don't hold is cut; the post needs
- * NEWS_MIN items and NEWS_BEND_MIN Bend items after cuts.
+ * Is a stored item still true on today's page? Null when it holds. A page
+ * whose main content is unchanged only needs its date still ahead; a
+ * changed page is checked again in full (news-facts.ts factsProblem), and
+ * any new "postponed", "canceled", "rescheduled", "moved to" or "updated"
+ * near the quotes drops the item.
+ */
+export function recheckItem(
+  it: Pick<NewsItem, "source" | "when" | "topic" | "town" | "page">,
+  page: NewsPage | null,
+  day: string,
+  {
+    slotDate = day,
+    anyTown = false,
+  }: { slotDate?: string; anyTown?: boolean } = {},
+): string | null {
+  const bad = pageProblem(it.source.url, page);
+  if (bad) return bad;
+  const p = page!;
+  const when = whenProblem(it.when, day);
+  if (when) return when;
+  if (it.page && mainHash(p.main) === it.page.hash) return null;
+  const facts = factsProblem(
+    {
+      topic: it.topic,
+      town: it.town,
+      when: it.when,
+      quotes: it.source.quotes,
+      anyTown,
+    },
+    p,
+    slotDate,
+  );
+  if (facts) return `${it.source.url} changed: ${facts}.`;
+  const before = new Set(it.page?.changes ?? []);
+  const fresh = changeWords(p.main, it.source.quotes).filter(
+    (w) => !before.has(w),
+  );
+  if (fresh.length)
+    return `${it.source.url} changed: "${fresh.join('", "')}" is new next to the quotes.`;
+  return null;
+}
+
+/** @deprecated the old name. */
+export const itemHolds = (
+  it: Pick<NewsItem, "source" | "when" | "topic" | "town" | "page">,
+  page: NewsPage | null,
+  day: string,
+) => recheckItem(it, page, day);
+
+/** What one candidate story came to: kept (resolved), or cut with why. */
+type Checked =
+  | { ok: true; item: NewsItem; errors: string[]; warnings: string[] }
+  | { ok: false; cut: string; errors: string[]; warnings: string[] };
+
+/**
+ * One candidate (the story, or a backup): its words, its primary source
+ * (fetched now, read in its main content), its dates and its repeats.
+ * `errors` are word problems the routine must fix; `cut` is a fact that
+ * doesn't hold.
+ */
+export async function checkStory(
+  it: NewsItemDraft,
+  i: number,
+  { slotDate, checkDay }: { slotDate: string; checkDay: string },
+  deps: NewsDeps,
+): Promise<Checked> {
+  const label = i === 0 ? "story" : `backups[${i - 1}]`;
+  const month = Number(slotDate.slice(5, 7));
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const cut = (why: string): Checked => ({
+    ok: false,
+    cut: `${label}: ${why}`,
+    errors,
+    warnings,
+  });
+  const source = sourceFor(it.source.url, deps.venues);
+  errors.push(
+    ...itemWordProblems(it, i, { month, sourceName: source?.name ?? null }),
+  );
+  if (restatesDate(it))
+    warnings.push(
+      `${label}.headline: the date chip already says when; spend the headline on what.`,
+    );
+  const ours = ourWords(it);
+  // Our own words: never a run lifted from a tip issue.
+  for (const tip of deps.tips) {
+    const run =
+      sharedRun(ours, tip.text) ??
+      (tip.subject ? sharedRun(it.headline, tip.subject, SUBJECT_RUN) : null);
+    if (run || overlap(ours, tip.text) >= OVERLAP_LIMIT) {
+      errors.push(
+        `${label}: too close to a newsletter's words${run ? ` ("${run}")` : ""}. Their issues are a tip sheet: write it fresh, in our words.`,
+      );
+      break;
+    }
+  }
+  if (!STORY_TOWNS.includes(it.town))
+    return cut(
+      `a ${it.town} story can't lead Bend family news yet (Bend, or a county- or region-wide story that includes Bend).`,
+    );
+  if (!source)
+    return cut(
+      `${hostOf(it.source.url) || it.source.url} isn't a primary source we accept (the agency, district or venue that runs it; see the plan's sources).`,
+    );
+  if (source.towns !== "any" && !source.towns.includes(it.town))
+    return cut(`${source.name} doesn't speak for ${it.town}.`);
+  // A source for several towns: the quotes must name this one.
+  if (
+    !REGION.includes(it.town) &&
+    (source.towns === "any" || source.towns.length > 1) &&
+    !townsNamed(it.source.quotes.join(" ")).includes(it.town)
+  )
+    return cut(
+      `the quotes from ${source.name} don't name ${it.town}, so it can't be called ${it.town} news.`,
+    );
+  const wp = whenProblem(it.when, slotDate);
+  if (wp) return cut(wp);
+  // Repeats: our recent news, the Thursday email, the events roundup.
+  const u = sameUrl(it.source.url);
+  const again = deps.recent.find(
+    (r) =>
+      (sameUrl(r.url) === u && sameWhen(r.when, it.when)) ||
+      sameHeadline(it.headline, r.headline),
+  );
+  if (again) return cut(`already in Bend family news on ${again.slotDate}.`);
+  if (deps.issueUrls.has(u))
+    return cut("the last Thursday email already told it.");
+  if (deps.eventUrls.has(u))
+    return cut(
+      "it's an event on our listing (Tuesday's roundup has it), not news.",
+    );
+  const page = await deps.fetch(it.source.url).catch(() => null);
+  const bad = pageProblem(it.source.url, page);
+  if (bad) return cut(bad);
+  const p = page!;
+  // Redirects end on the same source (a state site's agency path too).
+  if (p.finalUrl && sourceFor(p.finalUrl, deps.venues)?.name !== source.name)
+    return cut(
+      `${it.source.url} redirects to ${hostOf(p.finalUrl)}${new URL(p.finalUrl).pathname}, which isn't ${source.name}.`,
+    );
+  const facts = factsProblem(
+    {
+      topic: it.topic,
+      town: it.town,
+      when: it.when,
+      quotes: it.source.quotes,
+      anyTown: source.towns === "any",
+    },
+    p,
+    slotDate,
+  );
+  if (facts) return cut(`${facts}.`);
+  const run = sharedRun(ours, p.main);
+  if (run)
+    errors.push(
+      `${label}: "${run}" is the source's own wording. Say it in our words (the quotes carry theirs).`,
+    );
+  // "Just in" only from the page's own publish date.
+  const pub = p.publishedDay ?? null;
+  const isNew = !!pub && pub <= checkDay && pub >= addDays(slotDate, -NEW_DAYS);
+  return {
+    ok: true,
+    errors,
+    warnings,
+    item: {
+      topic: it.topic,
+      town: it.town,
+      headline: it.headline,
+      what: it.what,
+      details: it.details.map((d) => ({
+        title: d.title,
+        points: [...d.points],
+      })),
+      when: it.when,
+      whenLabel: whenLabel(it.when, slotDate),
+      source: {
+        name: source.name,
+        url: it.source.url,
+        quotes: it.source.quotes,
+      },
+      isNew,
+      publishedDay: pub,
+      page: {
+        hash: mainHash(p.main),
+        length: normalizeText(p.main).length,
+        changes: changeWords(p.main, it.source.quotes),
+      },
+    },
+  };
+}
+
+/**
+ * Check a hand-in: the story must hold now (its words, its source, its
+ * dates, its repeats); each backup is checked the same way, and a backup
+ * that doesn't hold is dropped with a warning (the post still goes).
  */
 export async function validateBendNews(
   draft: BendNewsDraft,
@@ -786,7 +1148,6 @@ export async function validateBendNews(
   const errors: string[] = [];
   const warnings: string[] = [];
   const cut: string[] = [];
-  const month = Number(slotDate.slice(5, 7));
   const report = (extra: Partial<NewsReport> = {}): NewsReport => ({
     type: "bend_news",
     slotDate,
@@ -802,179 +1163,72 @@ export async function validateBendNews(
   for (const t of draft.hashtags)
     if (!(HASHTAGS as readonly string[]).includes(t))
       errors.push(`Hashtag ${t} isn't on the list (${HASHTAGS.join(" ")}).`);
-  const urls = draft.items.map((x) => sameUrl(x.source.url));
+  const all = [draft.story, ...draft.backups];
+  const urls = all.map((x) => sameUrl(x.source.url));
   urls.forEach((u, i) => {
     if (urls.indexOf(u) !== i)
       errors.push(
-        `items[${i}]: the same page as items[${urls.indexOf(u)}]; one item per page.`,
+        `${i ? `backups[${i - 1}]` : "story"}: the same page as another candidate; one story per page.`,
       );
   });
-  const ex = exclamationProblem(
-    draft.items.flatMap((x) => [x.headline, x.what]),
-  );
+  const ex = exclamationProblem([
+    draft.story.headline,
+    draft.story.what,
+    ...draft.story.details.flatMap((d) => [d.title, ...d.points]),
+  ]);
   if (ex) errors.push(ex);
-
-  const kept: NewsItem[] = [];
-  for (const [i, it] of draft.items.entries()) {
-    const label = `items[${i}]`;
-    const source = sourceFor(it.source.url, deps.venues);
+  const at = { slotDate, checkDay };
+  const story = await checkStory(draft.story, 0, at, deps);
+  errors.push(...story.errors);
+  warnings.push(...story.warnings);
+  if (!story.ok) {
+    cut.push(story.cut);
     errors.push(
-      ...itemWordProblems(it, i, { month, sourceName: source?.name ?? null }),
+      "The story doesn't hold up (see cut). Fix it, or make your best backup the story.",
     );
-    const ours = `${it.headline}. ${it.what}`;
-    // Our own words: never a run lifted from a tip issue.
-    for (const tip of deps.tips) {
-      const run = sharedRun(ours, tip.text);
-      if (run || overlap(ours, tip.text) >= OVERLAP_LIMIT) {
-        errors.push(
-          `${label}: too close to a newsletter's words${run ? ` ("${run}")` : ""}. Their issues are a tip sheet: write it fresh, in our words.`,
-        );
-        break;
-      }
-    }
-    if (!source) {
-      cut.push(
-        `${label}: ${hostOf(it.source.url) || it.source.url} isn't a primary source we accept (the agency, district or venue that runs it; see the plan's sources).`,
-      );
-      continue;
-    }
-    if (source.towns !== "any" && !source.towns.includes(it.town)) {
-      cut.push(`${label}: ${source.name} doesn't speak for ${it.town}.`);
-      continue;
-    }
-    // A source for several towns: the quotes must name this one.
-    const quotes = it.source.quotes.join(" ");
-    if (
-      !REGION.includes(it.town) &&
-      (source.towns === "any" || source.towns.length > 1) &&
-      !townsNamed(quotes).includes(it.town)
-    ) {
-      cut.push(
-        `${label}: the quotes from ${source.name} don't name ${it.town}, so it can't be called ${it.town} news.`,
-      );
-      continue;
-    }
-    const wp = whenProblem(it.when, slotDate);
-    if (wp) {
-      cut.push(`${label}: ${wp}`);
-      continue;
-    }
-    const missing = whenDays(it.when).filter(
-      (d) => !it.source.quotes.some((q) => quotePrintsDate(q, d)),
-    );
-    if (missing.length) {
-      cut.push(
-        `${label}: no quote prints ${missing.join(" and ")} (month and day). Every date needs the source's own words.`,
-      );
-      continue;
-    }
-    // Repeats: our recent news, the Thursday email, the events roundup.
-    const u = sameUrl(it.source.url);
-    const again = deps.recent.find(
-      (r) =>
-        (sameUrl(r.url) === u && sameWhen(r.when, it.when)) ||
-        overlap(it.headline, r.headline) >= 0.5,
-    );
-    if (again) {
-      cut.push(`${label}: already in Bend family news on ${again.slotDate}.`);
-      continue;
-    }
-    if (deps.issueUrls.has(u)) {
-      cut.push(`${label}: the last Thursday email already told it.`);
-      continue;
-    }
-    if (deps.eventUrls.has(u)) {
-      cut.push(
-        `${label}: it's an event on our listing (Tuesday's roundup has it), not news.`,
-      );
-      continue;
-    }
-    const page = await deps.fetch(it.source.url).catch(() => null);
-    const holds = itemHolds(
-      { source: { ...it.source, name: source.name }, when: it.when },
-      page,
-      slotDate,
-    );
-    if (holds) {
-      cut.push(`${label}: ${holds}`);
-      continue;
-    }
-    const run = sharedRun(ours, page!.text);
-    if (run) {
-      errors.push(
-        `${label}: "${run}" is the source's own wording. Say it in our words (the quotes carry theirs).`,
-      );
-      continue;
-    }
-    let isNew = false;
-    if (it.published) {
-      const onPage = normalizeText(page!.text).includes(
-        normalizeText(it.published.quote),
-      );
-      const proven =
-        onPage && quotePrintsDate(it.published.quote, it.published.day);
-      const fresh =
-        it.published.day <= checkDay &&
-        it.published.day >= addDays(slotDate, -NEW_DAYS);
-      if (!proven)
-        warnings.push(
-          `${label}: published.quote isn't on the page with that date, so no "Just in".`,
-        );
-      isNew = proven && fresh;
-    }
-    kept.push({
-      topic: it.topic,
-      town: it.town,
-      headline: it.headline,
-      what: it.what,
-      when: it.when,
-      whenLabel: whenLabel(it.when, slotDate),
-      source: {
-        name: source.name,
-        url: it.source.url,
-        quotes: it.source.quotes,
-      },
-      isNew,
-      ...(it.published ? { published: it.published } : {}),
-    });
+    return report();
   }
-  const shortBy = postProblem(kept);
-  if (shortBy) errors.push(shortBy);
-  if (errors.length) return report({ items: kept });
-  const spec = composeBendNews(kept, { slotDate, hashtags: draft.hashtags });
+  const backups: NewsItem[] = [];
+  for (const [j, b] of draft.backups.entries()) {
+    const r = await checkStory(b, j + 1, at, deps);
+    if (r.ok && !r.errors.length) backups.push(r.item);
+    else
+      warnings.push(
+        `backups[${j}] dropped: ${r.ok ? r.errors.join(" ") : r.cut}`,
+      );
+  }
+  if (errors.length) return report({ items: [story.item, ...backups] });
+  const spec = composeBendNews(story.item, {
+    slotDate,
+    hashtags: draft.hashtags,
+    backups,
+  });
   errors.push(...specProblems(spec));
-  return report({ spec, items: kept });
+  return report({ spec, items: [story.item, ...backups] });
 }
 
-/** Too few items, or too few Bend ones, after cuts: null when it's fine. */
-export function postProblem(items: readonly { town: string }[]): string | null {
-  if (items.length < NEWS_MIN)
-    return `Only ${items.length} item${items.length === 1 ? "" : "s"} held up; Bend family news needs ${NEWS_MIN} or more.`;
-  const bend = items.filter((x) => isBend(x.town)).length;
-  if (bend < NEWS_BEND_MIN)
-    return `Only ${bend} Bend item${bend === 1 ? "" : "s"}; it leads with Bend, so it needs ${NEWS_BEND_MIN} or more.`;
-  return null;
-}
-
-/** The drawn post's limits: every slide fits, the caption's length. */
+/** The drawn post's limits: every slide fits, the caption opens with Bend. */
 export function specProblems(spec: PostSpec): string[] {
   const out: string[] = [];
   for (const s of spec.slides) {
-    if (s.t === "news" && !newsFits(s))
-      out.push(`"${s.headline}": too long to fit its slide; say it shorter.`);
+    if (s.t === "newsteaser" && !teaserFit(s.title, s.headline).fits)
+      out.push(`"${s.headline}": too long for the teaser; say it shorter.`);
+    if (
+      s.t === "newsdetail" &&
+      !detailFits({
+        title: s.title,
+        points: s.points,
+        when: s.when,
+        town: s.town,
+        source: sourceLine(s.source, s.checked),
+      })
+    )
+      out.push(
+        `Detail "${s.title}": too long to fit its slide; fewer or shorter points.`,
+      );
   }
-  const cover = spec.slides[0];
-  if (
-    cover?.t === "newscover" &&
-    !newsCoverFit(
-      cover.title,
-      cover.index,
-      cover.index.some((x) => !isBend(x.town)),
-    ).fits
-  )
-    out.push("The headlines don't all fit the cover; shorten the longest.");
   if ((spec.caption ?? "").length > 2200)
-    out.push("The caption is over 2,200 characters; shorten the items.");
+    out.push("The caption is over 2,200 characters.");
   if (!/^Bend\b/.test(spec.caption ?? ""))
     out.push("The caption must open with Bend.");
   return out;
@@ -983,18 +1237,44 @@ export function specProblems(spec: PostSpec): string[] {
 /** The rules in words, for the plan the routine reads (one source of truth). */
 export function newsRules() {
   return {
-    items: `${NEWS_MIN} to ${NEWS_MAX} items, at least ${NEWS_BEND_MIN} in Bend (code puts Bend first).`,
-    headline: `Our words, ${HEADLINE_MAX} characters at most, no period, no "breaking".`,
-    what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most.`,
+    story: `Exactly one story a post: the week's best Bend family news (or a county- or region-wide story that includes Bend). Add up to ${BACKUPS_MAX} backups, best first: if the story no longer holds Monday morning, code posts the first backup that does.`,
+    headline: `The teaser's hero, our words: ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most, no period, never "breaking", "just in" or "update". Don't restate the date chip's day or date.`,
+    what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's facts).`,
+    details: `${DETAILS_MIN} or ${DETAILS_MAX} detail slides: a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, and what to do ("Sign-ups open at 6 am"). Every number, price and time is printed in your quotes.`,
+    names:
+      "Capitalize only place names. A capitalized word that isn't a place, town, month, weekday or the source's name reads as a person's name and is refused, even when the page uses it.",
     quotes:
-      "1 to 3 quotes copied verbatim from the source page (20 to 300 characters each). Every date in `when` must be printed (month and day) in a quote.",
-    when: "on | starts | by (from), until (to), range (from, to), or as_of (ongoing; code prints today's date).",
-    published: `Only to earn "Just in": the day the source published it and a quote from the page printing that day. Within ${NEW_DAYS} days of the post.`,
-    copying: `Never ${COPY_RUN} words in a row from a newsletter issue or from the source page, and nothing close to a newsletter's wording.`,
+      "1 to 3 quotes copied verbatim from the page's main content (never its menus, header, footer or sidebar), 20 to 300 characters each. At least one is a sentence of 40+ characters. One names the topic (closure: closed or closure; registration: registration or sign-up; and so on). Every date in `when` is printed (month and day) in a quote, and a year printed with it must be that year. An as_of story needs a quote that prints a date or year.",
+    when: 'on | starts | by (from, and an optional time like "6 am" that a quote prints), until (to), range (from, to), or as_of (ongoing; the slides say "checked <Monday>").',
+    just_in: `Code stamps "Just in" only when the page's own metadata (published time, datePublished, a "Posted on" line) says it was published within ${NEW_DAYS} days of the post.`,
+    copying: `Never ${COPY_RUN} words in a row from a newsletter issue or the source page, never ${SUBJECT_RUN} in a row from an issue's subject line in a headline, and nothing whose word overlap with an issue reaches ${OVERLAP_LIMIT}.`,
     towns:
-      "One town per item. Name no other town in its words. A source for several towns (library, county, schools) must name the town in a quote. Never call another town's news Bend.",
+      "Name no other town in its words. A source for several towns (library, county, schools) must name the town in a quote. A statewide source (ODOT, TripCheck, State Parks, the forest) must name a Central Oregon place and no city outside it.",
     banned:
-      "No crime, courts, police, deaths, accidents, politics, threats or emergencies. No people's names.",
-    repeats: `Not in Bend family news in the last ${NEWS_REPEAT_WEEKS} weeks (same page and date), not in the last Thursday email, and not an event on our listing (Tuesday's roundup).`,
+      "No crime, police, courts, deaths, accidents, politics (elections, levies, bonds, school board), illness outbreaks, threats, lockdowns, wildfires or evacuations: not in our words, the quotes, the page's headline, or around the quotes.",
+    repeats: `Not in Bend family news in the last ${NEWS_REPEAT_WEEKS} weeks (same page and date, or the same headline), not in the last Thursday email, and not an event on our listing (Tuesday's roundup).`,
+    recheck:
+      "Every page is read again just before the post goes out. If its main content changed, every rule runs again, and a new postponed, canceled, rescheduled, moved to or updated near your quotes drops the story (then the first backup that holds is posted instead).",
+  };
+}
+
+/** What the post's own page (/social/<id>) shows of its story, or null. */
+export function newsView(spec: PostSpec, slotDate: string) {
+  const it = spec.facts?.news?.items?.[0];
+  if (!it) return null;
+  return {
+    title: spec.facts.news!.title,
+    headline: it.headline,
+    what: it.what,
+    details: it.details ?? [],
+    when: it.whenLabel,
+    checked: it.whenLabel ? null : checkedLabel(slotDate),
+    town: it.town,
+    isNew: it.isNew,
+    source: {
+      name: it.source.name,
+      url: it.source.url,
+      label: `Read it on ${it.source.name}'s site`,
+    },
   };
 }

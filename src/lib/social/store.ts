@@ -116,6 +116,7 @@ import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
+import type { NewsPage } from "./bend-news";
 import {
   DRAW_METHOD,
   fbCaptionFor,
@@ -1880,11 +1881,14 @@ export async function runSocial(
     placesFetch,
     placesBackoffMs,
     forecastFetch,
+    newsFetch,
   }: {
     fetchImpl?: typeof fetch;
     placesFetch?: typeof fetch;
     placesBackoffMs?: number;
     forecastFetch?: typeof fetch;
+    /** Bend family news's page reader (tests stub it). */
+    newsFetch?: (url: string) => Promise<NewsPage>;
   } = {},
 ): Promise<RunResult> {
   const settings = await getSocialSettings();
@@ -1918,11 +1922,13 @@ export async function runSocial(
           everyMinutes: 6 * 60,
         });
       }
-    if (wd === 1)
-      // Bend family news is handed in by the Sunday news routine: when
-      // nothing came, James hears once.
+    if (wd === 0 || wd === 1)
+      // Bend family news is handed in by the Sunday news routine: nothing
+      // queued by Sunday 9 pm, or nothing at Monday's slot, and James hears.
       await import("./bend-news-store")
-        .then((m) => m.bendNewsMissing(now))
+        .then((m) =>
+          wd === 0 ? m.bendNewsTomorrow(now) : m.bendNewsMissing(now),
+        )
         .then((r) => notes.push(`bend_news: ${r}`))
         .catch((e) =>
           notes.push(`bend_news: failed (${(e as Error).message})`),
@@ -2096,7 +2102,7 @@ export async function runSocial(
         if (post.kind === "bend_news") {
           // Bend family news: its switch, then every item's page again.
           const held = await import("./bend-news-store")
-            .then((m) => m.bendNewsGate(post, now))
+            .then((m) => m.bendNewsGate(post, now, newsFetch))
             .catch((e) => {
               tell(
                 post,

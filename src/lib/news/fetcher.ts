@@ -413,10 +413,23 @@ export const fetchPage: Fetcher = async (start, domains) => {
   return first;
 };
 
+/**
+ * A page with its raw HTML too (same rules as fetchPage), for readers that
+ * need the page's structure: Bend family news keeps only the main content
+ * (lib/social/news-page.ts). Pages only, never a data URL.
+ */
+export async function fetchPageHtml(
+  start: string,
+  domains: readonly string[],
+): ReturnType<Fetcher> {
+  return fetchOnce(start, domains, false, true);
+}
+
 async function fetchOnce(
   start: string,
   domains: readonly string[],
   data: boolean,
+  keepHtml = false,
 ): ReturnType<Fetcher> {
   let got: Awaited<ReturnType<typeof safeFetch>>;
   try {
@@ -465,5 +478,6 @@ async function fetchOnce(
     contentType,
     ...(wall ? { blocked: wall, blockedKind: "bot_check" as const } : {}),
     ...(records ? { data: records } : {}),
+    ...(keepHtml && res.ok && !machine && !wall ? { html } : {}),
   };
 }

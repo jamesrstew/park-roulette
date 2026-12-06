@@ -1,43 +1,97 @@
 import { CONTENT, lines, SPACE, textWidth } from "./fit";
 
 /**
- * Will Bend family news fit? Conservative estimates for the news cover
- * and the story slides (NewsSlides.tsx), in the same Gochi Hand metrics
- * as fit.ts, so each post picks the largest type that fits and tests can
- * prove the longest allowed copy never overflows the 4:5 card. Pure.
+ * Will Bend family news fit? Conservative estimates for the teaser (slide
+ * 1) and the detail slides (NewsSlides.tsx), in the same Gochi Hand
+ * metrics as fit.ts, so each post picks the largest type that fits and
+ * tests can prove the longest allowed copy never overflows the 4:5 card.
+ * Pure.
  */
 
-export const NEWS = {
-  /** Headline and body type, stepped down together. */
-  head: [104, 96, 88, 80, 74, 68],
-  body: [58, 54, 50, 47, 44, 42],
-  headLine: 1.08,
+// --- Slide 1: the teaser --------------------------------------------------------
+
+export const TEASER = {
+  /** "Bend", the masthead's big word, and the rest of the masthead. */
+  bend: 132,
+  rest: 60,
+  /** The double crayon rule under the masthead. */
+  rule: 34,
+  /** The hero headline, largest first. */
+  head: [152, 144, 136, 128, 120, 112, 104, 96, 88],
+  headLine: 1.06,
+  /** The foot row: the date chip and the stamp beside the big icon. */
+  foot: 220,
+  icon: 210,
+} as const;
+
+/** The masthead after "Bend": "family news", "and nearby family news". */
+export function mastheadRest(title: string): string {
+  return title.replace(/^Bend\s*/, "");
+}
+
+/** The masthead's height: "Bend" and the rest beside it, wrapping under. */
+export function mastheadHeight(title: string): number {
+  const rest = mastheadRest(title);
+  const bendW = textWidth("Bend", TEASER.bend) + SPACE.m;
+  const restLines = lines(rest, TEASER.rest, CONTENT.width - bendW);
+  return Math.max(TEASER.bend * 1.05, restLines * TEASER.rest * 1.1 + 30);
+}
+
+export function teaserHeight(title: string, headline: string, size: number) {
+  return (
+    mastheadHeight(title) +
+    TEASER.rule +
+    SPACE.l +
+    lines(headline, size, CONTENT.width) * size * TEASER.headLine +
+    SPACE.l +
+    TEASER.foot
+  );
+}
+
+/** The hero's type: the largest at which the teaser fits. */
+export function teaserFit(
+  title: string,
+  headline: string,
+  height: number = CONTENT.height,
+): { size: number; fits: boolean } {
+  for (const size of TEASER.head)
+    if (teaserHeight(title, headline, size) <= height)
+      return { size, fits: true };
+  return { size: TEASER.head[TEASER.head.length - 1], fits: false };
+}
+
+// --- The detail slides ------------------------------------------------------------
+
+export const DETAIL = {
+  title: [92, 86, 80, 74, 68],
+  body: [60, 57, 54, 51, 48, 45],
+  titleLine: 1.06,
   bodyLine: 1.22,
-  /** The top row: number blob, topic label, stamp. */
-  top: 112,
-  /** The scribble under the headline (with its margin). */
+  /** A point's dot column. */
+  dot: 44,
+  /** The top row: number, label. */
+  top: 96,
   scribble: 38,
   chip: 46,
-  /** A chip's height: its type, padding and border. */
   chipH: 46 * 1.25 + 16 + 10,
   source: 40,
-  /** The date chip's icon and gap, and a chip's side padding and border. */
   chipIcon: 46 + 12,
   chipPad: 22 * 2 + 10,
 } as const;
 
-export type NewsCopy = {
-  headline: string;
-  what: string;
+export type DetailCopy = {
+  title: string;
+  points: readonly string[];
   when: string;
   town: string;
+  /** The whole source line ("Source: ... · checked Dec 7"). */
   source: string;
 };
 
 /** "Source: Bend Park & Recreation District". */
-export const sourceLine = (name: string) => `Source: ${name}`;
+export const sourceLine = (name: string, checked?: string) =>
+  `Source: ${name}${checked ? ` · ${checked}` : ""}`;
 
-/** Rows the chips wrap to in this width. */
 function chipRows(chips: number[], width: number): number {
   let rows = 1;
   let cur = 0;
@@ -52,147 +106,66 @@ function chipRows(chips: number[], width: number): number {
   return rows;
 }
 
-/** A news slide's estimated height at one step of the ladder. */
-export function newsHeight(
-  s: NewsCopy,
-  head: number,
+export function detailHeight(
+  s: DetailCopy,
+  title: number,
   body: number,
-  width: number = CONTENT.width,
 ): number {
-  const chips = [
-    NEWS.chipIcon + textWidth(s.when, NEWS.chip) + NEWS.chipPad,
-    NEWS.chipIcon + textWidth(s.town, NEWS.chip) + NEWS.chipPad,
-  ];
+  const chips = [s.when, s.town]
+    .filter(Boolean)
+    .map((t) => DETAIL.chipIcon + textWidth(t, DETAIL.chip) + DETAIL.chipPad);
+  const pointsH = s.points.reduce(
+    (h, p) =>
+      h +
+      lines(p, body, CONTENT.width - DETAIL.dot) * body * DETAIL.bodyLine +
+      SPACE.m,
+    0,
+  );
   return (
-    NEWS.top +
+    DETAIL.top +
     SPACE.l +
-    lines(s.headline, head, width) * head * NEWS.headLine +
-    NEWS.scribble +
+    lines(s.title, title, CONTENT.width) * title * DETAIL.titleLine +
+    DETAIL.scribble +
     SPACE.m +
-    lines(s.what, body, width) * body * NEWS.bodyLine +
+    pointsH +
     SPACE.l +
-    chipRows(chips, width) * (NEWS.chipH + SPACE.s) +
+    (chips.length
+      ? chipRows(chips, CONTENT.width) * (DETAIL.chipH + SPACE.s)
+      : 0) +
     SPACE.m +
-    lines(sourceLine(s.source), NEWS.source, width) * NEWS.source * 1.2
+    lines(s.source, DETAIL.source, CONTENT.width) * DETAIL.source * 1.2
   );
 }
 
-/**
- * The ladder step (0 = largest type) at which this slide fits, or the
- * last step when nothing does (validation refuses that copy first).
- */
-export function newsStep(s: NewsCopy, height: number = CONTENT.height): number {
-  for (let i = 0; i < NEWS.head.length; i++)
-    if (newsHeight(s, NEWS.head[i], NEWS.body[i]) <= height) return i;
-  return NEWS.head.length - 1;
+/** The ladder step at which a detail slide fits (the last when none does). */
+export function detailStep(s: DetailCopy, height: number = CONTENT.height) {
+  const n = Math.max(DETAIL.title.length, DETAIL.body.length);
+  for (let i = 0; i < n; i++) {
+    const t = DETAIL.title[Math.min(i, DETAIL.title.length - 1)];
+    const b = DETAIL.body[Math.min(i, DETAIL.body.length - 1)];
+    if (detailHeight(s, t, b) <= height) return i;
+  }
+  return n - 1;
 }
 
-export function newsFits(s: NewsCopy, height: number = CONTENT.height) {
-  const last = NEWS.head.length - 1;
-  return newsHeight(s, NEWS.head[last], NEWS.body[last]) <= height;
-}
-
-/** One size for every story slide of a post: the step the fullest one needs. */
-export function newsSizes(
-  all: readonly NewsCopy[],
-  height: number = CONTENT.height,
-): { head: number; body: number } {
-  const step = Math.max(0, ...all.map((s) => newsStep(s, height)));
-  return { head: NEWS.head[step], body: NEWS.body[step] };
-}
-
-// --- The cover -----------------------------------------------------------------
-
-export const COVER_NEWS = {
-  /** The masthead, largest first. */
-  title: [150, 140, 128, 118, 108, 100, 92, 84],
-  /** The index entries. */
-  entry: [64, 60, 56, 52, 48, 44, 40, 37],
-  entryLine: 1.12,
-  /** The number column, and the space between entries. */
-  numberCol: 64,
-  entryGap: 14,
-  /** The double crayon rule under the masthead. */
-  rule: 34,
-  dateline: 46,
-  /** The ticker band at the foot. */
-  ticker: 96,
-  townChip: 34,
-} as const;
-
-/**
- * The masthead's two lines: the place ("Bend", "Bend and Redmond") over
- * "family news".
- */
-export function mastheadLines(title: string): [string, string] {
-  const m = /^(.*?)\s+(family news)$/i.exec(title);
-  return m ? [m[1], m[2]] : [title, ""];
-}
-
-/** The masthead's type: the largest that keeps each line to one line. */
-export function mastheadSize(title: string): number {
-  const parts = mastheadLines(title).filter(Boolean);
-  for (const size of COVER_NEWS.title)
-    if (parts.every((p) => textWidth(p, size) <= CONTENT.width)) return size;
-  return COVER_NEWS.title[COVER_NEWS.title.length - 1];
-}
-
-export type CoverEntry = { headline: string; town: string; isNew: boolean };
-
-/** An entry's words width: the card less the number and its chips. */
-function entryWidth(e: CoverEntry, towns: boolean): number {
-  const chip = (t: string) => textWidth(t, COVER_NEWS.townChip) + 30 + SPACE.s;
+export function detailFits(s: DetailCopy, height: number = CONTENT.height) {
   return (
-    CONTENT.width -
-    COVER_NEWS.numberCol -
-    // Only another town gets a chip: the masthead already says Bend.
-    (towns && e.town !== "Bend" ? chip(e.town) : 0) -
-    (e.isNew ? chip("Just in") : 0)
+    detailHeight(
+      s,
+      DETAIL.title[DETAIL.title.length - 1],
+      DETAIL.body[DETAIL.body.length - 1],
+    ) <= height
   );
 }
 
-export function coverHeight(
-  title: string,
-  entries: readonly CoverEntry[],
-  size: number,
-  towns: boolean,
-): number {
-  const m = mastheadSize(title);
-  return (
-    mastheadLines(title).filter(Boolean).length * m * 1.02 +
-    COVER_NEWS.rule +
-    SPACE.s +
-    COVER_NEWS.dateline * 1.2 +
-    SPACE.l +
-    entries.reduce(
-      (h, e) =>
-        h +
-        Math.max(
-          lines(e.headline, size, entryWidth(e, towns)) *
-            size *
-            COVER_NEWS.entryLine,
-          COVER_NEWS.townChip * 1.6,
-        ) +
-        COVER_NEWS.entryGap,
-      0,
-    ) +
-    SPACE.l +
-    COVER_NEWS.ticker
-  );
-}
-
-/** The index's type: the largest at which the whole cover fits. */
-export function newsCoverFit(
-  title: string,
-  entries: readonly CoverEntry[],
-  towns: boolean,
+/** One size for every detail slide of a post: the step the fullest needs. */
+export function detailSizes(
+  all: readonly DetailCopy[],
   height: number = CONTENT.height,
-): { size: number; fits: boolean } {
-  for (const size of COVER_NEWS.entry)
-    if (coverHeight(title, entries, size, towns) <= height)
-      return { size, fits: true };
+): { title: number; body: number } {
+  const step = Math.max(0, ...all.map((s) => detailStep(s, height)));
   return {
-    size: COVER_NEWS.entry[COVER_NEWS.entry.length - 1],
-    fits: false,
+    title: DETAIL.title[Math.min(step, DETAIL.title.length - 1)],
+    body: DETAIL.body[Math.min(step, DETAIL.body.length - 1)],
   };
 }

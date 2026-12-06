@@ -70,7 +70,11 @@ export type PickResult = {
 const BUDGET_MS = 240_000;
 
 async function settings() {
-  await db.insert(newsSettings).values({ id: 1 }).onConflictDoNothing();
+  // Only the id: an insert through the schema names every column, so code
+  // deployed before a column's migration would fail here (raw SQL doesn't).
+  await db.execute(
+    sql`insert into news_settings (id) values (1) on conflict do nothing`,
+  );
   const [s] = await db
     .select({
       paused: newsSettings.textsPaused,
