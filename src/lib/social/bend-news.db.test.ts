@@ -355,6 +355,47 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     }
   });
 
+  it("shares Monday with the park pairings: neither touches the other", async () => {
+    // December 14 is a pairings Monday (#17): news at 7:30 am, pairings at 7:45 pm.
+    const sun = new Date("2026-12-13T22:00:00Z");
+    const r = await news.handleNewsDraft(
+      { ...draft(), week_of: "2026-12-14" },
+      sun,
+      { store: true, deps: deps() },
+    );
+    expect(r.status).toBe(200);
+    await q(`insert into social_posts (kind, slot_date, publish_at, origin, status, body, spec, media)
+      values ('mashup', '2026-12-14', '2026-12-15T03:45:00Z', 'code', 'queued', '{}',
+        '{"kind":"mashup","size":"feed","slides":[],"alts":[],"caption":null,"fbCaption":null,"headline":"","modelText":"","facts":{"parks":[],"events":[],"venues":[],"issue":null}}', '[]')`);
+    // 7:05 am: the news goes (dry run); the pairings carousel isn't touched.
+    await store.runSocial(new Date("2026-12-14T15:05:00Z"), {
+      newsFetch: fetchStub,
+    });
+    const rows = await q("select kind, status from social_posts order by kind");
+    expect(rows).toEqual([
+      { kind: "bend_news", status: "dry_run" },
+      { kind: "mashup", status: "queued" },
+    ]);
+    // 6:05 pm: the pairing day's check runs; the news post is left alone,
+    // and none of its alerts is about the news.
+    alerts.length = 0;
+    const r2 = await store.runSocial(new Date("2026-12-15T02:05:00Z"), {
+      newsFetch: fetchStub,
+    });
+    expect(r2.notes.join(" ")).not.toMatch(/bend_news: (skipped|failed)/);
+    const [n] = await q(
+      "select status from social_posts where kind = 'bend_news'",
+    );
+    expect(n.status).toBe("dry_run");
+    expect(
+      alerts.filter((a) => /bend_news|Bend family news/.test(a.subject)),
+    ).toEqual([]);
+    // And the news alerts never name the pairings.
+    expect(await news.bendNewsMissing(new Date("2026-12-14T15:45:00Z"))).toBe(
+      "handed in",
+    );
+  });
+
   it("settings still read before migration 0041; the switch reads unknown", async () => {
     await q("alter table news_settings drop column bend_news_on");
     try {

@@ -11,6 +11,8 @@ import type { Tag } from "./handles";
  * review, no per-post veto, no outreach, Facebook off until
  * pages_manage_posts, no Reels, keyword DMs off until tested).
  *
+ *   Mon  7:30 am  bend_news    Bend family news: one verified story a week (the
+ *                              Sunday news routine; lib/social/bend-news.ts)
  *   Tue  7:30 am  events_week  family events this week (code only, from kid_events)
  *   Wed  7:45 pm  unpack       the Unpack carousel (@nowbam pattern), every other week
  *   Mon  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks:
