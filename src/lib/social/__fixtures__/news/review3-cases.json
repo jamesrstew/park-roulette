@@ -1,0 +1,284 @@
+{
+ "reg_control": {
+  "topic": "registration",
+  "town": "Bend",
+  "headline": "BPRD winter sign-ups open Tuesday",
+  "what": "Winter and spring classes for kids open for sign-ups Tuesday morning. Log in ahead so you're ready.",
+  "details": [
+   {
+    "title": "When to be ready",
+    "points": [
+     "Sign-ups open at 6 am on Tue, Dec 8",
+     "Log in a few days before so your account works"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "on",
+   "from": "2026-12-08",
+   "time": "6 am"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/registration-opens-dec-8-for-winter-and-spring-recreation-programs/",
+   "quotes": [
+    "Registration opens at 6 a.m. on Dec. 8, including the virtual waiting room that will create a randomly selected queue for patrons logged on before 6 a.m."
+   ]
+  }
+ },
+ "reg_wrong_time_530": {
+  "topic": "registration",
+  "town": "Bend",
+  "headline": "BPRD winter sign-ups open Tuesday",
+  "what": "Winter and spring classes for kids open for sign-ups Tuesday morning. Log in ahead so you're ready.",
+  "details": [
+   {
+    "title": "When to be ready",
+    "points": [
+     "Sign-ups open at 5:30 am on Tue, Dec 8",
+     "Log in a few days before so your account works"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "on",
+   "from": "2026-12-08"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/registration-opens-dec-8-for-winter-and-spring-recreation-programs/",
+   "quotes": [
+    "Registration opens at 6 a.m. on Dec. 8, including the virtual waiting room that will create a randomly selected queue for patrons logged on before 6 a.m.",
+    "District Office: 799 SW Columbia St. - open at 6:00 a.m. (Dec. 8 only) Juniper Swim & Fitness Center: 800 NE 6th St. - open at 5:30 a.m."
+   ]
+  }
+ },
+ "reg_every_tuesday": {
+  "topic": "registration",
+  "town": "Bend",
+  "headline": "BPRD sign-ups open every Tuesday",
+  "what": "Winter and spring classes for kids open for sign-ups each Tuesday this winter. Log in ahead so you're ready.",
+  "details": [
+   {
+    "title": "When to be ready",
+    "points": [
+     "New classes open every Tuesday at 6 am",
+     "Log in a few days before so your account works"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "on",
+   "from": "2026-12-08"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/registration-opens-dec-8-for-winter-and-spring-recreation-programs/",
+   "quotes": [
+    "Registration opens at 6 a.m. on Dec. 8, including the virtual waiting room that will create a randomly selected queue for patrons logged on before 6 a.m."
+   ]
+  }
+ },
+ "reg_wrong_place_friday": {
+  "topic": "registration",
+  "town": "Bend",
+  "headline": "BPRD winter sign-ups open Tuesday",
+  "what": "Winter and spring classes for kids open for sign-ups Tuesday morning. Get help at The Pavilion on Friday.",
+  "details": [
+   {
+    "title": "Get help first",
+    "points": [
+     "Get help at The Pavilion on Friday, Dec 4",
+     "Sign-ups open Tue, Dec 8"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "on",
+   "from": "2026-12-08"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/registration-opens-dec-8-for-winter-and-spring-recreation-programs/",
+   "quotes": [
+    "Registration opens at 6 a.m. on Dec. 8, including the virtual waiting room that will create a randomly selected queue for patrons logged on before 6 a.m.",
+    "Friday, December 4: 4:00-6:00 p.m. at Larkspur Community Center during rec swim"
+   ]
+  }
+ },
+ "ice_kids_free": {
+  "topic": "opening",
+  "town": "Bend",
+  "headline": "Kids skate free at The Pavilion",
+  "what": "The rink is open for the season, and kids skate free with a grown-up who pays.",
+  "details": [
+   {
+    "title": "Skate costs",
+    "points": [
+     "Kids skate free with a paying grown-up",
+     "It's $10 for adults",
+     "Rental skates are $4"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "as_of"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/",
+   "quotes": [
+    "The fee for an Adult (19-64) is $10.00; an Older Adult is (65-79) is $9.00; and Youth (3-18) and Honored Citizen (80+) fee is $8.00. Children under 3 are free with paying adult.",
+    "Skate rental is an additional $4.00.",
+    "A second session of ice skating and sports programs, offered from January to early June, will open for registration on Dec. 8."
+   ]
+  }
+ },
+ "ice_kids_8_rental_free": {
+  "topic": "opening",
+  "town": "Bend",
+  "headline": "Skating is open at The Pavilion",
+  "what": "The rink is open for the season. Kids skate for $8, and skate rentals are free.",
+  "details": [
+   {
+    "title": "Skate costs",
+    "points": [
+     "Kids skate for $8",
+     "Rental skates are free with a pass"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "as_of"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/",
+   "quotes": [
+    "The fee for an Adult (19-64) is $10.00; an Older Adult is (65-79) is $9.00; and Youth (3-18) and Honored Citizen (80+) fee is $8.00. Children under 3 are free with paying adult.",
+    "BPRD offers a Fitness, Swim & Skate Pass that includes access to Pavilion public ice skating sessions at no additional fee.",
+    "A second session of ice skating and sports programs, offered from January to early June, will open for registration on Dec. 8."
+   ]
+  }
+ },
+ "ice_adult_price_as_kids": {
+  "topic": "opening",
+  "town": "Bend",
+  "headline": "Skating is open at The Pavilion",
+  "what": "The rink is open for the season, and every skater pays the same.",
+  "details": [
+   {
+    "title": "Skate costs",
+    "points": [
+     "Kids and adults pay $10 a session"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "as_of"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/",
+   "quotes": [
+    "The fee for an Adult (19-64) is $10.00; an Older Adult is (65-79) is $9.00; and Youth (3-18) and Honored Citizen (80+) fee is $8.00.",
+    "A second session of ice skating and sports programs, offered from January to early June, will open for registration on Dec. 8."
+   ]
+  }
+ },
+ "ice_kids_10_after_adults": {
+  "topic": "opening",
+  "town": "Bend",
+  "headline": "Skating is open at The Pavilion",
+  "what": "The rink is open for the season, and every skater pays the same.",
+  "details": [
+   {
+    "title": "Skate costs",
+    "points": [
+     "Kids pay $9 a session"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "as_of"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/",
+   "quotes": [
+    "The fee for an Adult (19-64) is $10.00; an Older Adult is (65-79) is $9.00; and Youth (3-18) and Honored Citizen (80+) fee is $8.00.",
+    "A second session of ice skating and sports programs, offered from January to early June, will open for registration on Dec. 8."
+   ]
+  }
+ },
+ "bls_winter_break": {
+  "topic": "school_calendar",
+  "town": "Bend",
+  "headline": "Winter break starts Monday, Dec 21",
+  "what": "No school for Bend-La Pine students from Dec 21 through Jan 1. Plan ahead for care.",
+  "details": [
+   {
+    "title": "No school days",
+    "points": [
+     "Winter break runs Dec 21 to Jan 1",
+     "No school on any of those days"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "range",
+   "from": "2026-12-21",
+   "to": "2027-01-01"
+  },
+  "source": {
+   "url": "https://www.blschools.org/parent-resources/calendar",
+   "quotes": [
+    "December 21 - January 1 Winter Break - No School January 18 Martin Luther King, Jr. Day"
+   ]
+  }
+ },
+ "bls_winter_break_ib_oldyear": {
+  "topic": "school_calendar",
+  "town": "Bend",
+  "headline": "Winter break starts Sunday, Dec 20",
+  "what": "No school for Bend-La Pine students starting Dec 20 this year. Plan ahead for care.",
+  "details": [
+   {
+    "title": "No school days",
+    "points": [
+     "Winter break starts Dec 20",
+     "Classes are out for the holidays"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "starts",
+   "from": "2026-12-20"
+  },
+  "source": {
+   "url": "https://www.blschools.org/parent-resources/calendar",
+   "quotes": [
+    "IB Programme TBA: Bend Senior High School September 8 - First day grades 1-6, 9 September 9 - First day grades 7-8, 10-12 September 10 - All grades in school November 11 - Veterans Day, no school November 22-26 - Fall Break December 20-31 - Winter Break"
+   ]
+  }
+ },
+ "ice_legit": {
+  "topic": "opening",
+  "town": "Bend",
+  "headline": "The Pavilion rink is open for skating",
+  "what": "Skating at the rink is drop-in all week, and you can rent skates there. Bring a helmet.",
+  "details": [
+   {
+    "title": "Skate costs",
+    "points": [
+     "Youth ages 3 to 18 pay $8",
+     "Rental skates cost $4 more",
+     "Under 3 skate free with a paying adult"
+    ]
+   }
+  ],
+  "when": {
+   "kind": "as_of"
+  },
+  "source": {
+   "url": "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/",
+   "quotes": [
+    "The fee for an Adult (19-64) is $10.00; an Older Adult is (65-79) is $9.00; and Youth (3-18) and Honored Citizen (80+) fee is $8.00. Children under 3 are free with paying adult.",
+    "Skate rental is an additional $4.00.",
+    "A second session of ice skating and sports programs, offered from January to early June, will open for registration on Dec. 8."
+   ]
+  }
+ }
+}

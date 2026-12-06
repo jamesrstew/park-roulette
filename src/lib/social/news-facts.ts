@@ -59,12 +59,23 @@ function dateHits(q: string, date: string): { year: number | null }[] {
   const [y, m, d] = date.split("-").map(Number);
   const real = weekdayOf(date);
   const out: { year: number | null }[] = [];
+  // "Monday the 8th" with this date's day: a weekday that isn't the
+  // date's own says the quote is about another year (or month).
+  for (const x of q.matchAll(
+    new RegExp(
+      `\\b${ANY_WEEKDAY}\\.?,?\\s+the\\s+${d}(?:st|nd|rd|th)\\b`,
+      "gi",
+    ),
+  ))
+    if (weekdayIndex(x[1]) !== real) return [];
   const month = new RegExp(
-    `(?:\\b${ANY_WEEKDAY}\\.?,?\\s+)?\\b${MONTH_WORDS[m - 1]}\\.?\\s+${d}(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})\\b)?`,
+    `(?:\\b${ANY_WEEKDAY}\\.?,?\\s+)?\\b${MONTH_WORDS[m - 1]}\\.?\\s+${d}(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(\\d{4})\\b)?(?:\\s*\\(\\s*${ANY_WEEKDAY}\\.?\\s*\\)|,\\s+${ANY_WEEKDAY}\\b)?`,
     "gi",
   );
   for (const x of q.matchAll(month)) {
-    if (x[1] && weekdayIndex(x[1]) !== real) continue;
+    // A weekday before ("Tuesday, Dec. 8") or after ("Dec. 8 (Tuesday)").
+    const wd = x[1] ?? x[3] ?? x[4];
+    if (wd && weekdayIndex(wd) !== real) continue;
     out.push({ year: x[2] ? Number(x[2]) : null });
   }
   const num = new RegExp(
@@ -128,39 +139,64 @@ export function blockAround(
   );
 }
 
+/** A page as the year check reads it. */
+export type YearPage = {
+  main: string;
+  /** Where each heading starts in the main content (news-page.ts). */
+  headAt?: readonly number[];
+  publishedDay?: string | null;
+};
+
+/** The page's publish day vouches for a date's year: within 9 months before it. */
+function pubVouches(pub: string | null | undefined, date: string): boolean {
+  return (
+    !!pub &&
+    pub <= addDays(date, 30) &&
+    daysBetween(pub, date) <= STALE_PAGE_DAYS
+  );
+}
+
 /**
- * Is a date's year right? A year printed with it in the quote must match
- * (quotePrintsDate). With none printed, the block around the quote must
- * not show only older years (last year's page: "Dec. 22" under "2025");
- * a later year is fine (a "Winter/Spring 2027" program list), and for a
- * January or February date the year before is too (a December-to-January
- * calendar). With no year in the block, the main content must show the
- * post's year or a later one somewhere.
+ * Is a date's year right? A year printed with it must match
+ * (quotePrintsDate). With none printed with it, the year comes from the
+ * quote itself ("the 2026-27 season ... Dec. 8"), else from its section:
+ * the last year printed between the nearest heading and the quote ("2026-
+ * 2027 No School Dates ... December 21"). A later year is fine there (a
+ * "Winter/Spring 2027" list), an older one isn't (last year's page). With
+ * no year in the quote or its section, the page's own publish day must
+ * vouch for it (published within 9 months before). A January or February
+ * date under the year before (a December-to-January calendar) needs that
+ * publish day too. A year somewhere else on the page proves nothing.
  */
 export function yearHolds(
   quote: string,
   date: string,
-  main: string,
-  slotDate: string,
+  page: string | YearPage,
+  // Kept for callers; the year never comes from the post's own date.
+  _slotDate?: string,
 ): boolean {
+  void _slotDate;
+  const p: YearPage = typeof page === "string" ? { main: page } : page;
   const y = Number(date.slice(0, 4));
-  const hits = dateHits(normalizeText(quote), date);
+  const q = normalizeText(quote);
+  const hits = dateHits(q, date);
   if (!hits.length) return false;
   if (hits.some((h) => h.year === y)) return true;
   if (hits.every((h) => h.year != null)) return false;
-  const t = normalizeText(main);
-  const q = normalizeText(quote);
+  const t = normalizeText(p.main);
   const at = t.indexOf(q);
   if (at < 0) return false;
-  const block = t.slice(Math.max(0, at - BLOCK), at + q.length + BLOCK);
-  const found = yearsIn(block).flatMap((x) => x.years);
+  let found = yearsIn(q).flatMap((x) => x.years);
+  if (!found.length) {
+    const head = Math.max(0, ...(p.headAt ?? []).filter((h) => h <= at));
+    const mentions = yearsIn(t.slice(head, at));
+    found = mentions.length ? mentions[mentions.length - 1].years : [];
+  }
+  const pub = pubVouches(p.publishedDay, date);
+  if (!found.length) return pub;
+  if (found.some((x) => x >= y)) return true;
   const month = Number(date.slice(5, 7));
-  const oldest = month <= 2 ? y - 1 : y;
-  if (found.length) return found.some((x) => x >= oldest);
-  const slotYear = Number(slotDate.slice(0, 4));
-  return yearsIn(t)
-    .flatMap((x) => x.years)
-    .some((x) => x >= slotYear);
+  return month <= 2 && found.includes(y - 1) && pub;
 }
 
 /** The month-and-day dates a quote prints, as [month, day]. */
@@ -194,7 +230,7 @@ export const STALE_PAGE_DAYS = 270;
  */
 export function asOfAnchor(
   quotes: readonly string[],
-  main: string,
+  main: string | YearPage,
   slotDate: string,
 ): string | null {
   const sy = Number(slotDate.slice(0, 4));
@@ -212,13 +248,13 @@ export function asOfAnchor(
 /** Is an "as of" story fresh (null) or why not? */
 export function asOfProblem(
   quotes: readonly string[],
-  page: { main: string; publishedDay?: string | null },
+  page: YearPage,
   slotDate: string,
 ): string | null {
   const pub = page.publishedDay ?? null;
   if (pub && pub <= slotDate && pub >= addDays(slotDate, -AS_OF_BACK_DAYS))
     return null;
-  if (asOfAnchor(quotes, page.main, slotDate)) return null;
+  if (asOfAnchor(quotes, page, slotDate)) return null;
   return `an as_of story must be current: the page published in the last ${AS_OF_BACK_DAYS} days, or a quote printing a date from ${AS_OF_BACK_DAYS} days before the post to ${AS_OF_AHEAD_DAYS} after (a year alone doesn't count)`;
 }
 
@@ -260,7 +296,6 @@ export const TOPIC_WORDS: Record<string, RegExp> = {
     /\b(hours?|schedul\w*|times?|chang\w*|moved?|delay\w*|late starts?|early releases?|now (open|close)s?)\b/i,
   school_calendar:
     /\b(no school|schools?|breaks?|late starts?|early releases?|non-student|days? off|classes)\b/i,
-  snow: /\b(snow\w*|winter weather|ice|icy|delay\w*|clos\w*|cancel\w*)\b/i,
   new_playground:
     /\b(playgrounds?|play (areas?|structures?|equipment|features?)|play)\b/i,
   park_project:
@@ -301,11 +336,12 @@ export function placeProblem(quotes: readonly string[]): string | null {
 /** Never Bend family news, in our words, the quotes, or around them. */
 export const BANNED_TOPICS: [RegExp, string][] = [
   [
-    /\b(arrest\w*|police|sheriff'?s?|deput(y|ies)|suspects?|crimes?|criminal\w*|theft|thie(f|ves)|burglar\w*|robber(y|ies)|shooters?|shoot(ing|ings)\b(?!\s+(lanes?|stars?|range|practice|drills?|hoops?))|stabb\w*|assault\w*|homicides?|murder\w*|vandal\w*|jail\w*|indict\w*|investigat\w*|sex offenders?|charged with)/i,
+    /\b(arrest\w*|police|sheriff'?s?|deput(y|ies)|suspects?|crimes?|criminal\w*|theft|thie(f|ves)|burglar\w*|robber(y|ies)|shooters?|shoot(ing|ings)\b(?!\s+(lanes?|stars?|range|practice|drills?|hoops?))|stabb\w*|assault\w*|homicides?|murder\w*|vandal\w*|jail\w*|indict\w*|under investigation|criminal investigation|investigators?|detectives?|sex offenders?|charged with)\b/i,
     "crime or police",
   ],
   [
-    /\b(lawsuits?|sued|judges?|rulings?|courthouse|court (case|order|ruling|date|hearing)s?|in court|trial)\b/i,
+    // Whole words only: "trial" alone is a free trial class.
+    /\b(lawsuits?|sued|judges?|rulings?|courthouse|court (case|order|ruling|date|hearing)s?|in court|on trial|stand trial|trial date|jury)\b/i,
     "courts",
   ],
   [
@@ -321,7 +357,7 @@ export const BANNED_TOPICS: [RegExp, string][] = [
     "politics",
   ],
   [
-    /\b(lockdowns?|threat\w*|shelter in place|evacuat\w*|wildfires?|bomb\w*|weapons?|guns?)\b/i,
+    /\b(lockdowns?|threat\w*|shelter in place|evacuat\w*|wildfires?|bomb\w*|weapons?|(?<!\b(?:water|nerf|glue|squirt|snow|radar|nail|spray|bubble|foam) )guns?)\b/i,
     "threats or emergencies",
   ],
   [
@@ -330,9 +366,20 @@ export const BANNED_TOPICS: [RegExp, string][] = [
   ],
 ];
 
-export function bannedTopic(text: string): string | null {
+/**
+ * What a topic may say that's banned elsewhere: a safety notice about
+ * wildfire smoke or air quality is the news (not the fire itself).
+ */
+const TOPIC_OK: Record<string, RegExp> = {
+  safety:
+    /\b(wildfire smoke|smoke from (?:the |nearby |regional )?wildfires?|wildfire season smoke)\b/gi,
+};
+
+export function bannedTopic(text: string, topic?: string): string | null {
+  const ok = topic ? TOPIC_OK[topic] : undefined;
+  const t = ok ? text.replace(new RegExp(ok.source, "gi"), " ") : text;
   for (const [re, what] of BANNED_TOPICS) {
-    const m = re.exec(text);
+    const m = re.exec(t);
     if (m) return `${what} ("${m[0]}")`;
   }
   return null;
@@ -345,6 +392,17 @@ export const SERIOUS_CHANGE =
   /\b(postponed|cancel(?:l)?ed|cancel(?:l)?ations?|rescheduled|moved to|delayed|closed until further notice|until further notice|on hold|suspended|called off)\b/gi;
 /** Words that say the page was edited (harmless alone; counted). */
 export const EDIT_WORDS = /\b(updated?|revised|correction)\b/gi;
+/**
+ * Change words that are the story itself for a topic: a closure "until
+ * further notice", a schedule "moved to" the gym, an opening "delayed".
+ */
+export const CHANGE_OK: Record<string, RegExp> = {
+  closure: /^(closed until further notice|until further notice)$/,
+  schedule: /^(moved to|delayed)$/,
+  opening: /^delayed$/,
+};
+const changeOk = (w: string, topic?: string) =>
+  !!topic && !!CHANGE_OK[topic]?.test(w.toLowerCase());
 
 /** How much of the main content counts as the page's opening. */
 export const OPENING_CHARS = 600;
@@ -372,11 +430,11 @@ function changePlaces(
 export function seriousChange(
   page: { main: string; heads?: readonly string[]; title?: string },
   quotes: readonly string[],
+  topic?: string,
 ): string | null {
-  for (const text of changePlaces(page, quotes)) {
-    const m = new RegExp(SERIOUS_CHANGE.source, "i").exec(text);
-    if (m) return m[0].toLowerCase();
-  }
+  for (const text of changePlaces(page, quotes))
+    for (const m of text.matchAll(new RegExp(SERIOUS_CHANGE.source, "gi")))
+      if (!changeOk(m[0], topic)) return m[0].toLowerCase();
   return null;
 }
 
@@ -384,12 +442,14 @@ export function seriousChange(
 export function changeCounts(
   page: { main: string; heads?: readonly string[]; title?: string },
   quotes: readonly string[],
+  topic?: string,
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const text of changePlaces(page, quotes))
     for (const re of [SERIOUS_CHANGE, EDIT_WORDS])
       for (const m of text.matchAll(new RegExp(re.source, "gi"))) {
         const w = m[0].toLowerCase();
+        if (changeOk(w, topic)) continue;
         out[w] = (out[w] ?? 0) + 1;
       }
   return out;
@@ -422,14 +482,21 @@ const TIME_TOKEN =
 const PRICE_TOKEN = /\$\s?(\d+(?:\.\d{2})?)|\b(\d+)\s+dollars?\b/gi;
 const FREE_WORDS =
   /\b(free|no cost|no charge|at no charge|no fee|at no (additional )?(cost|fee|charge))\b/i;
+/**
+ * Spelled-out numbers (write digits, so they're checked). "One" as a
+ * pronoun ("borrow one", "no one", "one of the pools") isn't a number.
+ */
 const SPELLED =
-  /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|dozens?|half a dozen)\b/i;
-/** Who or what a price or "free" is for: the same group must be near it. */
+  /\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|dozens?|half a dozen)\b|(?<!\b(?:no|any|every|each|this|that|the|which|borrow|bring|grab|get|pick|take|rent|buy|need|have|someone|anyone|everyone|only)\s)\bone\b(?!\s+(?:of|another|more|by|at a time)\b|-)/i;
+/** Who or what a price or "free" is for: the same group must be its own. */
 const PRICE_NOUNS: [string, RegExp][] = [
-  ["kids", /\b(kids?|child(ren)?|youth|ages? \d|under \d|toddlers?|teens?)\b/i],
+  [
+    "kids",
+    /\b(kids?|child(ren)?|youth|ages? \d|under \d|toddlers?|teens?|babies|infants?)\b/i,
+  ],
   ["adults", /\b(adults?|grown-?ups?|parents?)\b/i],
   ["seniors", /\b(seniors?|older adults?|honored citizens?)\b/i],
-  ["rentals", /\b(rentals?|rent|skates?|equipment)\b/i],
+  ["rentals", /\b(rentals?|rent|equipment)\b/i],
   [
     "admission",
     /\b(admission|entry|entrance|tickets?|day pass(es)?|drop-?in)\b/i,
@@ -438,56 +505,205 @@ const PRICE_NOUNS: [string, RegExp][] = [
   ["families", /\b(famil(y|ies)|household)\b/i],
   ["parking", /\b(parking)\b/i],
 ];
-/** How close a price and its noun sit, in our words and in a quote. */
-export const NOUN_SPAN = 40;
-export const QUOTE_NOUN_SPAN = 60;
+/** The ages a group is held to: "(3-18)", "under 3", "ages 5 to 12", "80+". */
+const AGE_QUAL =
+  /\(\s*(\d{1,2})\s*(?:\+|[-–]\s*(\d{1,2}))?\s*\)|\bunder\s+(\d{1,2})\b|\bages?\s+(\d{1,2})(?:\s*(?:[-–]|to|through)\s*(\d{1,2}))?|\b(\d{1,2})\s*(?:years?(?:\s+old)?\s*)?(?:and|&)\s+(?:under|younger|up|older)\b|\b(\d{1,2})\+/gi;
+/** "with a paying adult": a condition, not who the price is for. */
+const CONDITION =
+  /\bwith (?:a |an |one )?pay(?:ing|ed) [\w-]+|\b(?:when|if) (?:an? )?(?:adult|parent|grown-?up)s? (?:accompan\w+|pays?)\b[^.;]*|\baccompanied by [^.;]*/gi;
 
-function nounsNear(text: string, at: number, len: number, span: number) {
-  const w = text.slice(Math.max(0, at - span), at + len + span);
-  return PRICE_NOUNS.filter(([, re]) => re.test(w)).map(([k]) => k);
+/** Abbreviations a period doesn't end a sentence after. */
+const ABBREV =
+  /\b(?:st|mt|ave|blvd|rd|dr|mr|mrs|ms|no|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|u\.s|inc|ft|vs|etc|approx)\.$/i;
+/** A listing item's head: "Juniper Swim & Fitness Center:", "December 24:". */
+const ITEM_HEAD = new RegExp(
+  `(?<!(?:^|\\s)(?:[A-Z][\\w'’.-]*|&|and|of|the|at))\\s+(?=(?:[A-Z][\\w'’.-]*(?:\\s+(?:[A-Z][\\w'’.-]*|&|and|of|the|at)){0,5}|(?:(?:${WEEKDAY_WORDS.join("|")})\\.?,?\\s+)?(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}(?:\\s*[-–]\\s*\\d{1,2})?):\\s)`,
+  "g",
+);
+
+/**
+ * A text's clauses: its sentences, "; " parts, and the items of a listing
+ * ("District Office: ... 6:00 a.m. (Dec. 8 only) Juniper Swim & Fitness
+ * Center: ... 5:30 a.m."). A fact belongs to the clause it's printed in.
+ */
+export function clausesOf(text: string): string[] {
+  const t = normalizeText(text);
+  const out: string[] = [];
+  let from = 0;
+  for (const m of t.matchAll(/([.;!?])\s+(?=[A-Z0-9"“$])/g)) {
+    const end = m.index + 1;
+    if (m[1] === "." && ABBREV.test(t.slice(from, end))) continue;
+    out.push(t.slice(from, end));
+    from = end;
+  }
+  out.push(t.slice(from));
+  return out
+    .flatMap((c) => c.split(ITEM_HEAD))
+    .map((c) => c.trim())
+    .filter(Boolean);
 }
 
-/** Does some quote print `found` (a regex or test) with one of `nouns` near it? */
-function quoteNear(
+/**
+ * One group a price is for: the words that named it, the age limits it's
+ * held to ("under 3", "5 and under": always part of the claim), and the
+ * ages that define it ("Youth (3-18)": implied by the same word).
+ */
+type Group = {
+  group: string;
+  words: Set<string>;
+  limits: number[];
+  ranges: number[];
+};
+
+/** The groups named in a stretch of text, each with its ages. */
+function groupsIn(text: string): Group[] {
+  const t = text.replace(CONDITION, " ");
+  const nouns: { group: string; word: string; at: number; end: number }[] = [];
+  for (const [group, re] of PRICE_NOUNS)
+    for (const m of t.matchAll(new RegExp(re.source, "gi")))
+      nouns.push({
+        group,
+        word: m[0].toLowerCase().replace(/s$/, ""),
+        at: m.index,
+        end: m.index + m[0].length,
+      });
+  nouns.sort((a, b) => a.at - b.at);
+  const out = new Map<string, Group>();
+  for (const n of nouns) {
+    const g = out.get(n.group) ?? {
+      group: n.group,
+      words: new Set<string>(),
+      limits: [],
+      ranges: [],
+    };
+    // "under 3" names an age, not a word for the group.
+    if (/^[a-z-]+$/.test(n.word)) g.words.add(n.word);
+    out.set(n.group, g);
+  }
+  for (const q of t.matchAll(AGE_QUAL)) {
+    // An age belongs to the group named just before it ("Youth (3-18)",
+    // "Children under 3"), or the one it names itself.
+    const owner =
+      [...nouns].reverse().find((n) => n.end <= q.index) ??
+      nouns.find((n) => n.at === q.index);
+    if (!owner) continue;
+    const g = out.get(owner.group)!;
+    const limit = [q[3], q[6]].filter(Boolean).map(Number);
+    const range = [q[1], q[2], q[4], q[5], q[7]].filter(Boolean).map(Number);
+    g.limits.push(...limit);
+    g.ranges.push(...range);
+  }
+  return [...out.values()];
+}
+
+/** Numbers printed in a text (for an age limit our words must carry). */
+const numbersIn = (t: string) =>
+  new Set([...t.matchAll(/\d{1,3}/g)].map((m) => Number(m[0])));
+
+/** Where prices and "free" sit in a clause, in order. */
+function priceHits(c: string): { at: number; end: number; hit: string }[] {
+  const out: { at: number; end: number; hit: string }[] = [];
+  for (const re of [PRICE_TOKEN, FREE_WORDS])
+    for (const m of c.matchAll(new RegExp(re.source, "gi")))
+      out.push({ at: m.index, end: m.index + m[0].length, hit: m[0] });
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** The stretch of a clause a price speaks for: from the price before it to the next. */
+function stretch(c: string, hits: { at: number; end: number }[], i: number) {
+  return {
+    before: c.slice(i ? hits[i - 1].end : 0, hits[i].at),
+    after: c.slice(
+      hits[i].end,
+      i + 1 < hits.length ? hits[i + 1].at : c.length,
+    ),
+  };
+}
+
+/**
+ * Does a quote print this price (or "free") for this group, in one clause,
+ * with no age our words leave out? For kids: an age limit ("Children under
+ * 3 are free") must be in our words, so it never backs "Kids skate free";
+ * the ages that define a group ("Youth (3-18)") must be too, unless we use
+ * the page's own word for it ("Youth pay $8").
+ */
+function priceBacked(
   quotes: readonly string[],
-  find: RegExp,
-  test: (hit: string) => boolean,
-  nouns: string[],
+  matches: (hit: string) => boolean,
+  ours: Group | null,
+  nums: Set<number>,
 ): boolean {
   for (const raw of quotes)
-    // Within one clause of the quote (sentences and "; " parts): a price
-    // belongs to the people named next to it, not the next sentence's.
-    for (const q of normalizeText(raw).split(/(?<=[.;!?])\s+(?=\S)/)) {
-      for (const m of q.matchAll(new RegExp(find.source, "gi"))) {
-        if (!test(m[0])) continue;
-        if (!nouns.length) return true;
-        // Who it's for comes before it in the clause ("Youth ... fee is $8").
-        const near = nounsNear(
-          q.slice(0, m.index),
-          m.index,
-          0,
-          QUOTE_NOUN_SPAN,
+    for (const c of clausesOf(raw)) {
+      const hits = priceHits(c);
+      for (const [i, h] of hits.entries()) {
+        if (!matches(h.hit)) continue;
+        if (!ours) return true;
+        const { before, after } = stretch(c, hits, i);
+        const g = groupsIn(`${before} ${after}`).find(
+          (x) => x.group === ours.group,
         );
-        if (nouns.some((n) => near.includes(n))) return true;
+        if (!g) continue;
+        if (ours.group === "kids") {
+          if (!g.limits.every((a) => nums.has(a))) continue;
+          const sameWord = [...g.words].some((w) => ours.words.has(w));
+          if (!sameWord && !g.ranges.every((a) => nums.has(a))) continue;
+        }
+        return true;
       }
     }
   return false;
 }
 
+/** Words that say something happens again and again. */
+const RECURRING = new RegExp(
+  `\\b(?:every|each)\\s+(day|week|weekend|month|morning|afternoon|evening|night|${WEEKDAY_WORDS.map((w) => w.replace(/^(\w+)/, "$1")).join("|")})\\b|\\b(weekly|daily|nightly|monthly)\\b|\\b(mon|tues|wednes|thurs|fri|satur|sun)days\\b`,
+  "gi",
+);
+
+/** Does a quote say it recurs the same way? */
+function recursIn(all: string, m: RegExpMatchArray): boolean {
+  const word = (m[1] ?? m[2] ?? m[3] ?? "").toLowerCase();
+  if (m[2]) return new RegExp(`\\b${word}\\b`, "i").test(all);
+  const wd = weekdayIndex(word.replace(/days$/, "day"));
+  const unit =
+    wd >= 0
+      ? `(?:${WEEKDAY_WORDS[wd]})`
+      : word === "week"
+        ? "week"
+        : word.replace(/s$/, "");
+  return new RegExp(
+    `\\b(?:every|each)\\s+${unit}\\b|\\b${wd >= 0 ? `${WEEKDAY_WORDS[wd]}s` : unit === "week" ? "weekly" : unit === "day" ? "daily" : `${unit}ly`}\\b`,
+    "i",
+  ).test(all);
+}
+
+/** A named place in our words: "The Pavilion", "Larkspur Community Center". */
+const PLACE_RUN =
+  /\b((?:[A-Z][\w'’&-]*\s+){0,4}(?:Park|Center|Centre|Pavilion|Library|Pool|Rink|School|Hall|Office|Hub|Trail|Lodge|Arena|Field|Fields|Complex|Building|Plaza|Museum|Gym|Sno-park))\b/g;
+
 /**
- * What our words claim that the quotes don't print: a date that isn't
- * the story's or a quote's; a weekday that isn't a story date's; a clock
- * time the quote with the story's date doesn't print (an "as of" story:
- * its anchoring quote); a price or "free" without the same price (or
- * "free") for the same people or thing in a quote; and spelled-out
- * numbers (write digits, so they're checked). Empty when it's all backed.
+ * What our words claim that the quotes don't print. Each clause of ours
+ * is checked against the quotes' clauses:
+ * - a date that isn't the story's or a quote's, a weekday that isn't a
+ *   story date's (or the date's own weekday, beside it);
+ * - a clock time not printed in the clause that holds the story's date
+ *   (an "as of" story: its dated clause);
+ * - a price or "free" without the same, in one quote clause, for each
+ *   group ours names (kids with the ages the quote holds them to);
+ * - "every Tuesday", "weekly", "daily" the quotes don't say;
+ * - a place named with a date the quotes never print together;
+ * - spelled-out numbers.
+ * Empty when it's all backed.
  */
 export function claimProblems(
   ours: string,
   it: {
     when: NewsWhen;
     quotes: readonly string[];
-    main?: string;
+    main?: string | YearPage;
+    /** The page's headlines: a place they name is what the page is about. */
+    heads?: readonly string[];
     slotDate?: string;
   },
 ): string[] {
@@ -496,16 +712,29 @@ export function claimProblems(
   const days = whenDays(it.when);
   const quotes = it.quotes.map(normalizeText);
   const all = quotes.join(" ");
+  const qClauses = quotes.flatMap(clausesOf);
+  const year = Number((days[0] ?? it.slotDate ?? "2026").slice(0, 4));
   // (1) Dates and weekdays.
   for (const m of t.matchAll(MONTH_DAY)) {
     const mo = monthIndex(m[1]);
     const d = Number(m[2]);
-    const ours = days.some(
+    const story = days.find(
       (x) => Number(x.slice(5, 7)) === mo && Number(x.slice(8, 10)) === d,
     );
     const quoted = printedDates(all).some(([a, b]) => a === mo && b === d);
-    if (!ours && !quoted)
+    if (!story && !quoted)
       out.push(`"${m[0]}" isn't the story's date or one your quotes print`);
+    // A weekday right beside it must be that date's own.
+    const before = new RegExp(`\\b${ANY_WEEKDAY}\\.?,?\\s*$`, "i").exec(
+      t.slice(Math.max(0, m.index - 12), m.index),
+    );
+    const after = new RegExp(`^\\s*\\(?\\s*${ANY_WEEKDAY}\\b`, "i").exec(
+      t.slice(m.index + m[0].length, m.index + m[0].length + 14),
+    );
+    const wd = before?.[1] ?? after?.[1];
+    const date = story ?? day(year, mo, d);
+    if (wd && weekdayIndex(wd) !== weekdayOf(date))
+      out.push(`"${wd} ${m[0]}": ${m[0]} isn't a ${wd}`);
   }
   for (const m of t.matchAll(WEEKDAY_TOKEN)) {
     const wd = weekdayIndex(m[1]);
@@ -515,46 +744,86 @@ export function claimProblems(
     if (!ok)
       out.push(`"${m[0]}" isn't the story's day or one your quotes print`);
   }
-  // (2) Clock times: from the quote that dates the story.
+  // (2) Clock times: from the clause that dates the story.
   const anchors =
     it.when.kind === "as_of"
-      ? quotes.filter((q) =>
+      ? qClauses.filter((c) =>
           it.main && it.slotDate
-            ? asOfAnchor([q], it.main, it.slotDate) != null
-            : printedDates(q).length > 0,
+            ? asOfAnchor([c], it.main, it.slotDate) != null
+            : printedDates(c).length > 0,
         )
-      : quotes.filter((q) => days.some((d) => dateHits(q, d).length));
+      : qClauses.filter((c) => days.some((d) => dateHits(c, d).length));
   for (const m of t.matchAll(TIME_TOKEN)) {
     const time = m[0].toLowerCase().replace(/\./g, "").replace(/\s+/g, " ");
-    if (!anchors.some((q) => quoteHasTime(q.toLowerCase(), time)))
+    if (!anchors.some((c) => quoteHasTime(c.toLowerCase(), time)))
       out.push(
-        `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date`,
+        `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line)`,
       );
   }
-  // (3) Prices, for the same people or thing.
-  for (const m of t.matchAll(PRICE_TOKEN)) {
-    const price = `$${m[1] ?? m[2]}`;
-    const nouns = nounsNear(t, m.index, m[0].length, NOUN_SPAN);
-    if (
-      !quoteNear(
-        quotes,
-        /\$\s?\d+(?:\.\d{2})?/,
-        (hit) => quoteHasPrice(hit, price),
-        nouns,
-      )
-    )
-      out.push(
-        `"${m[0]}" isn't in your quotes${nouns.length ? ` for ${nouns.join(" or ")}` : ""}`,
-      );
+  // (3) Prices and "free": each group ours names needs its own.
+  for (const c of clausesOf(t)) {
+    const hits = priceHits(c);
+    for (const [i, h] of hits.entries()) {
+      const { before, after } = stretch(c, hits, i);
+      // Who it's for: named before the price, else after ("$10 for adults").
+      let groups = groupsIn(before);
+      if (!groups.length) groups = groupsIn(after);
+      const nums = numbersIn(`${before} ${after}`);
+      const free = FREE_WORDS.test(h.hit);
+      const price = free ? "" : `$${/\d+(?:\.\d{2})?/.exec(h.hit)![0]}`;
+      const matches = (hit: string) =>
+        free
+          ? FREE_WORDS.test(hit)
+          : quoteHasPrice(hit.replace(/^(\d+)\s+dollars?$/i, "$$$1"), price);
+      const missing = groups.length
+        ? groups
+            .filter((g) => !priceBacked(quotes, matches, g, nums))
+            .map((g) => g.group)
+        : priceBacked(quotes, matches, null, nums)
+          ? []
+          : [""];
+      if (missing.length)
+        out.push(
+          `"${h.hit}" isn't in your quotes${missing[0] ? ` for ${missing.join(" or ")}` : ""}${missing.includes("kids") ? " (with the ages the page gives)" : ""}`,
+        );
+    }
   }
-  // (4) Free, for the same people or thing.
-  const free = new RegExp(FREE_WORDS.source, "gi");
-  for (const m of t.matchAll(free)) {
-    const nouns = nounsNear(t, m.index, m[0].length, NOUN_SPAN);
-    if (!quoteNear(quotes, FREE_WORDS, () => true, nouns))
+  // (4) Recurring: "every Tuesday", "weekly".
+  for (const m of t.matchAll(RECURRING))
+    if (!recursIn(all, m))
       out.push(
-        `"${m[0]}" isn't in your quotes${nouns.length ? ` for ${nouns.join(" or ")}` : ""}`,
+        `"${m[0]}" says it happens again and again, and your quotes don't`,
       );
+  // (5) A place with a date: printed together in one quote clause.
+  for (const c of clausesOf(t)) {
+    const places = [...c.matchAll(PLACE_RUN)].map((m) =>
+      m[1].replace(/^the\s+/i, "").toLowerCase(),
+    );
+    if (!places.length) continue;
+    const dates = [...c.matchAll(MONTH_DAY)].map(
+      (m) => [monthIndex(m[1]), Number(m[2])] as const,
+    );
+    const wds = [...c.matchAll(WEEKDAY_TOKEN)].map((m) => weekdayIndex(m[1]));
+    if (!dates.length && !wds.length) continue;
+    for (const place of places) {
+      // The page is about it (its own headline names it): its dates are its.
+      if ((it.heads ?? []).some((h) => h.toLowerCase().includes(place)))
+        continue;
+      const together = qClauses.some(
+        (q) =>
+          q.toLowerCase().includes(place) &&
+          dates.every(([mo, d]) =>
+            printedDates(q).some(([a, b]) => a === mo && b === d),
+          ) &&
+          wds.every((wd) =>
+            new RegExp(`\\b${WEEKDAY_WORDS[wd]}\\b`, "i").test(q),
+          ),
+      );
+      if (!together)
+        out.push(
+          `no quote puts ${place.replace(/\b\w/g, (x) => x.toUpperCase())} and that day together ("${c.slice(0, 60)}")`,
+        );
+    }
   }
   // (6) Spelled-out numbers can't be checked.
   const sp = SPELLED.exec(t);
@@ -562,7 +831,7 @@ export function claimProblems(
     out.push(
       `"${sp[0]}": write numbers as digits (they're checked against your quotes)`,
     );
-  return out;
+  return [...new Set(out)];
 }
 
 // --- All of it, for one item --------------------------------------------------
@@ -580,6 +849,7 @@ export type FactsPage = {
   main: string;
   title: string;
   heads?: readonly string[];
+  headAt?: readonly number[];
   publishedDay?: string | null;
 };
 
@@ -600,14 +870,14 @@ export function whenDays(w: NewsWhen): string[] {
 }
 
 /** The page's headlines and opening: never a banned topic there. */
-export function headsBanned(page: FactsPage): string | null {
+export function headsBanned(page: FactsPage, topic?: string): string | null {
   return (
     [
       ...(page.heads ?? []),
       page.title,
       normalizeText(page.main).slice(0, BANNED_OPENING_CHARS),
     ]
-      .map((x) => bannedTopic(x ?? ""))
+      .map((x) => bannedTopic(x ?? "", topic))
       .find(Boolean) ?? null
   );
 }
@@ -645,7 +915,7 @@ export function factsProblem(
       const by = it.quotes.filter((q) => dateHits(normalizeText(q), d).length);
       if (!by.length)
         return `no quote prints ${d} (month and day, with the right weekday if it names one). Every date needs the source's own words`;
-      if (!by.some((q) => yearHolds(q, d, page.main, slotDate)))
+      if (!by.some((q) => yearHolds(q, d, page, slotDate)))
         return `the quote for ${d} is from another year (the year printed with it, or near it, isn't ${d.slice(0, 4)})`;
     }
     // The quote that prints the story's date says what it is.
@@ -669,12 +939,12 @@ export function factsProblem(
     const p = placeProblem(it.quotes);
     if (p) return p;
   }
-  const changed = seriousChange(page, it.quotes);
+  const changed = seriousChange(page, it.quotes, it.topic);
   if (changed) return `the page says "${changed}"`;
   const banned =
-    headsBanned(page) ??
+    headsBanned(page, it.topic) ??
     it.quotes
-      .map((q) => bannedTopic(blockAround(page.main, q) ?? ""))
+      .map((q) => bannedTopic(blockAround(page.main, q) ?? "", it.topic))
       .find(Boolean) ??
     null;
   if (banned)

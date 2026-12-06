@@ -46,7 +46,7 @@ const BPRD = "https://www.bendparksandrec.org";
 const REG_URL = `${BPRD}/registration-opens-dec-8/`;
 const BOAT_URL = `${BPRD}/work-begins-to-replace-boat-at-harmon-park/`;
 const SKATE_URL = `${BPRD}/ice-season-opens-at-the-pavilion/`;
-const ODOT_URL = "https://www.tripcheck.com/news/chains";
+const PARKS_URL = "https://stateparks.oregon.gov/news/tumalo-day-use/";
 
 const REG_Q = [
   "Registration opens at 6 a.m. on Dec. 8, including the virtual waiting room that will create a randomly selected queue for patrons logged on before 6 a.m.",
@@ -60,8 +60,8 @@ const MAIN: Record<string, string> = {
     "Bend Park and Recreation District is taking steps to add a new boat-themed piece of playground equipment at Harmon Park. Design concepts are expected to be available for community review and feedback by the end of 2026, with installation tentatively planned for summer 2027.",
   [SKATE_URL]:
     "The ice sheet is ready for the 2026-27 season at The Pavilion. All public skate sessions are drop-in with rental skates available and no reservation needed. Youth (3-18) fee is $8.00. Children under 3 are free with paying adult.",
-  [ODOT_URL]:
-    "Chains are required on US 20 over Santiam Pass and on Highway 97 south of Bend through Dec. 12, 2026, when crews expect the snow to ease.",
+  [PARKS_URL]:
+    "The day-use area at Tumalo State Park near Bend will be closed through Dec. 12, 2026, while crews repave the parking lot.",
 };
 
 const page = (main: string, extra: Partial<NewsPage> = {}): NewsPage => ({
@@ -173,9 +173,19 @@ describe("primary sources", () => {
     expect(sourceFor("https://www.blschools.org/x")?.name).toBe(
       "Bend-La Pine Schools",
     );
-    expect(sourceFor("https://www.oregon.gov/odot/pages/x.aspx")?.name).toBe(
-      "Oregon Department of Transportation",
+    // The county's new site and the Sisters district's, beside the old.
+    expect(sourceFor("https://www.deschutescounty.gov/news/x")?.name).toBe(
+      "Deschutes County",
     );
+    expect(sourceFor("https://www.deschutes.org/news/x")?.name).toBe(
+      "Deschutes County",
+    );
+    expect(sourceFor("https://district.ssd6.org/x")?.name).toBe(
+      "Sisters School District",
+    );
+    // Pruned: ODOT's news page is gone, TripCheck is a script app.
+    expect(sourceFor("https://www.oregon.gov/odot/pages/x.aspx")).toBeNull();
+    expect(sourceFor("https://www.tripcheck.com/x")).toBeNull();
     expect(sourceFor("https://www.oregon.gov/oha/x")).toBeNull();
     expect(sourceFor("https://bendbuzz.com/events/x")).toBeNull();
     expect(sourceFor("https://bendfamilyloop.beehiiv.com/p/x")).toBeNull();
@@ -425,15 +435,18 @@ describe("validateBendNews", () => {
 
   it("a statewide source must be about Central Oregon", async () => {
     const chains = {
-      topic: "snow",
+      topic: "closure",
       town: "Central Oregon",
-      headline: "Chains needed on the mountain passes",
-      what: "Carry chains for the drive over the pass this week.",
+      headline: "A state park day-use area closes for paving",
+      what: "The day-use area is closed while crews repave the lot.",
       details: [
-        { title: "Before you drive", points: ["Carry chains through Dec 12"] },
+        {
+          title: "Before you go",
+          points: ["Closed through Dec 12 for paving"],
+        },
       ],
       when: { kind: "until", to: "2026-12-12" },
-      source: { url: ODOT_URL, quotes: [MAIN[ODOT_URL]] },
+      source: { url: PARKS_URL, quotes: [MAIN[PARKS_URL]] },
     };
     const r = await check(chains);
     expect(r.ok).toBe(true);
@@ -442,9 +455,9 @@ describe("validateBendNews", () => {
     });
     expect(r.spec?.caption).toMatch(/^Bend and nearby: /);
     const salem =
-      "Chains are required on I-5 near Salem through Dec. 12, 2026, when the snow eases.";
+      "The day-use area at a state park near Salem will be closed through Dec. 12, 2026, for paving.";
     const r2 = await check(
-      { ...chains, source: { url: ODOT_URL, quotes: [salem] } },
+      { ...chains, source: { url: PARKS_URL, quotes: [salem] } },
       [],
       { fetch: async () => page(salem) },
     );
@@ -779,7 +792,7 @@ describe("sources, more", () => {
     },
   };
   const calPage = page(
-    "Calendar December 2026 Monday, December 21 Winter Break - No School All Day Tuesday, December 22 Winter Break - No School All Day Friday, January 1 Winter Break - No School All Day",
+    "Calendar December 2026 Monday, December 21 Winter Break - No School All Day Tuesday, December 22 Winter Break - No School All Day January 2027 Friday, January 1 Winter Break - No School All Day",
     { publishedDay: null },
   );
   it("the school district's own calendar speaks for Bend", async () => {

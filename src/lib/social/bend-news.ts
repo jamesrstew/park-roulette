@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { monthDay, shortDate } from "@/lib/events/model";
 import { addDays, daysBetween } from "@/lib/news/time";
@@ -83,6 +84,16 @@ export const POINTS_TOTAL = 180;
 export const POINTS_MAX = 3;
 /** The hero headline: a scroll-stopper, 8 words at most. */
 export const HEADLINE_WORDS_MAX = 8;
+/** A headline's words, with a date ("Dec 8") and a time ("6 am") one each. */
+export const headlineWords = (h: string) =>
+  h
+    .trim()
+    .replace(
+      new RegExp(`\\b(${MONTH_WORDS.join("|")})\\.? (\\d)`, "gi"),
+      "$1~$2",
+    )
+    .replace(/\b(\d{1,2}(?::\d\d)?) ([ap]m)\b/gi, "$1~$2")
+    .split(/\s+/).length;
 /**
  * "Lead with Bend": the towns a story leads with first, a Bend story or a
  * county- or region-wide one that includes Bend. Another single town's
@@ -92,6 +103,33 @@ export const HEADLINE_WORDS_MAX = 8;
 export const STORY_TOWNS = ["Bend", "Deschutes County", "Central Oregon"];
 /** "Just in" when the page says it was published this recently (days, ~48 h). */
 export const NEW_DAYS = 2;
+/**
+ * James's veto: the Sunday preview email must reach him by 6 am Monday
+ * (90 minutes before the 7:30 slot). A preview that went out later holds
+ * the post until he's had it an hour; one that never went out holds it
+ * until it's too late, and the week is skipped.
+ */
+export const PREVIEW_BY_MIN = 90;
+export const PREVIEW_LEAD_MIN = 60;
+
+/** A stable id for one candidate: its page and its headline. */
+export const itemKey = (url: string, headline: string) =>
+  createHash("sha256").update(`${url}|${headline}`).digest("hex").slice(0, 12);
+
+/** Could James have vetoed this candidate (his preview reached him in time)? */
+export function previewSeen(
+  it: Pick<NewsItem, "previewedAt">,
+  publishAt: Date,
+  now: Date,
+): boolean {
+  if (!it.previewedAt) return false;
+  const t = Date.parse(it.previewedAt);
+  if (!Number.isFinite(t)) return false;
+  return (
+    t <= publishAt.getTime() - PREVIEW_BY_MIN * 60_000 ||
+    now.getTime() - t >= PREVIEW_LEAD_MIN * 60_000
+  );
+}
 /** A news item isn't repeated for this many weeks (same page and date). */
 export const NEWS_REPEAT_WEEKS = 4;
 /** Words we may share in a row with a tip issue or the source page. */
@@ -118,7 +156,6 @@ export const NEWS_TOPICS = {
   closure: { label: "Closed", icon: "closed" },
   schedule: { label: "Schedule change", icon: "calendar" },
   school_calendar: { label: "School calendar", icon: "book" },
-  snow: { label: "Snow day", icon: "snow" },
   new_playground: { label: "New playground", icon: "playground" },
   park_project: { label: "Park project", icon: "wrench" },
   free_day: { label: "Free day", icon: "ticket" },
@@ -189,19 +226,21 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
     name: "Bend-La Pine Schools",
     towns: ["Bend", "La Pine", "Sunriver"],
   },
+  // The county moved to deschutescounty.gov (December 2026); old links
+  // on deschutes.org redirect there.
+  {
+    host: "deschutescounty.gov",
+    name: "Deschutes County",
+    towns: COUNTY_TOWNS,
+  },
   { host: "deschutes.org", name: "Deschutes County", towns: COUNTY_TOWNS },
   {
     host: "deschuteslibrary.org",
     name: "Deschutes Public Library",
     towns: COUNTY_TOWNS,
   },
-  {
-    host: "oregon.gov",
-    paths: ["/odot"],
-    name: "Oregon Department of Transportation",
-    towns: "any",
-  },
-  { host: "tripcheck.com", name: "ODOT TripCheck", towns: "any" },
+  // ODOT's news page is gone (404) and TripCheck is a script app with no
+  // text to quote (December 2026): neither is a source until they read.
   {
     host: "stateparks.oregon.gov",
     name: "Oregon State Parks",
@@ -226,6 +265,12 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
   },
   { host: "ci.sisters.or.us", name: "City of Sisters", towns: ["Sisters"] },
   { host: "ssd6.org", name: "Sisters School District", towns: ["Sisters"] },
+  // The district's pages moved to district.ssd6.org; both are its own.
+  {
+    host: "district.ssd6.org",
+    name: "Sisters School District",
+    towns: ["Sisters"],
+  },
   {
     host: "sunriverowners.org",
     name: "Sunriver Owners Association",
@@ -370,7 +415,9 @@ const PLACE_WORDS = new Set(
 );
 /** Names our news may use that no place word explains. */
 const NAME_ALLOW = new Set(
-  "bprd odot raprd sharc aqi tripcheck santa lego".split(" "),
+  "bprd odot raprd sharc aqi tripcheck santa lego year years christmas thanksgiving halloween hanukkah kwanzaa eve juneteenth veterans memorial labor presidents mlk".split(
+    " ",
+  ),
 );
 const MONTH_WORD = new RegExp(`^(${MONTH_WORDS.join("|")})\\.?$`, "i");
 const WEEKDAY_WORD =
@@ -382,7 +429,7 @@ const WEEKDAY_WORD =
  * or our words also use in lowercase, or a place, town, month or weekday.
  */
 const COMMON = new Set(
-  `good great know note heads log join see find call visit read save look ask apply book reserve carry leave bring pack arrive wear dress pick expect give keep make use watch wait stay skip come meet grab head go got get set rent buy pay print enter follow ride hike sled what what's how who where why designs a an the this that these those it its it's there here they their you your we our all any both each every some no not one two three four five six seven eight nine ten first last next new now more most less few many much and but or so if when while after before until since because as at by for from in into of on to with without about over under up down out off again also just only even still yet then than very too please plan plans bring check get go head take try walk bike drive park ride swim skate sign sign-ups sign-up registration register classes class lessons lesson camps camp kids kid families family parents youth teens little littles toddlers babies designs design building build work crews crew construction public drop-in drop rental rentals free admission tickets ticket doors hours hours. open opens opening closed closes closing reopens starts start begins begin runs run ends end winter spring summer fall autumn snow ice weather roads road trail trails paths path parking lot lots story stories music songs games art crafts books library school schools no-school break holidays holiday days day week weekend tonight today tomorrow morning afternoon evening programs program sessions session spots space seats signups enrollment applications`.split(
+  `good great know note heads log join see find call visit read save look ask apply book reserve carry leave bring pack arrive wear dress pick expect give keep make use watch wait stay skip come meet grab head go got get set rent buy pay print enter follow ride hike sled what what's how who where why designs a an the this that these those it its it's there here they their you your we our all any both each every some no not one two three four five six seven eight nine ten first last next new now more most less few many much and but or so if when while after before until since because as at by for from in into of on to with without about over under up down out off again also just only even still yet then than very too please plan plans bring check get go head take try walk bike drive park ride swim skate sign sign-ups sign-up registration register classes class lessons lesson camps camp kids kid families family parents youth teens little littles toddlers babies designs design building build work crews crew construction public drop-in drop rental rentals free admission tickets ticket doors hours hours. open opens opening closed closes closing reopens starts start begins begin runs run ends end winter spring summer fall autumn snow ice weather roads road trail trails paths path parking lot lots story stories music songs games art crafts books library school schools no-school break holidays holiday days day week weekend tonight today tomorrow morning afternoon evening programs program sessions session spots space seats signups enrollment applications staff adults adult grown-ups grown-up grownups seniors teens`.split(
     " ",
   ),
 );
@@ -622,6 +669,23 @@ export function whenProblem(w: NewsWhen, day: string): string | null {
 }
 
 /**
+ * Ice skating at an indoor rink (The Pavilion) is a family outing, not
+ * kids on frozen water: with a rink named and no pond, lake or river, the
+ * ice rule (validate.ts) reads it without "ice skating" and "on the ice".
+ */
+export function rinkSafe(ours: string, quotes: readonly string[]): string {
+  const rink = /\b(pavilion|rink|arena|ice center)\b/i.test(
+    `${ours} ${quotes.join(" ")}`,
+  );
+  const wild = /\b(pond|lake|river|creek|reservoir|canal|frozen)\b/i.test(ours);
+  return rink && !wild
+    ? ours
+        .replace(/\bice (skat\w*)/gi, "$1")
+        .replace(/\bon the ice\b/gi, "at the rink")
+    : ours;
+}
+
+/**
  * Problems with the words of one item (the routine fixes these; the post
  * isn't stored while any is left).
  */
@@ -633,7 +697,7 @@ export function itemWordProblems(
   const label = i === 0 ? "story" : `backups[${i - 1}]`;
   const ours = ourWords(it);
   const out: string[] = [
-    ...textProblems(ours, { month, label }),
+    ...textProblems(rinkSafe(ours, it.source.quotes), { month, label }),
     ...voiceProblems(ours, label),
     ...longSentences(it.what, `${label}.what`),
     ...it.details.flatMap((d, j) =>
@@ -642,7 +706,7 @@ export function itemWordProblems(
   ];
   if (sentencesOf(it.what).length > 2)
     out.push(`${label}.what: 1 or 2 short sentences.`);
-  if (it.headline.trim().split(/\s+/).length > HEADLINE_WORDS_MAX)
+  if (headlineWords(it.headline) > HEADLINE_WORDS_MAX)
     out.push(
       `${label}.headline: ${HEADLINE_WORDS_MAX} words at most (it's the teaser's hero).`,
     );
@@ -662,7 +726,7 @@ export function itemWordProblems(
     out.push(`${label}: code adds "Just in" when the page says it's new.`);
   if (/\bupdate[sd]?\b/i.test(ours))
     out.push(`${label}: no "update" (say what changed).`);
-  const banned = bannedTopic(`${ours} ${it.source.quotes.join(" ")}`);
+  const banned = bannedTopic(`${ours} ${it.source.quotes.join(" ")}`, it.topic);
   if (banned)
     out.push(
       `${label}: ${banned} is never Bend family news (no crime, courts, tragedy, accidents, politics, illness or threats).`,
@@ -786,7 +850,6 @@ const PAGE_NOUN: Record<string, string> = {
   new_playground: "project page",
   schedule: "schedule",
   safety: "notice",
-  snow: "notice",
   library: "library page",
   free_day: "page",
   opening: "page",
@@ -951,6 +1014,12 @@ export type NewsPage = {
   heads?: string[];
   /** When the page says it was published (its own metadata), or null. */
   publishedDay?: string | null;
+  /** Where each heading starts in `main` (a date's year comes from its section). */
+  headAt?: number[];
+  /** A redirect sent it to another site (permanent: "moved off its site"). */
+  movedOff?: boolean;
+  /** The page was over the size we read (4 MB): nothing to quote. */
+  tooBig?: boolean;
   /** application/pdf and the like: never a source. */
   contentType?: string;
   blocked?: string;
@@ -1012,6 +1081,8 @@ const sameWhen = (a: NewsWhen, b: NewsWhen) =>
  * bot check): try again next run, never a reason to give up on a story.
  */
 export function transientPage(page: NewsPage | null): string | null {
+  // Sent to another site: that's an answer, not a hiccup.
+  if (page?.movedOff) return null;
   if (!page || page.status === 0)
     return `didn't answer${page?.unreachable ? ` (${page.unreachable})` : ""}`;
   if (page.status === 429 || page.status >= 500)
@@ -1022,11 +1093,15 @@ export function transientPage(page: NewsPage | null): string | null {
 
 /** A page that can't be read at all, or null. */
 function pageProblem(url: string, page: NewsPage | null): string | null {
+  if (page?.movedOff)
+    return `${url} moved off its site (to ${hostOf(page.finalUrl ?? "") || "another site"}).`;
   const t = transientPage(page);
   if (t) return `${url} ${t}.`;
   if (page!.status !== 200) return `${url} answered ${page!.status}.`;
   if (/pdf/i.test(page!.contentType ?? ""))
     return `${url} is a PDF; use the source's HTML page.`;
+  if (page!.tooBig)
+    return `${url} is over 4 MB, too big to read; use a smaller page on the source.`;
   return null;
 }
 
@@ -1064,9 +1139,9 @@ export function recheckItem(
   if (when) return when;
   if (p.finalUrl && sameSource && !sameSource(p.finalUrl))
     return `${it.source.url} now redirects off its source (${p.finalUrl}).`;
-  const banned = headsBanned(p);
+  const banned = headsBanned(p, it.topic);
   if (banned) return `${it.source.url} now shows ${banned}.`;
-  const changed = seriousChange(p, it.source.quotes);
+  const changed = seriousChange(p, it.source.quotes, it.topic);
   if (changed) return `${it.source.url} now says "${changed}".`;
   if (it.page && mainHash(p.main) === it.page.hash) return null;
   const facts = factsProblem(
@@ -1083,7 +1158,7 @@ export function recheckItem(
   if (facts) return `${it.source.url} changed: ${facts}.`;
   const fresh = moreChanges(
     it.page?.changes,
-    changeCounts(p, it.source.quotes),
+    changeCounts(p, it.source.quotes, it.topic),
   );
   if (fresh.length)
     return `${it.source.url} changed: "${fresh.join('", "')}" is new on the page.`;
@@ -1203,7 +1278,8 @@ export async function checkStory(
   for (const c of claimProblems(ours, {
     when: it.when,
     quotes: it.source.quotes,
-    main: p.main,
+    main: p,
+    heads: p.heads ?? (p.title ? [p.title] : []),
     slotDate,
   }))
     errors.push(`${label}: ${c}.`);
@@ -1236,11 +1312,12 @@ export async function checkStory(
         quotes: it.source.quotes,
       },
       isNew,
+      key: itemKey(it.source.url, it.headline),
       publishedDay: pub,
       page: {
         hash: mainHash(p.main),
         length: normalizeText(p.main).length,
-        changes: changeCounts(p, it.source.quotes),
+        changes: changeCounts(p, it.source.quotes, it.topic),
       },
     },
   };

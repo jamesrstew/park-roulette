@@ -13,12 +13,16 @@ import { pageText, type Fetcher } from "./validate";
  * Redirects are followed by hand, at most 3, and every hop must be on the
  * link's allowlist and resolve to a public address (never a private,
  * loopback or link-local one), checked before any body is read. Bodies
- * are capped at 2 MB, and the whole fetch at 15 seconds.
+ * are capped at 2 MB (4 MB for a page read for its main content, as
+ * Bend family news does: a parks facility page runs near 3 MB), and the
+ * whole fetch at 15 seconds.
  */
 
 export { UA } from "./ua";
 import { UA } from "./ua";
 const MAX_BYTES = 2 * 1024 * 1024;
+/** A page read for its structure (fetchPageHtml): its main content is small. */
+export const HTML_MAX_BYTES = 4 * 1024 * 1024;
 const MAX_HOPS = 3;
 
 /** IPv4 as a 32-bit number. */
@@ -453,14 +457,22 @@ async function fetchOnce(
     };
   }
   if ("refused" in got)
-    return { status: got.refused, finalUrl: got.url, text: "" };
+    return {
+      status: got.refused,
+      finalUrl: got.url,
+      text: "",
+      // A redirect off the allowlist: the page moved to another site.
+      ...(got.refused === 0 && got.url !== start ? { movedOff: true } : {}),
+    };
   const { res, url } = got;
   const contentType = res.headers.get("content-type") ?? "";
   let html = "";
+  let tooBig = false;
   // An image only needs its status and type; don't read it.
   if (contentType.startsWith("image/")) await res.body?.cancel();
   else {
-    const bytes = await readCapped(res, MAX_BYTES);
+    const bytes = await readCapped(res, keepHtml ? HTML_MAX_BYTES : MAX_BYTES);
+    tooBig = bytes == null;
     // Over 2 MB: not a page we quote from (its text stays empty).
     html = bytes ? new TextDecoder().decode(bytes) : "";
   }
@@ -479,5 +491,6 @@ async function fetchOnce(
     ...(wall ? { blocked: wall, blockedKind: "bot_check" as const } : {}),
     ...(records ? { data: records } : {}),
     ...(keepHtml && res.ok && !machine && !wall ? { html } : {}),
+    ...(tooBig ? { tooBig } : {}),
   };
 }

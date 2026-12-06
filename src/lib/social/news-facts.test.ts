@@ -4,6 +4,7 @@ import {
   bannedTopic,
   changeCounts,
   claimProblems,
+  clausesOf,
   factsProblem,
   type FactsInput,
   hasSubstance,
@@ -69,14 +70,17 @@ describe("dates and years", () => {
     // A later year nearby is a season's name, not a stale page.
     expect(yearHolds(REG, "2026-12-08", MAIN, SLOT)).toBe(true);
   });
-  it("lets a January date sit under a December heading (the year boundary)", () => {
+  it("lets a January date sit under a December heading only with a publish day", () => {
     const cal =
       "December 2026 Monday, December 21 Winter Break - No School All Day Friday, January 1 Winter Break - No School All Day";
+    const jan = "Friday, January 1 Winter Break - No School All Day";
+    // No publish day: the year boundary proves nothing.
+    expect(yearHolds(jan, "2027-01-01", cal, SLOT)).toBe(false);
     expect(
       yearHolds(
-        "Friday, January 1 Winter Break - No School All Day",
+        jan,
         "2027-01-01",
-        cal,
+        { main: cal, publishedDay: "2026-11-30" },
         SLOT,
       ),
     ).toBe(true);
@@ -91,32 +95,66 @@ describe("dates and years", () => {
       ),
     ).toBe(false);
   });
-  it("with no year near the quote, the page must show this year somewhere", () => {
-    const pad = " x".repeat(200);
+  it("takes the year from the quote or its own section, else the publish day", () => {
+    const lego = "Lego Club Dec. 15 at noon";
+    // A year somewhere else on the page proves nothing.
+    expect(yearHolds(lego, "2026-12-15", `${lego}. More in 2026`, SLOT)).toBe(
+      false,
+    );
+    // Its section's year (the last one between its heading and it).
+    const main = `Programs 2025 Story time Dec. 15 2026-27 Programs ${lego}.`;
+    expect(yearHolds(lego, "2026-12-15", main, SLOT)).toBe(true);
+    // A heading starts a new section: the year above it doesn't carry.
+    const old = `Programs 2026 Story time. Teen corner ${lego}.`;
     expect(
       yearHolds(
-        "Lego Club Dec. 15 at noon",
+        lego,
         "2026-12-15",
-        `Lego Club Dec. 15 at noon.${pad} 2026`,
+        { main: old, headAt: [0, old.indexOf("Teen corner")] },
+        SLOT,
+      ),
+    ).toBe(false);
+    // The quote's own year.
+    expect(
+      yearHolds(
+        "The 2026-27 season: Lego Club Dec. 15",
+        "2026-12-15",
+        "The 2026-27 season: Lego Club Dec. 15",
+        SLOT,
+      ),
+    ).toBe(true);
+    // Last year's section.
+    expect(yearHolds(lego, "2026-12-15", `Programs 2025 ${lego}.`, SLOT)).toBe(
+      false,
+    );
+    // No year at all: the publish day vouches (9 months back at most).
+    expect(
+      yearHolds(
+        lego,
+        "2026-12-15",
+        { main: `${lego}.`, publishedDay: "2026-11-20" },
         SLOT,
       ),
     ).toBe(true);
     expect(
       yearHolds(
-        "Lego Club Dec. 15 at noon",
+        lego,
         "2026-12-15",
-        `Lego Club Dec. 15 at noon.${pad} 2024`,
+        { main: `${lego}.`, publishedDay: "2016-10-08" },
         SLOT,
       ),
+    ).toBe(false);
+    expect(yearHolds(lego, "2026-12-15", `${lego}.`, SLOT)).toBe(false);
+  });
+  it("catches a weekday after the date, or before the day alone", () => {
+    expect(quotePrintsDate("Dec. 8 (Tuesday)", "2026-12-08")).toBe(true);
+    expect(quotePrintsDate("Dec. 8 (Monday)", "2026-12-08")).toBe(false);
+    expect(
+      quotePrintsDate("Opens Dec. 8, on Monday the 8th", "2026-12-08"),
     ).toBe(false);
     expect(
-      yearHolds(
-        "Lego Club Dec. 15 at noon",
-        "2026-12-15",
-        "Lego Club Dec. 15 at noon.",
-        SLOT,
-      ),
-    ).toBe(false);
+      quotePrintsDate("Opens Dec. 8, on Tuesday the 8th", "2026-12-08"),
+    ).toBe(true);
   });
   it("anchors an as_of story only on a recent date, never a bare year", () => {
     const main =
@@ -427,5 +465,101 @@ describe("times come from the quote that dates the story", () => {
       /"8 am" isn't printed in the quote that gives the story's date/,
     );
     expect(claimProblems("Sign-ups open at 6 am.", w)).toEqual([]);
+  });
+});
+
+describe("words that are the story for its topic (round 4)", () => {
+  const pg = (main: string) => ({ main, title: "News", heads: [] });
+  it("lets a closure say until further notice, a schedule moved to, an opening delayed", () => {
+    const closed =
+      "The splash pad at Pine Nursery Park is closed until further notice for repairs.";
+    expect(seriousChange(pg(closed), [closed], "closure")).toBeNull();
+    expect(seriousChange(pg(closed), [closed], "registration")).toBe(
+      "closed until further notice",
+    );
+    const moved =
+      "Story time is moved to the community room on Dec. 15 while the lobby is painted.";
+    expect(seriousChange(pg(moved), [moved], "schedule")).toBeNull();
+    expect(seriousChange(pg(moved), [moved], "library")).toBe("moved to");
+    const late = "The rink's opening is delayed to Dec. 12 while the ice sets.";
+    expect(seriousChange(pg(late), [late], "opening")).toBeNull();
+    expect(seriousChange(pg(late), [late], "closure")).toBe("delayed");
+    // Canceled is never the story.
+    const off = "Story time is canceled on Dec. 15.";
+    expect(seriousChange(pg(off), [off], "schedule")).toBe("canceled");
+    // And allowed words aren't counted at the re-check.
+    expect(changeCounts(pg(closed), [closed], "closure")).toEqual({});
+  });
+  it("lets a safety notice name wildfire smoke, never a wildfire", () => {
+    expect(
+      bannedTopic(
+        "Wildfire smoke is moving in: check the air quality.",
+        "safety",
+      ),
+    ).toBeNull();
+    expect(bannedTopic("Wildfire smoke is moving in.", "closure")).toMatch(
+      /threats/,
+    );
+    expect(bannedTopic("A wildfire near Sisters.", "safety")).toMatch(
+      /threats/,
+    );
+  });
+  it("never reads a banned word inside an ordinary one", () => {
+    expect(bannedTopic("Try a free trial class at the rink.")).toBeNull();
+    expect(
+      bannedTopic("Kids investigate pond life with a naturalist."),
+    ).toBeNull();
+    expect(bannedTopic("Bring water guns for the splash day.")).toBeNull();
+    expect(bannedTopic("New pickleball courts open at the park.")).toBeNull();
+    expect(bannedTopic("The case is under investigation.")).toMatch(/crime/);
+    expect(bannedTopic("He will stand trial in March.")).toMatch(/courts/);
+    expect(bannedTopic("No guns in the park.")).toMatch(/threats/);
+  });
+  it("reads one as a pronoun, not a number", () => {
+    const w = { when: { kind: "as_of" as const }, quotes: [REG] };
+    expect(claimProblems("Helmets are there: borrow one.", w)).toEqual([]);
+    expect(claimProblems("No one needs a reservation.", w)).toEqual([]);
+    expect(claimProblems("It's one of the best rinks.", w)).toEqual([]);
+    expect(claimProblems("Skate for one hour.", w).join(" ")).toMatch(
+      /"one": write numbers as digits/,
+    );
+  });
+  it("splits a listing into its lines", () => {
+    expect(
+      clausesOf(
+        "District Office: 799 SW Columbia St. - open at 6:00 a.m. (Dec. 8 only) Juniper Swim & Fitness Center: 800 NE 6th St. - open at 5:30 a.m.",
+      ),
+    ).toEqual([
+      "District Office: 799 SW Columbia St. - open at 6:00 a.m. (Dec. 8 only)",
+      "Juniper Swim & Fitness Center: 800 NE 6th St. - open at 5:30 a.m.",
+    ]);
+    expect(
+      clausesOf("December 24: Closed at 5:30 p.m. December 25: Closed"),
+    ).toEqual(["December 24: Closed at 5:30 p.m.", "December 25: Closed"]);
+    // "6 a.m. on Dec. 8" stays one sentence.
+    expect(clausesOf(REG)).toEqual([REG]);
+  });
+  it("needs each group's own price, and a weekday beside a date to be its own", () => {
+    const q = [
+      "The fee for an Adult (19-64) is $10.00; and Youth (3-18) fee is $8.00. Children under 3 are free with paying adult.",
+    ];
+    const w2 = { when: { kind: "as_of" as const }, quotes: q };
+    expect(claimProblems("Adults pay $10.", w2)).toEqual([]);
+    expect(claimProblems("Kids and adults pay $10.", w2).join(" ")).toMatch(
+      /"\$10" isn't in your quotes for kids/,
+    );
+    expect(claimProblems("Kids under 3 skate free.", w2)).toEqual([]);
+    expect(claimProblems("Kids skate free.", w2).join(" ")).toMatch(
+      /"free" isn't in your quotes for kids/,
+    );
+    expect(claimProblems("Ages 3 to 18 pay $8.", w2)).toEqual([]);
+    const w = {
+      when: { kind: "on" as const, from: "2026-12-08" },
+      quotes: [REG],
+    };
+    expect(claimProblems("Sign-ups open Monday, Dec 8.", w).join(" ")).toMatch(
+      /Dec 8 isn't a Monday/,
+    );
+    expect(claimProblems("Sign-ups open Dec 8 (Tuesday).", w)).toEqual([]);
   });
 });

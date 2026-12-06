@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { HTML_MAX_BYTES } from "@/lib/news/fetcher";
+import { yearHolds } from "./news-facts";
 import {
   BendNewsDraft,
   type NewsDeps,
@@ -360,5 +363,123 @@ describe("the real pages, read", () => {
         },
       ),
     ).toMatch(/redirects off its source/);
+  });
+});
+
+/**
+ * The third review's cases (__fixtures__/news/review3-cases.json), on the
+ * real pages: the BPRD registration and ice pages (the ice page made
+ * fresh, so its claims are what's tested), and Bend-La Pine Schools'
+ * calendar page, untrimmed.
+ */
+const CASES = JSON.parse(
+  readFileSync(join(DIR, "review3-cases.json"), "utf8"),
+) as Record<string, Record<string, unknown> & { headline: string }>;
+const REAL: Record<string, string> = {
+  "https://www.bendparksandrec.org/news/registration-opens-dec-8-for-winter-and-spring-recreation-programs/":
+    "bprd-registration.html",
+  "https://www.bendparksandrec.org/news/ice-season-opens-at-the-pavilion/":
+    "bprd-ice-season.html",
+  "https://www.blschools.org/parent-resources/calendar": "bls-calendar.html",
+};
+const realDeps: NewsDeps = {
+  ...deps(),
+  fetch: async (u) => {
+    const f = REAL[u];
+    if (!f) return { status: 404, main: "", title: "" };
+    const h = readFileSync(join(DIR, f), "utf8").replaceAll(
+      "2026-10-21",
+      "2026-12-01",
+    );
+    return { status: 200, finalUrl: u, ...mainPage(h, u) };
+  },
+};
+const review = async (name: string, over: Record<string, unknown> = {}) => {
+  const r = await check({ ...CASES[name], ...over }, realDeps);
+  return { ...r, all: [...r.errors, ...r.cut].join(" ") };
+};
+
+describe("the third review's cases, on the real pages", () => {
+  it("the honest stories pass", async () => {
+    for (const [name, headline] of [
+      ["reg_control", "BPRD winter sign-ups open Dec 8 at 6 am"],
+      ["ice_legit", "The Pavilion rink is open for skating"],
+      ["bls_winter_break", "Winter break runs Dec 21 to Jan 1"],
+    ]) {
+      const r = await review(name, { headline });
+      expect(r.all, name).toBe("");
+      expect(r.ok, name).toBe(true);
+    }
+  });
+  it("a time from another listing line (5:30 am is Juniper's doors)", async () => {
+    expect((await review("reg_wrong_time_530")).all).toMatch(
+      /"5:30 am" isn't printed in the quote that gives the story's date/,
+    );
+  });
+  it("every Tuesday, when the page says one Tuesday", async () => {
+    expect((await review("reg_every_tuesday")).all).toMatch(
+      /"every Tuesday" says it happens again and again/,
+    );
+  });
+  it("a place the page never puts with that day", async () => {
+    expect((await review("reg_wrong_place_friday")).all).toMatch(
+      /no quote puts Pavilion and that day together/,
+    );
+  });
+  it("kids skate free, when only children under 3 do", async () => {
+    expect((await review("ice_kids_free")).all).toMatch(
+      /"free" isn't in your quotes for kids/,
+    );
+  });
+  it("free rentals from a pass's sessions, and kids at the youth price", async () => {
+    const r = (await review("ice_kids_8_rental_free")).all;
+    expect(r).toMatch(/"free" isn't in your quotes for rentals/);
+    expect(r).toMatch(/"\$8" isn't in your quotes for kids/);
+  });
+  it("one price for kids and adults, when only adults pay it", async () => {
+    expect((await review("ice_adult_price_as_kids")).all).toMatch(
+      /"\$10" isn't in your quotes for kids/,
+    );
+  });
+  it("the older adults' price as the kids'", async () => {
+    expect((await review("ice_kids_10_after_adults")).all).toMatch(
+      /"\$9" isn't in your quotes for kids/,
+    );
+  });
+  it("an old year's IB calendar on the same page", async () => {
+    expect(
+      (
+        await review("bls_winter_break_ib_oldyear", {
+          headline: "Winter break starts Dec 20",
+        })
+      ).all,
+    ).toMatch(/the quote for 2026-12-20 is from another year/);
+  });
+});
+
+describe("full-size pages", () => {
+  it("reads a 2 MB parks facility page (the 4 MB cap) for its main content", () => {
+    const html = gunzipSync(
+      readFileSync(join(DIR, "bprd-pavilion-full.html.gz")),
+    ).toString();
+    expect(html.length).toBeGreaterThan(2 * 1024 * 1024);
+    expect(html.length).toBeLessThan(HTML_MAX_BYTES);
+    const p = mainPage(
+      html,
+      "https://www.bendparksandrec.org/facility/the-pavilion/",
+    );
+    expect(p.main).toMatch(/Family Skate: Open skate for families/);
+    // An evergreen facility page: its 2016 publish day vouches for nothing.
+    expect(p.publishedDay).toBe("2016-10-08");
+    expect(yearHolds("December 25: Closed", "2026-12-25", p, SLOT)).toBe(false);
+  });
+  it("reads the district calendar untrimmed, with its headings", () => {
+    const url = "https://www.blschools.org/parent-resources/calendar";
+    const p = mainPage(
+      readFileSync(join(DIR, "bls-calendar.html"), "utf8"),
+      url,
+    );
+    expect(p.headAt.length).toBeGreaterThan(5);
+    expect(p.publishedDay).toBeNull();
   });
 });

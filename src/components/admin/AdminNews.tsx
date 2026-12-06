@@ -65,6 +65,9 @@ export function AdminNews({
       reason: string | null;
       /** A reel row's chip (lib/reels/post-status.ts). */
       chip: { label: string; color: string } | null;
+      /** A news post's candidates (the story, then backups), for the veto. */
+      newsItems?:
+        { key: string | null; headline: string; refused: boolean }[] | null;
     }[];
     signups: Record<string, number>;
   };
@@ -162,7 +165,11 @@ export function AdminNews({
         {social.posts.length ? (
           <ul className="flex flex-col gap-1 text-sm">
             {social.posts.map((p) => (
-              <li key={p.id} className="flex justify-between gap-2">
+              <li
+                key={p.id}
+                id={p.kind === "bend_news" ? `bend-news-${p.id}` : undefined}
+                className="flex flex-wrap justify-between gap-2"
+              >
                 <span>
                   {p.slotDate} {p.kind.replace("_", " ")}
                 </span>
@@ -186,6 +193,32 @@ export function AdminNews({
                     </span>
                   )}
                 </span>
+                {p.kind === "bend_news" &&
+                p.status === "queued" &&
+                p.newsItems?.length ? (
+                  <ol className="flex w-full flex-col gap-1 pl-2">
+                    {p.newsItems.map((it, i) =>
+                      it.key ? (
+                        <li
+                          key={it.key}
+                          id={`bend-news-${p.id}-${it.key}`}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <span className={it.refused ? "line-through" : ""}>
+                            {i ? `Backup ${i}` : "Story"}: {it.headline}
+                          </span>
+                          {it.refused ? (
+                            <span className="chip text-xs">
+                              Won&apos;t post
+                            </span>
+                          ) : (
+                            <StopNews id={p.id} itemKey={it.key} />
+                          )}
+                        </li>
+                      ) : null,
+                    )}
+                  </ol>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -327,10 +360,11 @@ function Preflight({ id }: { id: number }) {
 }
 
 /**
- * Bend family news's veto (the Sunday preview email links here): a queued
- * news post is skipped, and nothing goes out.
+ * Bend family news's veto (the Sunday preview email links each one here):
+ * one candidate story (itemKey), or the whole queued post. Until the post
+ * leaves the queue at the 7 am run; after that it says it's too late.
  */
-function StopNews({ id }: { id: number }) {
+function StopNews({ id, itemKey }: { id: number; itemKey?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, start] = useTransition();
@@ -343,13 +377,17 @@ function StopNews({ id }: { id: number }) {
         onClick={() =>
           start(async () => {
             setError(null);
-            const r = await stopNewsPost(id);
+            const r = await stopNewsPost(id, itemKey);
             if (r.ok) setDone(true);
             else setError(r.error);
           })
         }
       >
-        {done ? "Won't post" : "Don't post this one"}
+        {done
+          ? "Won't post"
+          : itemKey
+            ? "Don't post this one"
+            : "Don't post any"}
       </button>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
     </span>

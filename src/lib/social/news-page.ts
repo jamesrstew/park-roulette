@@ -25,6 +25,8 @@ export type MainPage = {
    * (never when it has several: that's a list of stories). Null otherwise.
    */
   publishedDay: string | null;
+  /** Where each heading (h1 to h6) starts in `main`. */
+  headAt: number[];
 };
 
 const TAG = /<(\/?)([a-zA-Z][\w-]*)\b([^>]*)>/g;
@@ -38,9 +40,13 @@ const CHROME_TOKEN =
 /** Class or id pieces that mark chrome anywhere in the token. */
 const CHROME_PART =
   /footer|related[-_]?|sidebar|views-row|news-list|more-news|other-news|recent-posts/i;
-/** A heading that starts the list of other stories: the article ends there. */
+/**
+ * A heading that starts the list of other stories: the article ends there.
+ * Only a list of sibling stories ("Related News", "More Stories"), never a
+ * project page's own "Latest updates".
+ */
 const MORE_NEWS =
-  /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*)*(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles|updates)\b/i;
+  /<h[1-6]\b[^>]*>\s*(?:<[^>]+>\s*)*(?:related|other|more|recent|latest)\s+(?:news|stories|posts|articles)\s*(?:<[^>]+>\s*)*<\/h[1-6]>/i;
 
 function attr(attrs: string, name: string): string {
   const m = new RegExp(
@@ -271,7 +277,19 @@ export function mainPage(html: string, url?: string): MainPage {
   // The article ends where the list of other stories begins.
   const more = MORE_NEWS.exec(region);
   if (more) region = region.slice(0, more.index);
-  const main = pageText(withoutElements(region, isChrome));
+  const body = withoutElements(region, isChrome);
+  const main = pageText(body);
+  // Where each heading starts in the main content: a date's year comes
+  // from its own section ("2026-27 Calendar"), not elsewhere on the page.
+  const headAt: number[] = [];
+  let from = 0;
+  for (const h of body.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)) {
+    const text = pageText(h[1]);
+    const at = text ? main.indexOf(text, from) : -1;
+    if (at < 0) continue;
+    headAt.push(at);
+    from = at + text.length;
+  }
   const h1 = innerOf(clean, (t) => t === "h1");
   const og = /<meta[^>]+property\s*=\s*["']og:title["'][^>]*>/i.exec(clean);
   const tt = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(clean)?.[1];
@@ -288,6 +306,7 @@ export function mainPage(html: string, url?: string): MainPage {
     main,
     title: heads[0] ?? "",
     heads,
+    headAt,
     publishedDay: publishedDayOf(html, main, url),
   };
 }

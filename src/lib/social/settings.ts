@@ -229,6 +229,10 @@ export async function socialAdmin() {
         report: socialPosts.report,
         // A reel's own kind (list or pairing), for its chip.
         reelKind: sql<string | null>`${socialPosts.spec} ->> 'kind'`,
+        // A news post's candidates, for James's veto on each.
+        newsItems: sql<
+          { key: string | null; headline: string; refused: boolean }[] | null
+        >`(select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'headline', x ->> 'headline', 'refused', coalesce((x ->> 'refused')::boolean, false))) from jsonb_array_elements(case when jsonb_typeof(${socialPosts.spec} -> 'facts' -> 'news' -> 'items') = 'array' then ${socialPosts.spec} -> 'facts' -> 'news' -> 'items' else '[]'::jsonb end) as x)`,
       })
       .from(socialPosts)
       .where(sql`${socialPosts.status} <> 'replaced'`)

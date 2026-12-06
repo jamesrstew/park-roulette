@@ -1,8 +1,9 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { alertLog, kidEvents, newsIssues, socialPosts } from "@/db/schema";
-import { alertLater } from "@/lib/alerts";
+import { type AlertOutcome, alertLater, sendAlert } from "@/lib/alerts";
 import { toRow } from "@/lib/events/store";
 import { recentIssues } from "@/lib/inbox/store";
 import { CATALOG } from "@/lib/news/catalog";
@@ -22,6 +23,9 @@ import {
   type NewsPage,
   type NewsReport,
   newsRules,
+  PREVIEW_BY_MIN,
+  PREVIEW_LEAD_MIN,
+  previewSeen,
   recheckItem,
   transientPage,
   sameUrl,
@@ -85,7 +89,14 @@ export function venueSites(): VenueSite[] {
  * read for its main content, headline and publish date.
  */
 export async function newsFetch(url: string): Promise<NewsPage> {
-  const p = await fetchPageHtml(url, [hostOf(url)]);
+  // A source with two hosts (the county's old and new sites) follows its
+  // own redirect; anywhere else is "moved off its site".
+  const name = sourceFor(url, venueSites())?.name;
+  const hosts = new Set([
+    hostOf(url),
+    ...NEWS_SOURCES.filter((s) => s.name === name).map((s) => s.host),
+  ]);
+  const p = await fetchPageHtml(url, [...hosts]);
   const read = p.html ? mainPage(p.html, p.finalUrl || url) : null;
   return {
     status: p.status,
@@ -94,6 +105,9 @@ export async function newsFetch(url: string): Promise<NewsPage> {
     title: read?.title ?? "",
     heads: read?.heads ?? [],
     publishedDay: read?.publishedDay ?? null,
+    headAt: read?.headAt ?? [],
+    ...(p.movedOff ? { movedOff: true } : {}),
+    ...(p.tooBig ? { tooBig: true } : {}),
     contentType: p.contentType,
     blocked: p.blocked,
     unreachable: p.unreachable,
@@ -240,6 +254,8 @@ export type NewsOutcome = NewsReport & {
   stored: boolean;
   id?: number;
   previews?: string[];
+  /** James's preview email: "sent", or why not (the runs keep trying). */
+  preview?: AlertOutcome | "nothing";
   error?: string;
 };
 
@@ -334,8 +350,9 @@ export async function handleNewsDraft(
       },
     };
   const previews = previewUrls(id, r.spec.slides.length);
-  // James sees it Sunday, with a veto; it posts without him.
-  previewEmail(id, r.spec, previews);
+  // James sees every candidate, with a veto on each; it posts without him,
+  // but never a candidate his preview didn't reach.
+  const preview = await sendPreview(id, now).catch(() => "failed" as const);
   return {
     status: 200,
     body: {
@@ -343,6 +360,8 @@ export async function handleNewsDraft(
       stored: true,
       id,
       previews,
+      // "sent", or the next runs try again (the post waits for it).
+      preview,
     },
   };
 }
@@ -393,11 +412,23 @@ export async function bendNewsGate(
     await skipPost(post, "Bend family news is off on /admin.");
     return "skipped (Bend family news is off)";
   }
+  // The row as it is now: a veto may have landed since the run read it.
+  const [row] = await db
+    .select()
+    .from(socialPosts)
+    .where(eq(socialPosts.id, post.id));
+  if (!row || row.status !== "queued") return "no longer queued";
+  post = row;
   const spec = post.spec as PostSpec;
   const items = spec.facts.news?.items ?? [];
   if (!items.length) {
     await skipPost(post, "It has no story to check.");
     return "skipped (no story)";
+  }
+  // James said no to each one: nothing goes.
+  if (items.every((it) => it.refused)) {
+    await skipPost(post, "James said don't post these (the preview's veto).");
+    return "skipped (James said no)";
   }
   const day =
     pacific(now).date > post.slotDate ? pacific(now).date : post.slotDate;
@@ -405,6 +436,26 @@ export async function bendNewsGate(
   let pick: NewsItem | null = null;
   let at = -1;
   for (const [i, it] of items.entries()) {
+    if (it.refused) {
+      why.push(
+        `${i ? `Backup ${i}` : "The story"} (${it.headline}): James said don't post it.`,
+      );
+      continue;
+    }
+    // Never a candidate James couldn't have vetoed: the post waits for his
+    // preview (sent again each run), and is skipped once it's too late.
+    if (!previewSeen(it, post.publishAt, now)) {
+      await db
+        .update(socialPosts)
+        .set({
+          reason: "Waiting: James's preview hadn't reached him in time.",
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(eq(socialPosts.id, post.id), eq(socialPosts.status, "queued")),
+        );
+      return `waiting (James's preview ${it.previewedAt ? "went out late; he gets an hour" : "hasn't gone out"})`;
+    }
     const page = await fetch(it.source.url).catch(() => null);
     // A source that didn't answer for now: wait for the next run (being
     // too late skips it then), never fall to a backup on a hiccup.
@@ -458,7 +509,14 @@ export async function bendNewsGate(
         ),
       updatedAt: sql`now()`,
     })
-    .where(and(eq(socialPosts.id, post.id), eq(socialPosts.status, "queued")))
+    // Only the row this run read: a veto since then wins.
+    .where(
+      and(
+        eq(socialPosts.id, post.id),
+        eq(socialPosts.status, "queued"),
+        sql`${socialPosts.spec} = ${JSON.stringify(post.spec)}::jsonb`,
+      ),
+    )
     .returning({ id: socialPosts.id });
   expireSocial();
   if (done.length)
@@ -558,35 +616,241 @@ export async function bendNewsMissing(now: Date): Promise<string> {
   return "skipped (nothing handed in; James heard Sunday)";
 }
 
+// --- James's preview and veto ---------------------------------------------------
+
+/** Where a candidate's "Don't post this one" lives on /admin. */
+export const vetoUrl = (id: number, key?: string) =>
+  `${SITE_URL}/admin#bend-news-${id}${key ? `-${key}` : ""}`;
+
+/** "8:05 am" Pacific. */
+function clock(d: Date): string {
+  const m = pacific(d).minutes;
+  const h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+}
+
+/** When the veto closes (the run that starts the post). */
+const VETO_CLOSES = "7 am Monday";
+
 /**
- * After a hand-in is stored: one email to James with the slides, the
- * caption, the source link and a "Don't post this one" link (/admin). No
- * approval is needed to post; it's a veto. Once per post.
+ * The preview's text: every candidate (the story, then each backup), our
+ * words beside the page's own verbatim quotes, its link, and its own
+ * "Don't post this one". This email is James's fact-check: code can't
+ * fully tell a fair summary from a twisted one.
  */
-export function previewEmail(
-  id: number,
-  spec: PostSpec,
+export function previewText(
+  post: { id: number; spec: PostSpec },
   previews: readonly string[],
-): void {
-  const it = spec.facts.news?.items[0];
-  alertLater({
-    key: `social:bend_news:preview:${id}`,
-    subject: `Bend family news Monday: ${spec.headline}`,
-    text: [
-      `Monday 7:30 am, Bend family news goes out on its own:`,
+  { late, until }: { late: boolean; until: string },
+): string {
+  const items = post.spec.facts.news?.items ?? [];
+  const lines: string[] = [
+    late
+      ? `This preview didn't reach you by 6 am, so the post waits until you've had it an hour. It goes out on its own after ${until} unless you say no.`
+      : `Monday 7:30 am, Bend family news goes out on its own unless you say no (until ${until}).`,
+    "",
+    "Check our words against the page's. If the story doesn't hold, the first backup that does goes instead.",
+  ];
+  items.forEach((it, i) => {
+    if (it.refused) return;
+    lines.push(
       "",
-      spec.headline,
-      "",
-      "Slides:",
-      ...previews,
-      "",
-      "Caption:",
-      spec.caption ?? "",
-      "",
-      `Source: ${it?.source.name ?? ""} ${it?.source.url ?? ""}`,
-      "",
-      `Don't post this one: ${SITE_URL}/admin#bend-news (the post's "Don't post" button, until 7 am Monday).`,
-    ].join("\n"),
-    everyMinutes: 7 * 24 * 60,
+      `${i ? `Backup ${i}` : "The story"}: ${it.headline}`,
+      `  ${it.what}`,
+      ...it.details.flatMap((d) => [
+        `  ${d.title}:`,
+        ...d.points.map((p) => `   - ${p}`),
+      ]),
+      `  Date: ${it.whenLabel || "ongoing (as of the post)"}`,
+      "  The page says:",
+      ...it.source.quotes.map((q) => `   "${q}"`),
+      `  Source: ${it.source.name} ${it.source.url}`,
+      `  Don't post this one: ${vetoUrl(post.id, it.key)}`,
+    );
   });
+  lines.push(
+    "",
+    "Slides (the story):",
+    ...previews,
+    "",
+    "Caption:",
+    post.spec.caption ?? "",
+    "",
+    `Don't post any of it this week: ${vetoUrl(post.id)}`,
+  );
+  return lines.join("\n");
+}
+
+/** The candidates' keys, in order (a preview covers exactly these). */
+const keysOf = (spec: PostSpec) =>
+  (spec.facts.news?.items ?? []).map((it) => it.key ?? "");
+
+/**
+ * Email James the preview of a queued post's candidates he hasn't had,
+ * and record when it went out on each one, only when it did go out (a
+ * priority email: the hourly alert budget never holds it back). Sunday's
+ * hand-in sends it; every run Sunday and Monday tries again until it
+ * goes. Its outcome, or "nothing" when there's nothing new to show.
+ */
+export async function sendPreview(
+  id: number,
+  now: Date = new Date(),
+): Promise<AlertOutcome | "nothing"> {
+  const [row] = await db
+    .select()
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.id, id),
+        eq(socialPosts.kind, "bend_news"),
+        eq(socialPosts.status, "queued"),
+      ),
+    );
+  if (!row) return "nothing";
+  const spec = row.spec as PostSpec;
+  const items = spec.facts.news?.items ?? [];
+  if (!items.some((it) => !it.refused && !it.previewedAt)) return "nothing";
+  const keys = keysOf(spec);
+  const by = row.publishAt.getTime() - PREVIEW_BY_MIN * 60_000;
+  const late = now.getTime() > by;
+  const until = late
+    ? clock(new Date(now.getTime() + PREVIEW_LEAD_MIN * 60_000))
+    : VETO_CLOSES;
+  const outcome = await sendAlert({
+    key: `social:bend_news:preview:${id}:${createHash("sha256").update(keys.join(",")).digest("hex").slice(0, 10)}`,
+    subject: late
+      ? `Late preview: Bend family news this morning: ${spec.headline}`
+      : `Bend family news Monday: ${spec.headline}`,
+    text: previewText({ id, spec }, previewUrls(id, spec.slides.length), {
+      late,
+      until,
+    }),
+    // Tried again each run until it goes (a failed send frees its slot).
+    everyMinutes: 30,
+    priority: true,
+  });
+  if (outcome !== "sent") return outcome;
+  // Only the candidates this email showed (the same keys, still queued).
+  await db.execute(sql`
+    update ${socialPosts} set
+      spec = jsonb_set(spec, '{facts,news,items}', (
+        select jsonb_agg(
+          case when x ? 'previewedAt' then x
+               else x || jsonb_build_object('previewedAt', ${now.toISOString()}::text) end
+          order by n)
+        from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items')
+          with ordinality as t(x, n))),
+      updated_at = now()
+    where id = ${id} and status = 'queued'
+      and jsonb_path_query_array(spec, '$.facts.news.items[*].key') = ${JSON.stringify(keys)}::jsonb`);
+  return outcome;
+}
+
+/**
+ * Every run Sunday and Monday: a queued news post whose preview hasn't
+ * gone out (the send failed, or it was handed in again) is sent again.
+ * After 6 am Monday it says it's late, and the post waits for James to
+ * have had it an hour (previewSeen).
+ */
+export async function bendNewsPreviews(now: Date): Promise<string[]> {
+  const today = pacific(now).date;
+  const rows = await db
+    .select({ id: socialPosts.id })
+    .from(socialPosts)
+    .where(
+      and(
+        eq(socialPosts.kind, "bend_news"),
+        eq(socialPosts.status, "queued"),
+        gte(socialPosts.slotDate, today),
+      ),
+    );
+  const out: string[] = [];
+  for (const r of rows) {
+    const o = await sendPreview(r.id, now).catch(() => "failed" as const);
+    if (o !== "nothing") out.push(`${r.id}: preview ${o}`);
+  }
+  return out;
+}
+
+/** What James's veto came to: done, or why it couldn't be. */
+export type VetoResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * James's "Don't post this one" (/admin, from the preview email): one
+ * candidate (by its key), or the whole post (no key). Only while the post
+ * is queued: once the 7 am run has started it on Instagram, nothing here
+ * can stop it, and James is told so. The caller checks he's an admin.
+ */
+export async function refuseNewsItem(
+  id: number,
+  key: string | null,
+): Promise<VetoResult> {
+  const left = async (): Promise<VetoResult> => {
+    const [r] = await db
+      .select({ status: socialPosts.status })
+      .from(socialPosts)
+      .where(and(eq(socialPosts.id, id), eq(socialPosts.kind, "bend_news")));
+    if (!r) return { ok: false, error: "There's no such news post." };
+    if (r.status === "queued")
+      return {
+        ok: false,
+        error:
+          "That story isn't in this post any more (it was handed in again). Check the newest preview.",
+      };
+    return {
+      ok: false,
+      error:
+        r.status === "skipped" || r.status === "dry_run"
+          ? `It's already ${r.status.replace("_", " ")}: nothing will go out.`
+          : `Too late: it left the queue at the 7 am run (it's ${r.status}). If it went out, delete it on Instagram.`,
+    };
+  };
+  if (!key) {
+    const done = await db
+      .update(socialPosts)
+      .set({
+        status: "skipped",
+        reason: "James said don't post this one.",
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(socialPosts.id, id),
+          eq(socialPosts.kind, "bend_news"),
+          eq(socialPosts.status, "queued"),
+        ),
+      )
+      .returning({ id: socialPosts.id });
+    if (!done.length) return left();
+    expireSocial();
+    return { ok: true };
+  }
+  const done = await db.execute<{ id: number; open: number }>(sql`
+    update ${socialPosts} set
+      spec = jsonb_set(spec, '{facts,news,items}', (
+        select jsonb_agg(
+          case when x ->> 'key' = ${key} then x || '{"refused": true}'::jsonb
+               else x end
+          order by n)
+        from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items')
+          with ordinality as t(x, n))),
+      updated_at = now()
+    where id = ${id} and kind = 'bend_news' and status = 'queued'
+      and spec -> 'facts' -> 'news' -> 'items' @> jsonb_build_array(jsonb_build_object('key', ${key}::text))
+    returning id, (
+      select count(*) from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items') as y(x)
+      where coalesce(x ->> 'refused', 'false') <> 'true')::int as open`);
+  if (!done.length) return left();
+  // Every story refused: the week is skipped now.
+  if (Number(done[0].open) === 0)
+    await db
+      .update(socialPosts)
+      .set({
+        status: "skipped",
+        reason: "James said don't post these (the preview's veto).",
+        updatedAt: sql`now()`,
+      })
+      .where(and(eq(socialPosts.id, id), eq(socialPosts.status, "queued")));
+  expireSocial();
+  return { ok: true };
 }

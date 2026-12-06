@@ -1,10 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { socialPosts } from "@/db/schema";
 import { type ActionResult, fail, requireAdmin } from "./action-utils";
 import { setNewsSettings } from "./news/data";
 import { removeEvent, splitEvent, trimEventDates } from "./events/store";
@@ -79,32 +76,24 @@ export async function setReelsModeAction(mode: string): Promise<ActionResult> {
 
 /**
  * /admin's "Don't post this one" on a queued Bend family news post (the
- * Sunday preview email's veto): it's skipped, and nothing goes out.
+ * Sunday preview email's veto): one candidate (its key), or the whole
+ * post. Refused once it has left the queue, with why.
  */
-export async function stopNewsPostAction(id: number): Promise<ActionResult> {
+export async function stopNewsPostAction(
+  id: number,
+  key?: string,
+): Promise<ActionResult> {
   try {
     await requireAdmin();
     const n = z.number().int().positive().parse(id);
-    const done = await db
-      .update(socialPosts)
-      .set({
-        status: "skipped",
-        reason: "James said don't post this one.",
-        updatedAt: sql`now()`,
-      })
-      .where(
-        and(
-          eq(socialPosts.id, n),
-          eq(socialPosts.kind, "bend_news"),
-          eq(socialPosts.status, "queued"),
-        ),
-      )
-      .returning({ id: socialPosts.id });
-    if (!done.length)
-      return {
-        ok: false,
-        error: "It's no longer queued (already going out or done).",
-      };
+    const k = z
+      .string()
+      .regex(/^[0-9a-f]{12}$/)
+      .optional()
+      .parse(key);
+    const { refuseNewsItem } = await import("./social/bend-news-store");
+    const r = await refuseNewsItem(n, k ?? null);
+    if (!r.ok) return { ok: false, error: r.error };
     refresh();
     return { ok: true };
   } catch (e) {

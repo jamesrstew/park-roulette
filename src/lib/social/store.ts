@@ -1805,6 +1805,31 @@ async function setPost(
   if (patch.status) expireSocial();
 }
 
+/**
+ * Move a post on only from the status it's in (and never with a story
+ * James refused at its head): false when it isn't, because a veto or a
+ * skip landed since this run read it. Then it never goes further.
+ */
+async function movePost(
+  id: number,
+  from: string,
+  patch: Partial<typeof socialPosts.$inferInsert>,
+): Promise<boolean> {
+  const done = await db
+    .update(socialPosts)
+    .set({ ...patch, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(socialPosts.id, id),
+        eq(socialPosts.status, from),
+        sql`coalesce(${socialPosts.spec} #>> '{facts,news,items,0,refused}', 'false') <> 'true'`,
+      ),
+    )
+    .returning({ id: socialPosts.id });
+  if (done.length && patch.status) expireSocial();
+  return done.length > 0;
+}
+
 function tell(
   post: PostRow,
   what: string,
@@ -1925,10 +1950,13 @@ export async function runSocial(
     if (wd === 0 || wd === 1)
       // Bend family news is handed in by the Sunday news routine: nothing
       // queued by Sunday 9 pm, or nothing at Monday's slot, and James hears.
+      // And James's preview of a queued one goes out again until it does.
       await import("./bend-news-store")
-        .then((m) =>
-          wd === 0 ? m.bendNewsTomorrow(now) : m.bendNewsMissing(now),
-        )
+        .then(async (m) => {
+          for (const p of await m.bendNewsPreviews(now))
+            notes.push(`bend_news ${p}`);
+          return wd === 0 ? m.bendNewsTomorrow(now) : m.bendNewsMissing(now);
+        })
         .then((r) => notes.push(`bend_news: ${r}`))
         .catch((e) =>
           notes.push(`bend_news: failed (${(e as Error).message})`),
@@ -2134,12 +2162,16 @@ export async function runSocial(
           continue;
         }
         if (!live) {
-          await setPost(post.id, {
+          const moved = await movePost(post.id, "queued", {
             status: "dry_run",
             reason: settings.dryRun
               ? "Dry run."
               : "Not live (no production token).",
           });
+          if (!moved) {
+            notes.push(`${post.id}: no longer queued`);
+            continue;
+          }
           const n = (post.spec as PostSpec).slides.length;
           tell(
             post,
@@ -2260,6 +2292,15 @@ async function createStep(
   notes: string[],
   now: Date,
 ) {
+  // Claim it first (queued to creating, only from queued): a veto or a
+  // skip that landed since this run read it wins, and nothing is made.
+  if (
+    post.status === "queued" &&
+    !(await movePost(post.id, "queued", { status: "creating" }))
+  ) {
+    notes.push(`${post.id}: no longer queued`);
+    return;
+  }
   const final = await publishCaption(post, {
     // Fresh answers (each post publishes once), within a small budget.
     discover: (h) => businessDiscovery(h, o),
@@ -2287,7 +2328,19 @@ async function createStep(
             o,
           ),
         );
-      await setPost(post.id, { status: "creating", childIds });
+      if (!(await movePost(post.id, "creating", { childIds }))) {
+        notes.push(`${post.id}: no longer creating`);
+        return;
+      }
+    }
+    // Read its status again right before the container that can publish.
+    const [still] = await db
+      .select({ status: socialPosts.status })
+      .from(socialPosts)
+      .where(eq(socialPosts.id, post.id));
+    if (still?.status !== "creating") {
+      notes.push(`${post.id}: no longer creating`);
+      return;
     }
     const containerId = await createContainer(
       plan.parent.kind === "carousel"
@@ -2295,7 +2348,10 @@ async function createStep(
         : plan.parent,
       o,
     );
-    await setPost(post.id, { status: "creating", containerId, reason: null });
+    if (!(await movePost(post.id, "creating", { containerId, reason: null }))) {
+      notes.push(`${post.id}: no longer creating`);
+      return;
+    }
     notes.push(`${post.id}: container ${containerId}`);
   } catch (e) {
     const err = e as GraphError;

@@ -29,6 +29,15 @@ export type NewsItem = {
    */
   whenLabel: string;
   source: { name: string; url: string; quotes: string[] };
+  /** A stable id for this candidate (its page and headline): the veto names it. */
+  key?: string;
+  /**
+   * When James's preview email with this candidate went out (ISO). A
+   * candidate he couldn't have seen never posts (bend-news.ts previewSeen).
+   */
+  previewedAt?: string;
+  /** James said "Don't post this one" about it (/admin). */
+  refused?: boolean;
   /** The page says it published this within 2 days of the post. */
   isNew: boolean;
   /** The day the page says it was published (its own metadata), if any. */

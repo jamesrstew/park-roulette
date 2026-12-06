@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { SITE_URL as SITE } from "@/lib/site";
 import type { NewsDeps, NewsPage } from "./bend-news";
 import type { PostSpec } from "./model";
 
@@ -20,11 +21,17 @@ import type { PostSpec } from "./model";
 const URL_ = process.env.TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
 
-const alerts: { key: string; subject: string; text: string }[] = [];
+type Sent = { key: string; subject: string; text: string; priority?: boolean };
+const alerts: Sent[] = [];
+/** Resend is down: every priority send fails (and nothing is recorded). */
+let sendsFail = false;
 vi.mock("@/lib/alerts", () => ({
-  alertLater: (a: { key: string; subject: string; text: string }) =>
-    alerts.push(a),
-  sendAlert: async () => {},
+  alertLater: (a: Sent) => alerts.push(a),
+  sendAlert: async (a: Sent) => {
+    if (sendsFail) return "failed";
+    alerts.push(a);
+    return "sent";
+  },
 }));
 let renders = 0;
 vi.mock("./render", () => ({
@@ -315,17 +322,153 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect(alerts).toEqual([]);
   });
 
-  it("emails James the preview once, with the veto link", async () => {
+  it("emails James every candidate once, our words beside the page's, a veto on each", async () => {
     await queued();
     const previews = alerts.filter((a) =>
       /^Bend family news Monday/.test(a.subject),
     );
     expect(previews).toHaveLength(1);
-    expect(previews[0].key).toBe("social:bend_news:preview:1");
-    expect(previews[0].text).toMatch(
-      /Don't post this one: .*\/admin#bend-news/,
+    const p = previews[0];
+    expect(p.key).toMatch(/^social:bend_news:preview:1:[0-9a-f]{10}$/);
+    expect(p.priority).toBe(true);
+    for (const n of [0, 1, 2]) {
+      expect(p.text).toContain(`${BASE}news-${n}/`);
+      expect(p.text).toContain(`"${quote(n)}"`);
+    }
+    const keys = (
+      (await q("select spec from social_posts"))[0].spec as PostSpec
+    ).facts.news!.items.map((it) => it.key);
+    for (const k of keys)
+      expect(p.text).toContain(
+        `Don't post this one: ${SITE}/admin#bend-news-1-${k}`,
+      );
+    expect(p.text).toMatch(/until 7 am Monday/);
+    // Recorded on every candidate, and never sent twice.
+    const [row] = await q("select spec from social_posts");
+    expect(
+      (row.spec as PostSpec).facts.news!.items.every((it) => it.previewedAt),
+    ).toBe(true);
+    expect(await news.bendNewsPreviews(SUNDAY)).toEqual([]);
+    expect(
+      alerts.filter((a) => /^Bend family news Monday/.test(a.subject)),
+    ).toHaveLength(1);
+  });
+
+  it("a preview that never went out holds the post; a late one gives James an hour", async () => {
+    sendsFail = true;
+    try {
+      const post = await queued();
+      const [row] = await q("select spec from social_posts");
+      expect(
+        (row.spec as PostSpec).facts.news!.items.some((it) => it.previewedAt),
+      ).toBe(false);
+      // 7:05: the gate holds, nothing is made.
+      expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toMatch(
+        /waiting \(James's preview hasn't gone out\)/,
+      );
+      // 7:10: Resend is back; the next run sends it, marked late.
+      sendsFail = false;
+      const at = new Date("2026-12-07T15:10:00Z");
+      expect(await news.bendNewsPreviews(at)).toEqual(["1: preview sent"]);
+      expect(alerts.at(-1)?.subject).toMatch(/^Late preview: /);
+      expect(alerts.at(-1)?.text).toMatch(/after 8:10 am unless you say no/);
+      expect(
+        await news.bendNewsGate(
+          post,
+          new Date("2026-12-07T15:40:00Z"),
+          fetchStub,
+        ),
+      ).toMatch(/went out late; he gets an hour/);
+      expect(
+        await news.bendNewsGate(
+          post,
+          new Date("2026-12-07T16:15:00Z"),
+          fetchStub,
+        ),
+      ).toBeNull();
+    } finally {
+      sendsFail = false;
+    }
+  });
+
+  it("James's veto: one story gives way to the next, all of them skip the week", async () => {
+    const post = await queued();
+    const keys = (post.spec as PostSpec).facts.news!.items.map((it) => it.key!);
+    expect(await news.refuseNewsItem(1, keys[0])).toEqual({ ok: true });
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toBe(
+      "redrawn with backup 1",
     );
-    expect(previews[0].text).toContain(`${BASE}news-0/`);
+    const [row] = await q("select status, spec, caption from social_posts");
+    expect(row.status).toBe("queued");
+    expect(String(row.caption)).toMatch(/^Bend: Juniper Park/);
+    // The rest, refused: skipped now.
+    const left = (row.spec as PostSpec).facts.news!.items.map((it) => it.key!);
+    for (const k of left)
+      expect(await news.refuseNewsItem(1, k)).toEqual({ ok: true });
+    expect((await q("select status from social_posts"))[0].status).toBe(
+      "skipped",
+    );
+    // Once it's left the queue, the veto says so.
+    expect(await news.refuseNewsItem(1, null)).toEqual({
+      ok: false,
+      error: "It's already skipped: nothing will go out.",
+    });
+    await q("update social_posts set status = 'publishing'");
+    expect(await news.refuseNewsItem(1, null)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(
+        /^Too late: it left the queue at the 7 am run/,
+      ),
+    });
+  });
+
+  it("a veto that lands mid-run wins: nothing is made or published", async () => {
+    await settings.setSocialSettings({ enabled: true, dryRun: false });
+    process.env.VERCEL_ENV = "production";
+    process.env.IG_ACCESS_TOKEN = "test-token";
+    process.env.IG_USER_ID = "17841400000000";
+    vi.stubGlobal("fetch", meta);
+    try {
+      await queued();
+      // The whole post, refused while the gate reads the pages.
+      const r1 = await store.runSocial(MONDAY, {
+        fetchImpl: meta,
+        newsFetch: async (u) => {
+          await news.refuseNewsItem(1, null);
+          return fetchStub(u);
+        },
+      });
+      expect(r1.notes.join(" ")).toMatch(/1: no longer queued/);
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+      expect((await q("select status from social_posts"))[0].status).toBe(
+        "skipped",
+      );
+      // The story alone, refused after the gate picked it: not made, and
+      // the next run posts the backup instead.
+      await q("truncate social_posts restart identity cascade");
+      await queued();
+      const key = ((await store.postById(1))!.spec as PostSpec).facts.news!
+        .items[0].key!;
+      const r2 = await store.runSocial(MONDAY, {
+        fetchImpl: meta,
+        newsFetch: async (u) => {
+          if (u.endsWith("news-0/")) await news.refuseNewsItem(1, key);
+          return fetchStub(u);
+        },
+      });
+      expect(r2.notes.join(" ")).toMatch(/1: no longer queued/);
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+      const r3 = await store.runSocial(new Date("2026-12-07T15:20:00Z"), {
+        fetchImpl: meta,
+        newsFetch: fetchStub,
+      });
+      expect(r3.notes.join(" ")).toMatch(/1: redrawn with backup 1/);
+    } finally {
+      await settings.setSocialSettings({ dryRun: true });
+      delete process.env.VERCEL_ENV;
+      delete process.env.IG_ACCESS_TOKEN;
+      delete process.env.IG_USER_ID;
+    }
   });
 
   it("waits on a source that didn't answer, and never falls to a backup for it", async () => {
