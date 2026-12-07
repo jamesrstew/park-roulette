@@ -64,28 +64,40 @@ const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
  * neon while faded equipment still pops), and the ends of the tone curve
  * roll off rather than clip: an overcast sky stays just under the paper's
  * white and dark pines keep their needles.
+ *
+ * sharp runs one pipeline's steps in its own fixed order, whatever order
+ * they're called in (recomb, modulate, linear, normalise, then CLAHE), and
+ * that is the look James approved. Black-and-white photos skip the warmth
+ * and the color boost, so they don't turn sepia.
  */
 export async function gradePhoto(
   img: Sharp,
   size: { width: number; height: number },
+  gray = false,
 ): Promise<Buffer> {
   // The local-contrast window: wide and gentle, so no halos round trees.
   const win = Math.min(128, Math.floor(Math.min(size.width, size.height) / 3));
-  const lifted = img.normalise({ lower: 1, upper: 99 });
-  const { data, info } = await (
-    win >= 8 ? lifted.clahe({ width: win, height: win, maxSlope: 2 }) : lifted
-  )
-    .linear(1.16, -18)
-    .modulate({ brightness: 1.07 })
-    .recomb([
+  let step = img.linear(1.16, -18).modulate({ brightness: 1.07 });
+  if (!gray)
+    step = step.recomb([
       [1.05, 0.02, 0],
       [0, 1.02, 0],
       [0, 0, 0.93],
-    ])
+    ]);
+  step = step.normalise({ lower: 1, upper: 99 });
+  if (win >= 8) step = step.clahe({ width: win, height: win, maxSlope: 2 });
+  const { data, info } = await step
+    .toColourspace("srgb")
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
   for (let i = 0; i < data.length; i += 3) {
+    if (gray) {
+      data[i] = TONE[data[i]];
+      data[i + 1] = TONE[data[i + 1]];
+      data[i + 2] = TONE[data[i + 2]];
+      continue;
+    }
     const r = data[i],
       g = data[i + 1],
       b = data[i + 2];
@@ -147,12 +159,20 @@ export async function loadPhoto(
         : { width: meta.width, height: meta.height },
       box,
     );
-    const jpg = await gradePhoto(
+    // The checked cut, flattened onto the paper (a transparent PNG would
+    // otherwise go black).
+    const cut = () =>
       sharp(got.bytes)
         .rotate()
-        .resize({ width: fit.width, height: fit.height, fit: "cover" }),
-      fit,
-    );
+        .resize({ width: fit.width, height: fit.height, fit: "cover" })
+        .flatten({ background: "#fffaf0" });
+    const gray = meta.channels !== undefined && meta.channels < 3;
+    // A grade that fails falls back to the plain cut: those bytes passed
+    // the hash, so the photo still draws.
+    const jpg = await gradePhoto(cut(), fit, gray).catch((e: unknown) => {
+      console.error("[social] photo grade failed; drawing it plain", e);
+      return cut().jpeg({ quality: 86 }).toBuffer();
+    });
     return {
       src: `data:image/jpeg;base64,${jpg.toString("base64")}`,
       width: fit.width,

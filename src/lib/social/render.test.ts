@@ -82,6 +82,69 @@ describe("loadPhoto", () => {
     ]);
   });
 
+  it("keeps a black-and-white photo gray, and a transparent one light", async () => {
+    const load = async (bytes: Uint8Array) => {
+      const got = await loadPhoto(
+        { src: "https://x.test/p.png", sha256: sha256(bytes), credit: null },
+        BOX,
+        async () => ({ bytes, type: "image/png" }),
+      );
+      return sharp(Buffer.from(got!.src.split(",")[1], "base64"))
+        .raw()
+        .toBuffer();
+    };
+    const gray = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#777777",
+        },
+      })
+        .composite([
+          {
+            input: await sharp({
+              create: {
+                width: 600,
+                height: 800,
+                channels: 3,
+                background: "#bbbbbb",
+              },
+            })
+              .png()
+              .toBuffer(),
+            top: 0,
+            left: 0,
+          },
+        ])
+        .toColourspace("b-w")
+        .png()
+        .toBuffer(),
+    );
+    const g = await load(gray);
+    let tint = 0;
+    for (let i = 0; i < g.length; i += 3)
+      tint = Math.max(tint, Math.abs(g[i] - g[i + 2]));
+    expect(tint).toBeLessThanOrEqual(2);
+    const clear = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 4,
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        },
+      })
+        .png()
+        .toBuffer(),
+    );
+    const c = await load(clear);
+    let darkest = 255;
+    for (const v of c) darkest = Math.min(darkest, v);
+    expect(darkest).toBeGreaterThan(200);
+  });
+
   it("gives every photo the pop+ look: more contrast and color, same size", async () => {
     // A flat, overcast-looking photo: a dull green field under a gray sky.
     const flat = new Uint8Array(
