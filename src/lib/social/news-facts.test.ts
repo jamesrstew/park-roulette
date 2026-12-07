@@ -439,7 +439,10 @@ describe("our claims against the quotes", () => {
     ];
     const w2 = { when: { kind: "on" as const, from: "2026-12-08" }, quotes: q };
     expect(
-      claimProblems("Youth pay $8, and kids under 3 are free.", w2),
+      claimProblems(
+        "Youth pay $8, and kids under 3 are free with a paying adult.",
+        w2,
+      ),
     ).toEqual([]);
     expect(claimProblems("Skate rental is $8.", w2).join(" ")).toMatch(
       /"\$8" isn't in your quotes for rentals/,
@@ -551,7 +554,9 @@ describe("words that are the story for its topic (round 4)", () => {
     expect(claimProblems("Kids and adults pay $10.", w2).join(" ")).toMatch(
       /"\$10" isn't in your quotes for kids/,
     );
-    expect(claimProblems("Kids under 3 skate free.", w2)).toEqual([]);
+    expect(
+      claimProblems("Kids under 3 skate free with a paying adult.", w2),
+    ).toEqual([]);
     expect(claimProblems("Kids skate free.", w2).join(" ")).toMatch(
       /"free" isn't in your quotes for kids/,
     );
@@ -1012,13 +1017,13 @@ describe("round 9: the final review's cases", () => {
         "The rink opens Dec 24.",
         on("2026-12-24", "The rink is closed Dec. 24, 2026."),
       ).join(" "),
-    ).toMatch(/says open on Dec 24, and the page says closed/);
+    ).toMatch(/"Dec 24" is open in your words, and the page says closed/);
     expect(
       claimProblems(
         "The rink is closed Dec 24.",
         on("2026-12-24", "Open Dec. 24, 2026, until 2 p.m."),
       ).join(" "),
-    ).toMatch(/says closed on Dec 24, and the page says open/);
+    ).toMatch(/"Dec 24" is closed in your words, and the page says open/);
     expect(
       claimProblems(
         "It closes at 2 pm on Dec 24.",
@@ -1057,5 +1062,160 @@ describe("round 9: the final review's cases", () => {
     expect(
       factsProblem(item(together), page(together.join(" ")), SLOT),
     ).toBeNull();
+  });
+});
+
+describe("round 10: the final review's cases", () => {
+  const on = (from: string, q: string) => ({
+    when: { kind: "on" as const, from },
+    quotes: [q],
+  });
+  const asOf = (q: string) => ({
+    when: { kind: "as_of" as const },
+    quotes: [q],
+  });
+  it("every day we name is printed, and a range is the page's own", () => {
+    const closed = {
+      when: { kind: "range" as const, from: "2026-12-14", to: "2026-12-18" },
+      quotes: ["The lot is closed Dec. 14 through Dec. 18, 2026, for paving."],
+    };
+    expect(claimProblems("Closed Dec 14-16.", closed).join(" ")).toMatch(
+      /don't print that range/,
+    );
+    expect(claimProblems("Closed Dec 14 to 19.", closed).join(" ")).toMatch(
+      /Dec 19 isn't a story date/,
+    );
+    expect(
+      claimProblems("Closed Dec 14 through 22.", closed).join(" "),
+    ).toMatch(/Dec 22 isn't a story date/);
+    expect(claimProblems("Closed Dec 14 to 18.", closed)).toEqual([]);
+    expect(
+      claimProblems(
+        "Camp: Dec 21-24.",
+        on("2026-12-21", "Camp runs Dec. 21, 2026, at the center."),
+      ).join(" "),
+    ).toMatch(/Dec 22, Dec 23, Dec 24 isn't a story date/);
+    expect(
+      claimProblems(
+        "Skate Dec 12 and 19.",
+        on("2026-12-12", "Skate night is Dec. 12, 2026."),
+      ).join(" "),
+    ).toMatch(/Dec 19 isn't a story date/);
+    // The page's own range prints every day in it, and its last day.
+    expect(quotePrintsDate("Closed Dec. 14-18, 2026", "2026-12-18")).toBe(true);
+    expect(
+      claimProblems(
+        "Still closed Dec 16.",
+        asOf("Closed Dec. 14-18, 2026, for paving."),
+      ),
+    ).toEqual([]);
+  });
+  it("open or closed, date by date", () => {
+    const eve = on(
+      "2026-12-24",
+      "Open Dec. 24, 2026, 6 a.m. to 2 p.m.; closed Dec. 25.",
+    );
+    expect(claimProblems("Open Dec 25.", eve).join(" ")).toMatch(
+      /"Dec 25" is open in your words, and the page says closed/,
+    );
+    expect(claimProblems("Closed Dec 25.", eve)).toEqual([]);
+    expect(claimProblems("Open Dec 24.", eve)).toEqual([]);
+    const re = on(
+      "2026-12-25",
+      "The rink is closed Dec. 25, 2026, and reopens Dec. 26 at noon.",
+    );
+    expect(claimProblems("The rink is closed Dec 26.", re).join(" ")).toMatch(
+      /"Dec 26" is closed in your words/,
+    );
+    expect(claimProblems("It reopens Dec 26.", re)).toEqual([]);
+    expect(
+      claimProblems(
+        "Closed Dec 25, open Dec 26.",
+        on("2026-12-25", "Open Dec. 25, 2026; closed Dec. 26."),
+      ).length,
+    ).toBe(2);
+    expect(
+      claimProblems(
+        "No skating Dec 24.",
+        on("2026-12-24", "Open skate Dec. 24, 2026, until 2 p.m."),
+      ).join(" "),
+    ).toMatch(/is closed in your words/);
+  });
+  it("a range's ends, and a time's subject, from one piece", () => {
+    const swim = on(
+      "2026-12-08",
+      "Open Dec. 8, 2026: lap swim 6 a.m. to 9 a.m.; family swim noon to 2 p.m.",
+    );
+    expect(
+      claimProblems("Open Dec 8, 6 a.m. to 2 p.m.", swim).join(" "),
+    ).toMatch(/two ends aren't printed together/);
+    expect(claimProblems("Lap swim Dec 8, 6 a.m. to 9 a.m.", swim)).toEqual([]);
+    const show = on(
+      "2026-12-08",
+      "On Dec. 8, 2026, doors open at 5 p.m.; the show starts at 6 p.m.",
+    );
+    expect(
+      claimProblems("The show starts at 5 pm on Dec 8.", show).join(" "),
+    ).toMatch(/prints that time for something else/);
+    expect(claimProblems("Doors open at 5 pm on Dec 8.", show)).toEqual([]);
+  });
+  it("more hour words, and no half past", () => {
+    const w = on("2026-12-08", "Open Dec. 8, 2026, at 6 p.m.");
+    for (const ours of [
+      "Open Dec 8 after 6.",
+      "Open Dec 8 around 6.",
+      "Open Dec 8 @ 6.",
+      "Open Dec 8 at 6ish.",
+      "Open Dec 8, half past 6 pm.",
+    ])
+      expect(claimProblems(ours, w).length, ours).toBeGreaterThan(0);
+  });
+  it("a price's condition is in our words too", () => {
+    expect(
+      claimProblems(
+        "Kids skate free.",
+        asOf("Kids skate free with a paying adult."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes/);
+    expect(
+      claimProblems(
+        "Kids skate free with a paying adult.",
+        asOf("Kids skate free with a paying adult."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems("Swim for $5.", asOf("Swim is $5 for members.")).join(" "),
+    ).toMatch(/"\$5" isn't in your quotes/);
+    expect(
+      claimProblems("Members swim for $5.", asOf("Swim is $5 for members.")),
+    ).toEqual([]);
+  });
+  it("a time and its day stay one sentence", () => {
+    expect(
+      clausesOf("Santa steps off at 11 a.m. Saturday, Dec. 12, at the park."),
+    ).toHaveLength(1);
+    expect(
+      claimProblems(
+        "Santa arrives at 11 am on Dec 12.",
+        on(
+          "2026-12-12",
+          "Santa steps off at 11 a.m. Saturday, Dec. 12, 2026, at the park.",
+        ),
+      ),
+    ).toEqual([]);
+  });
+  it("kids' ages in the page's own words, and two days at one time", () => {
+    expect(
+      claimProblems("Kids pay $5.", asOf("Kids 3-12 pay $5.")).join(" "),
+    ).toMatch(/for kids/);
+    expect(
+      claimProblems("Kids 3-12 pay $5.", asOf("Kids 3-12 pay $5.")),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Story time Dec 5 and 6 at 6 p.m.",
+        on("2026-12-05", "Story time is Dec. 5 and 6, 2026, at 6 p.m."),
+      ),
+    ).toEqual([]);
   });
 });

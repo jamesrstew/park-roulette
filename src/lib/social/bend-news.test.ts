@@ -150,7 +150,10 @@ const skate = {
   details: [
     {
       title: "Before you go",
-      points: ["Youth pay $8", "Kids under 3 skate free with a grown-up"],
+      points: [
+        "Youth pay $8",
+        "Kids under 3 skate free with a paying grown-up",
+      ],
     },
   ],
   when: { kind: "as_of" },
@@ -793,7 +796,9 @@ describe("sources, more", () => {
     town: "Bend",
     headline: "Winter break means no school",
     what: "Classes stop for the break.",
-    details: [{ title: "What to know", points: ["No school Dec 21 to Jan 1"] }],
+    details: [
+      { title: "What to know", points: ["Winter break starts Dec 21"] },
+    ],
     when: { kind: "range", from: "2026-12-21", to: "2027-01-01" },
     source: {
       url: "https://www.blschools.org/parent-resources/calendar",

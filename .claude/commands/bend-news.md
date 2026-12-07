@@ -109,6 +109,9 @@ The post is `{"type": "bend_news", "week_of": "<plan.week_of>", "story": {...}, 
   - every clock time is printed, to the minute and a.m. or p.m. ("6 am" is "6:00 a.m.", never "6 p.m."), in the same sentence or listing line as the story's date (for an `as_of` story, its dated line). "Juniper ...: open at 5:30 a.m." beside "District Office: ... 6:00 a.m. (Dec. 8 only)" doesn't back "5:30 am on Dec 8";
   - every hour you write carries its own a.m. or p.m., or is noon or midnight: "9 a.m. to 2 p.m.", "10 a.m. to noon", never "9 to 2", "6-8 pm" or "6 pm to 10". A number that could be a day or an hour is read as an hour;
   - open or closed on a date is what the page says for that date, and a closure's start and end are printed in one quote sentence;
+  - every day in a run of yours ("Dec 12 and 19", "Dec 14-16") is printed, and a range of yours is one the page prints, first and last day alike ("Dec 14-16" is never "Dec. 14 through Dec. 18");
+  - a time range's two ends, and a time with what it's for (doors, the show, sign-ups, skating, swimming), come from one piece of the dated line;
+  - a price's condition ("with a paying adult", for members or residents) is in your words too;
   - a price or "free" is printed in one quote sentence for the same people or thing named beside it (kids, adults, rentals, admission, lessons), and each group you name needs its own ("Kids and adults pay $10" needs both). Kids carry the ages the page gives: "Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free". "Youth pay $8" can use the page's own word for the group;
   - "every Tuesday", "weekly" and "daily" only when a quote says so;
   - a place you name with a date ("at The Pavilion on Friday") is printed with that date in one quote sentence;
