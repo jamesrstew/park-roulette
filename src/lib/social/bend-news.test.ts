@@ -1192,3 +1192,21 @@ describe("round 6: one page, however it's linked", () => {
     );
   });
 });
+
+describe("round 8: repeats by page", () => {
+  it("a story we told is a repeat however its page was linked", async () => {
+    const r = await check(reg, [], {
+      recent: [
+        {
+          slotDate: "2026-11-30",
+          url: `${REG_URL.replace("/registration", "/Registration")}?ref=home&view=amp`,
+          when: reg.when as NewsItem["when"],
+          headline: "Something else entirely",
+        },
+      ],
+    });
+    expect(r.cut.join(" ")).toMatch(
+      /already in Bend family news on 2026-11-30/,
+    );
+  });
+});

@@ -762,3 +762,106 @@ describe("round 7: the final review's cases", () => {
     expect(claimProblems("Camps for ages 3-18.", q)).toEqual([]);
   });
 });
+
+describe("round 8: the final review's cases", () => {
+  const on = (q: string) => ({
+    when: { kind: "on" as const, from: "2026-12-08" },
+    quotes: [q],
+  });
+  const asOf = (q: string) => ({
+    when: { kind: "as_of" as const },
+    quotes: [q],
+  });
+  it("any bare hour joined to a time takes its a.m. or p.m.", () => {
+    const w = on("Open Dec. 8, 2026, from 6 a.m. to 8 p.m.");
+    for (const ours of [
+      "Open Dec 8, 6 & 8 pm.",
+      "Open Dec 8, 6&8 pm.",
+      "Open Dec 8 from 6 up to 8 pm.",
+      "Open Dec 8 from 6 'til 8 pm.",
+      "Open Dec 8 at 6 / 8 pm.",
+    ])
+      expect(claimProblems(ours, w).length, ours).toBeGreaterThan(0);
+    const list = on("Swim Dec. 8, 2026, at 6 a.m., 7 p.m. and 8 p.m.");
+    expect(
+      claimProblems("Swim Dec 8 at 6, 7 and 8 pm.", list).length,
+    ).toBeGreaterThan(0);
+    expect(claimProblems("Swim Dec 8 at 7 and 8 pm.", list)).toEqual([]);
+    // "to noon" starts in the morning.
+    const noon = on("Open Dec. 8, 2026, from 10 a.m. to noon.");
+    expect(claimProblems("Open Dec 8 from 10 to noon.", noon)).toEqual([]);
+    // Grades and dates aren't hours.
+    expect(
+      claimProblems(
+        "Grades 1-5 on Dec 8 at 8 pm.",
+        on("Grades 1-5 meet Dec. 8, 2026, at 8 p.m."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Open Dec 8 for grades 1-5, 8 pm.",
+        on("Open Dec. 8, 2026, for grades 1-5, 8 p.m."),
+      ),
+    ).toEqual([]);
+    // A list of days before a time: still days.
+    expect(
+      claimProblems("Closed Dec 6, 7 and 8; 9 am on Dec 9.", {
+        when: { kind: "on" as const, from: "2026-12-09" },
+        quotes: ["Closed Dec. 6, 7 and 8, 2026; open Dec. 9 at 9 a.m."],
+      }),
+    ).toEqual([]);
+  });
+  it("a date's day is never an hour", () => {
+    expect(timesIn("Open Dec. 1 until 3 p.m.")).toEqual([15 * 60]);
+    expect(timesIn("Story time Dec. 2 and 4 p.m.")).toEqual([16 * 60]);
+    expect(timesIn("Open Dec. 1 to 3 p.m.")).toEqual([15 * 60]);
+    expect(timesIn("Closed Dec 6, 7 and 8; open 9 a.m.")).toEqual([9 * 60]);
+    const eve = {
+      when: { kind: "on" as const, from: "2026-12-24" },
+      quotes: ["Open Dec. 24, 2026, until 2 p.m."],
+    };
+    expect(claimProblems("Closes at 2 pm on Dec 24.", eve)).toEqual([]);
+    expect(timesIn("Open Dec. 31 through 5 p.m.")).toEqual([17 * 60]);
+    // Ours: a date before "until 3 pm" isn't a range start.
+    expect(claimProblems("Open Dec 24 until 2 pm.", eve).join(" ")).not.toMatch(
+      /crosses|time range/,
+    );
+  });
+  it("kids' ages are never borrowed from another price", () => {
+    expect(
+      claimProblems(
+        "Kids ages 13-17 skate free.",
+        asOf("Kids skate free. Ages 13-17 pay $5."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes for kids/);
+    expect(
+      claimProblems(
+        "Kids 6 and up swim free.",
+        asOf("Kids swim free. Kids 6 and up need a swim test."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes for kids/);
+    expect(
+      claimProblems(
+        "Kids ages 3-12 pay $5.",
+        asOf("Youth (3-12): $5 a session."),
+      ),
+    ).toEqual([]);
+  });
+  it("a quote's price list keeps its groups, and stops at the first other word", () => {
+    expect(
+      claimProblems(
+        "It's $5 for kids and adults.",
+        asOf("Admission is $5 for kids and adults."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems("Seniors pay $8.", asOf("It's $8 for adults or seniors.")),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Adults pay $5.",
+        asOf("Admission is $5 for kids and adults get in by donation."),
+      ).join(" "),
+    ).toMatch(/for adults/);
+  });
+});

@@ -1521,7 +1521,9 @@ export async function checkStory(
   const u = sameUrl(it.source.url);
   const again = deps.recent.find(
     (r) =>
-      (sameUrl(r.url) === u && sameWhen(r.when, it.when)) ||
+      // The aggressive page key: a repeat is the cheap mistake to avoid.
+      (pageKey(r.url) === pageKey(it.source.url) &&
+        sameWhen(r.when, it.when)) ||
       sameHeadline(it.headline, r.headline),
   );
   if (again) return cut(`already in Bend family news on ${again.slotDate}.`);

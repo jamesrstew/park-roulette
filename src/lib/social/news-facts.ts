@@ -508,11 +508,22 @@ function minutesOf(h: number, m: number, mer: number | null): number | null {
  * "18:00" is 24-hour; a bare "6:00" with no a.m./p.m. is no time at all.
  */
 /**
- * A bare hour, then only range words up to a time ("6 on, until", "6 (to",
- * "6-ish to"): a range start without its own a.m. or p.m.
+ * The bare hours joined to a time that follows them: the longest run of
+ * numbers, punctuation and joining words ("6 & ", "6 up to ", "6, 7 and ",
+ * "6 'til ", "6 / ") right before it. Every number in it is an hour.
  */
-const LOOSE_START =
-  /(?:^|[^\d:$])(\d{1,2})(?:-?ish)?(?:\s*(?:[-–(),]|\b(?:to|and|until|till|til|thru|through|on|or|from|between)\b)\s*)+$/i;
+const JOINED_HOURS =
+  /(?:(?:\b\d{1,2}(?:-?ish)?\b|[^\w\s$]+|\b(?:to|and|until|til|till|thru|through|up|on|onwards?|from|between|or)\b)\s*)+$/i;
+
+/**
+ * A date, or a list of them ("Tuesday, Dec. 8", "Dec 6, 7 and 8"): its day
+ * numbers are never hours. A number with a.m. or p.m. after it is a time,
+ * not another day ("Dec. 2 and 4 p.m.").
+ */
+const DATE_RUN = new RegExp(
+  `(?:\\b(?:${WEEKDAY_WORDS.join("|")})\\.?,?\\s+)?\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:(?:\\s*,\\s*|\\s+and\\s+|\\s*[-–]\\s*)\\d{1,2}(?:st|nd|rd|th)?\\b(?![^.;\\n]{0,12}?(?::\\d|\\b[ap]\\.?\\s?m\\b|noon)))*`,
+  "gi",
+);
 
 /** "6-8 p.m.", "6:00–8:00 pm", "6 and 8 pm", "6 to 8 in the evening": two times sharing one a.m./p.m. */
 const TIME_RANGE =
@@ -541,8 +552,10 @@ export function timeRanges(
 
 export function timesIn(text: string): number[] {
   const out: number[] = [];
-  for (const r of timeRanges(text)) if (r.times) out.push(...r.times);
-  const t = text.replace(TIME_RANGE, " ");
+  // Dates first: "Dec. 1 until 3 p.m." is 3 p.m., never 1 to 3.
+  const dateless = text.replace(DATE_RUN, " ");
+  for (const r of timeRanges(dateless)) if (r.times) out.push(...r.times);
+  const t = dateless.replace(TIME_RANGE, " ");
   for (const m of t.matchAll(
     /\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])|\b(noon)\b|\b(midnight)\b|\b(\d{1,2}):(\d{2})\b|\b(\d{1,2})\s+(?:(o'clock)|in the (morning)|in the (afternoon|evening)|at (night))\b/gi,
   )) {
@@ -705,6 +718,17 @@ function priceHits(c: string): { at: number; end: number; hit: string }[] {
   return out.sort((a, b) => a.at - b.at);
 }
 
+/** A piece of a price's words that only names groups and their ages ("adults", "seniors 65+"). */
+function onlyGroups(p: string): boolean {
+  let rest = p.replace(AGE_QUAL, " ");
+  for (const [, re] of PRICE_NOUNS)
+    rest = rest.replace(new RegExp(re.source, "gi"), " ");
+  return (
+    rest.replace(/\b(?:the|all|a|an|for|per|each)\b|[^\w]/gi, " ").trim() ===
+      "" && p.trim() !== ""
+  );
+}
+
 /** The stretch of a clause a price speaks for: from the price before it to the next. */
 function stretch(
   c: string,
@@ -716,7 +740,15 @@ function stretch(
     hits[i].end,
     i + 1 < hits.length ? hits[i + 1].at : c.length,
   );
-  const own = after.split(/[,;]|\band\b|\bor\b/)[0];
+  // The first piece, then any that follow while they only name more
+  // groups ("$5 for kids and adults", "$8 for adults or seniors 65+"); the
+  // first piece with any other word ends it ("and adults may watch").
+  const pieces = after.split(/[,;]|\band\b|\bor\b/);
+  let own = pieces[0];
+  for (const p of pieces.slice(1)) {
+    if (!onlyGroups(p)) break;
+    own += ` ${p}`;
+  }
   return {
     before: c.slice(i ? hits[i - 1].end : 0, hits[i].at),
     // A quote's price speaks only for the words right after it ("$45 for
@@ -755,6 +787,9 @@ function priceBacked(
         // Kids' ages, ours and that price's own ("Kids ages 3-12" never
         // sits inside "Children under 3 skate free").
         const theirs = ageRangesIn(`${before} ${after}`);
+        // Our kids have ages and this price gives none: they'd be borrowed
+        // from another line ("Kids skate free. Ages 13-17 pay $5.").
+        if (ours.group === "kids" && ourAges.length && !theirs.length) continue;
         if (ours.group === "kids" && ourAges.length && theirs.length) {
           if (
             !ourAges.every(([lo, hi]) =>
@@ -809,9 +844,12 @@ const MONEY_WORDS =
   /\bbucks?\b|\bhalf[- ](?:price|off)\b|\b\d+\s*(?:%|percent)\s*off\b|\bbogo\b|\bbuy one,? get one\b/gi;
 /** A date with its range ("Dec 14 to 18"): checked as dates, not numbers. */
 const MONTH_DAY_RANGE = new RegExp(
-  `\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:-|–|to|through|and)\\s*(?:(?:${MONTH_WORDS.join("|")})\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th)?)?`,
+  `\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:\\s*(?:-|–|to|through|and)\\s*(?:(?:${MONTH_WORDS.join("|")})\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\b(?!\\s*(?::\\d|[ap]\\.?\\s?m)))?`,
   "gi",
 );
+/** School grades ("grades 1-5", "K-8"): never hours or ages. */
+const GRADES =
+  /\b(?:grades?\s+(?:k|\d{1,2})(?:\s*(?:-|–|to|through)\s*\d{1,2})?|k\s*[-–]\s*\d{1,2})\b/gi;
 /** Ages in our words: "ages 2-4", "under 5", "6- to 12-year-olds", "kids 6-12". */
 const AGE_OURS = new RegExp(
   [
@@ -923,9 +961,45 @@ export function claimProblems(
             : printedDates(c).length > 0,
         )
       : qClauses.filter((c) => days.some((d) => dateHits(c, d).length));
-  // A range first: each end, with its shared a.m./p.m., printed in one
-  // dating line ("6-8 pm" needs 6 pm and 8 pm, not "6 a.m. to 8 p.m.").
-  for (const r of timeRanges(t)) {
+  // Dates, prices, ages and grades out of the way: their numbers aren't
+  // hours ("Dec 24 until 3 pm", "grades 1-5 at 8 pm").
+  const timeText = t
+    .replace(DATE_RUN, " ")
+    .replace(MONTH_DAY_RANGE, " ")
+    .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
+    .replace(AGE_OURS, " ")
+    .replace(GRADES, " ")
+    .replace(NUMERIC_DATE_G, " ")
+    .replace(/\b20\d{2}\b/g, " ");
+  // Every bare hour joined to a time ("6 & 8 pm", "6 up to 8 pm", "6, 7
+  // and 8 pm", "10 to noon") takes that time's a.m. or p.m. (a.m. before
+  // noon) and must be printed as that time on the dated line. Ranges and
+  // lists alike, before anything is set aside.
+  for (const m of timeText.matchAll(TIME_TOKEN)) {
+    const [x] = timesIn(m[0]);
+    if (x == null) continue;
+    const run = JOINED_HOURS.exec(
+      timeText.slice(Math.max(0, m.index - 60), m.index),
+    );
+    if (!run) continue;
+    const mer = x === 12 * 60 || x < 12 * 60 ? 0 : 12;
+    for (const h of run[0].matchAll(/\b(\d{1,2})(?:-?ish)?\b(?!\s*:)/g)) {
+      const n = Number(h[1]);
+      if (n < 1 || n > 12) continue;
+      const start = minutesOf(n, 0, mer);
+      if (
+        start == null ||
+        start >= x ||
+        !anchors.some((c) => timesIn(c).includes(start))
+      )
+        out.push(
+          `"${run[0].trim()} ${m[0].replace(/\.$/, "")}": every hour in it needs its own time and a.m. or p.m., as the dated line prints them`,
+        );
+    }
+  }
+  // A range: each end, with its shared a.m./p.m., printed in one dating
+  // line ("6-8 pm" needs 6 pm and 8 pm, not "6 a.m. to 8 p.m.").
+  for (const r of timeRanges(timeText)) {
     if (!r.times) {
       out.push(
         `"${r.text.replace(/\.$/, "")}": give each end its own a.m. or p.m. (it crosses noon or midnight)`,
@@ -943,41 +1017,12 @@ export function claimProblems(
         `"${r.text.replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line, both ends and their a.m. or p.m.)`,
       );
   }
-  // Single times, with dates, prices and ages out of the way.
-  const timeText = t
-    .replace(TIME_RANGE, " ")
-    .replace(MONTH_DAY_RANGE, " ")
-    .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
-    .replace(AGE_OURS, " ")
-    .replace(NUMERIC_DATE_G, " ")
-    .replace(/\b20\d{2}\b/g, " ");
-  for (const m of timeText.matchAll(TIME_TOKEN)) {
+  // Single times.
+  for (const m of timeText.replace(TIME_RANGE, " ").matchAll(TIME_TOKEN))
     if (!anchors.some((c) => newsTimeIn(c, m[0])))
       out.push(
         `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line)`,
       );
-    // The backstop: a bare hour joined to this time by range words ("from
-    // 6 on, until 8 pm", "6 (to 8 pm)", "6-ish to 8 pm") is the range's
-    // start, with this time's a.m. or p.m., and must be printed too.
-    const loose = LOOSE_START.exec(
-      timeText.slice(Math.max(0, m.index - 40), m.index),
-    );
-    const [x] = timesIn(m[0]);
-    if (loose && x != null) {
-      const n = Number(loose[1]);
-      const start = minutesOf(n, 0, x >= 720 ? 12 : 0);
-      if (
-        n >= 1 &&
-        n <= 12 &&
-        (n % 12 > Math.floor(x / 60) % 12 ||
-          start == null ||
-          !anchors.some((c) => timesIn(c).includes(start)))
-      )
-        out.push(
-          `"${loose[0].trim()} ${m[0].replace(/\.$/, "")}": give each end of a time range its own time and a.m. or p.m., as the dated line prints them`,
-        );
-    }
-  }
   // (3) Prices and "free": each group ours names needs its own.
   for (const c of clausesOf(t)) {
     const hits = priceHits(c);
@@ -1089,6 +1134,7 @@ export function claimProblems(
     .replace(new RegExp(TIME_TOKEN.source, "gi"), " ")
     .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
     .replace(AGE_OURS, " ")
+    .replace(GRADES, " ")
     .replace(NUMERIC_DATE_G, " ")
     .replace(/\b20\d{2}(?:\s*[-–]\s*\d{2,4})?\b/g, " ");
   for (const m of rest.matchAll(/\b(\d+(?:\.\d+)?)(?:\s+([a-z][a-z-]*))?/gi)) {
