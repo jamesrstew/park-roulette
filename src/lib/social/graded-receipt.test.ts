@@ -21,9 +21,8 @@ describe("the graded photo's receipt", () => {
     expect(receiptHolds(r, src + "?x", sha, now)).toBe(false);
     expect(receiptHolds(r, src, sha, now + 25 * 3600_000)).toBe(false);
     expect(receiptHolds(r, src, sha, now - 1)).toBe(false);
-    expect(receiptHolds(r.replace(/.$/, "0"), src, sha, now)).toBe(
-      r.endsWith("0") ? true : false,
-    );
+    const flipped = r.slice(0, -1) + (r.endsWith("0") ? "1" : "0");
+    expect(receiptHolds(flipped, src, sha, now)).toBe(false);
     expect(receiptHolds(undefined, src, sha, now)).toBe(false);
     process.env.SOCIAL_TOKEN = "";
     expect(gradedReceipt(src, sha, now)).toBeNull();

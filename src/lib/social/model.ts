@@ -559,9 +559,10 @@ export function parseWeekDraft(
 
 /** The vision check's verdicts, as the routine reports them. */
 /**
- * How the routine looked: the one value the current instructions send
- * (social-week.md step 2). A routine on older instructions sends none and
- * is refused, so its looks can never count as full-size ones.
+ * How the routine looked (social-week.md step 2). Only PHOTO_LOOK, with
+ * each photo's graded receipt, can clear a photo to draw; the older
+ * "full-quarters" still records people/unsure flags (its clears are
+ * refused); no look at all is a 400.
  */
 export const PHOTO_LOOK = "graded-full-quarters" as const;
 export type PhotoLook = typeof PHOTO_LOOK | "full-quarters";

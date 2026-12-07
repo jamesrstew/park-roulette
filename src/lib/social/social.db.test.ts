@@ -30,6 +30,10 @@ let servedSha: string | null = null;
 /** Runs inside the stub storeMedia (null: nothing). */
 let onStore: (() => Promise<void>) | null = null;
 vi.mock("./render", () => ({
+  gradedPreview: async () => ({
+    jpeg: Buffer.from("graded"),
+    sha256: "d".repeat(64),
+  }),
   loadPhoto: async (ref: unknown) => (ref && photoLoads ? stubPhoto : null),
   loadSlidePhoto: async (_s: unknown, _i: number, _f: string, ref: unknown) =>
     ref && photoLoads ? stubPhoto : null,
@@ -1280,9 +1284,11 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ];
     expect((await post({ checks })).status).toBe(400);
     expect(await q(`select 1 from social_photo_checks`)).toHaveLength(0);
-    // A clear without the graded link's receipt is saved but never draws.
+    // A clear without the graded link's receipt is saved but never draws,
+    // and the answer says so.
     const bare = await post({ look: "graded-full-quarters", checks });
     expect(bare.status).toBe(200);
+    expect((await bare.json()).not_drawing).toHaveLength(1);
     expect((await q(`select method from social_photo_checks`))[0].method).toBe(
       null,
     );
@@ -1335,6 +1341,30 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       );
     expect((await get(LARKSPUR_PHOTO, false)).status).toBe(401);
     expect((await get("https://evil.test/x.jpg")).status).toBe(404);
+    // Served: the source's hash and a receipt that clears those bytes to draw.
+    const served = await get(LARKSPUR_PHOTO);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("image/jpeg");
+    expect(served.headers.get("x-source-sha256")).toBe("d".repeat(64));
+    await q("truncate social_photo_checks");
+    const saved = await (
+      await post({
+        look: "graded-full-quarters",
+        checks: [
+          {
+            ...checks[0],
+            receipt: served.headers.get("x-graded-receipt"),
+          },
+        ],
+      })
+    ).json();
+    expect(saved.not_drawing).toEqual([]);
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    // A re-look of the same bytes without a receipt keeps the graded clear.
+    await post({ look: "graded-full-quarters", checks });
+    expect((await q(`select method from social_photo_checks`))[0].method).toBe(
+      "graded",
+    );
   });
 
   /** Nine more parks on the map, each with a full-size clear. */

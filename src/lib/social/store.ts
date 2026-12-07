@@ -1009,7 +1009,12 @@ export async function savePhotoChecks(
    * the one clear that draws a new post.
    */
   look?: PhotoLook,
-): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
+): Promise<{
+  saved: number;
+  refused: { src: string; why: string }[];
+  /** Saved, but a clear that won't draw: no valid graded receipt. */
+  not_drawing: { src: string; why: string }[];
+}> {
   const photos = new Map(
     CATALOG.parks.flatMap((p) =>
       p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
@@ -1017,6 +1022,7 @@ export async function savePhotoChecks(
   );
   const verdicts = await photoVerdicts();
   const refused: { src: string; why: string }[] = [];
+  const notDrawing: { src: string; why: string }[] = [];
   let saved = 0;
   for (const c of checks) {
     const photo = photos.get(c.src);
@@ -1047,6 +1053,11 @@ export async function savePhotoChecks(
       look === PHOTO_LOOK && receiptHolds(c.receipt, c.src, c.sha256)
         ? DRAW_METHOD
         : null;
+    if (c.verdict === "clear" && !method)
+      notDrawing.push({
+        src: c.src,
+        why: "no valid receipt from its graded link (X-Graded-Receipt), so it won't be drawn; it comes back in photos_to_check",
+      });
     await db
       .insert(socialPhotoChecks)
       .values({
@@ -1074,7 +1085,7 @@ export async function savePhotoChecks(
   }
   // A new verdict can take a published post off /social.
   if (saved) expireSocial();
-  return { saved, refused };
+  return { saved, refused, not_drawing: notDrawing };
 }
 
 // --- Thursday's teaser and Friday's Story (code only) ---------------------------

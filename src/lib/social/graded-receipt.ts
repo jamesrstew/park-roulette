@@ -12,8 +12,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function mac(src: string, sha256: string, at: number): string | null {
-  const key = process.env.SOCIAL_TOKEN;
-  if (!key) return null;
+  const token = process.env.SOCIAL_TOKEN;
+  if (!token) return null;
+  // A key of its own, derived from the token (never the bearer itself).
+  const key = createHmac("sha256", token).update("graded-receipt").digest();
   return createHmac("sha256", key)
     .update(`graded\n${src}\n${sha256}\n${at}`)
     .digest("hex");
