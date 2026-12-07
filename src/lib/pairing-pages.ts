@@ -633,7 +633,7 @@ export function pairingPageJsonLd(v: PairingPageView, site: string): object[] {
         {
           "@type": "ListItem",
           position: 3,
-          name: "Park pairings",
+          name: "Park combos",
           item: `${site}${PAIRINGS_HUB}`,
         },
         { "@type": "ListItem", position: 4, name: v.name, item: url },

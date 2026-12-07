@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { OG_SIZE, ogCard } from "@/components/me/og-card";
 import { loadPairingPage } from "@/lib/pairing-pages-data";
 
-export const alt = "A Park Roulette park pairings guide";
+export const alt = "A Park Roulette park combos guide";
 export const size = OG_SIZE;
 export const contentType = "image/png";
 
@@ -16,7 +16,7 @@ export default async function PairingPageImage({
   await connection();
   const v = await loadPairingPage(slug, new Date()).catch(() => null);
   return ogCard({
-    kicker: v ? "Park pairings" : "Spin the crayon wheel!",
+    kicker: v ? "Park combos" : "Spin the crayon wheel!",
     title: v?.name ?? "Park Roulette",
     subtitle: v
       ? `${v.pairs.length} stops for you, each near somewhere fun for the kids.`

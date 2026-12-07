@@ -56,7 +56,7 @@ const spec = (theme = "coffee") => ({
       t: "headline",
       words: "Coffee and a playground",
       highlight: "Coffee",
-      kicker: "Park pairings",
+      kicker: "Park combos",
     },
     slide(0),
     slide(1, { walk: false, apart: "Short drive" }),

@@ -79,7 +79,7 @@ async function Pairings() {
   if (!views.length && !pages.length) return null;
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-hand text-3xl leading-tight">Park pairings</h2>
+      <h2 className="font-hand text-3xl leading-tight">Park combos</h2>
       <p className="leading-snug">
         Somewhere for you, and a playground for the kids close by.
       </p>
@@ -125,7 +125,7 @@ async function Pairings() {
             href={PAIRINGS_HUB}
             className="flex min-h-11 items-center gap-2 font-hand text-xl underline"
           >
-            Every park pairing <Icon name="arrow_right" size={22} />
+            Every park combo <Icon name="arrow_right" size={22} />
           </Link>
         </p>
       ) : null}

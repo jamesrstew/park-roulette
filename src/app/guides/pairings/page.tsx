@@ -61,11 +61,11 @@ export default function PairingsHub() {
         <Link href="/guides" className="underline">
           Guides
         </Link>{" "}
-        › Park pairings
+        › Park combos
       </nav>
       <PageTitle
         lead="Park"
-        accent="pairings"
+        accent="combos"
         color="orange"
         underline="blue"
         underlineWidth="w-40"
@@ -76,7 +76,7 @@ export default function PairingsHub() {
           </p>
         }
       />
-      <Suspense fallback={<CrayonLoading label="Finding the pairings…" />}>
+      <Suspense fallback={<CrayonLoading label="Finding the combos…" />}>
         <List />
       </Suspense>
       <SpinCta />
@@ -101,7 +101,7 @@ async function List() {
                 "@context": "https://schema.org",
                 "@type": "CollectionPage",
                 "@id": `${SITE_URL}${PAIRINGS_HUB}`,
-                name: "Park pairings",
+                name: "Park combos",
                 description: DESCRIPTION,
                 url: `${SITE_URL}${PAIRINGS_HUB}`,
                 inLanguage: "en-US",
@@ -136,7 +136,7 @@ async function List() {
                   {
                     "@type": "ListItem",
                     position: 3,
-                    name: "Park pairings",
+                    name: "Park combos",
                     item: `${SITE_URL}${PAIRINGS_HUB}`,
                   },
                 ],
@@ -153,7 +153,7 @@ async function List() {
         <div className="doodle-box flex flex-col items-center gap-3 px-4 py-6 text-center">
           <Icon name="cup" size={48} />
           <p className="font-hand text-2xl">
-            The first set of pairings is on its way.
+            The first set of combos is on its way.
           </p>
           <Link
             href="/guides"

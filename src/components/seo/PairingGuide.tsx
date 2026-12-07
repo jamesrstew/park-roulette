@@ -121,7 +121,7 @@ export function PairingGuide({
             ))}
           </ul>
           <Link href={PAIRINGS_HUB} className="underline">
-            Every park pairing, newest first
+            Every park combo, newest first
           </Link>
         </Section>
       ) : null}

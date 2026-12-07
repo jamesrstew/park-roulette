@@ -90,7 +90,7 @@ describe("the pairing reel's spec, from its carousel", () => {
       kind: "pairing",
       week: PAIRING_WEEK,
       // Bend, in the first second (every pair is in Bend).
-      title: "Bend park pairings",
+      title: "Bend park combos",
       sub: "Dec 18–20",
       // The payoff first: what the grown-ups get, then the kids.
       hook: "Warm cups for you.\nPlaygrounds\nfor them.",
@@ -295,11 +295,11 @@ describe("Monday, and Bend first", () => {
   });
 
   it("says Bend when it's true, and never calls another town Bend", () => {
-    expect(mashupKicker(null, ["Bend"])).toBe("Bend park pairings");
-    expect(mashupKicker(null, ["Bend", "Redmond"])).toBe("Bend-area pairings");
-    expect(mashupKicker(null, ["Redmond", "Sisters"])).toBe("Park pairings");
-    expect(mashupKicker("wet", ["Bend"])).toBe("Rainy Bend pairings");
-    expect(mashupKicker("snow", ["Bend", "Sisters"])).toBe("Snow-day pairings");
+    expect(mashupKicker(null, ["Bend"])).toBe("Bend park combos");
+    expect(mashupKicker(null, ["Bend", "Redmond"])).toBe("Bend-area combos");
+    expect(mashupKicker(null, ["Redmond", "Sisters"])).toBe("Park combos");
+    expect(mashupKicker("wet", ["Bend"])).toBe("Rainy Bend combos");
+    expect(mashupKicker("snow", ["Bend", "Sisters"])).toBe("Snow-day combos");
     expect(townLead(["Bend", "Bend"])).toBe("Bend parents");
     expect(townLead(["Bend", "Redmond"])).toBe("Bend and nearby");
     expect(townLead(["Redmond"])).toBe("Redmond parents");
@@ -357,7 +357,7 @@ describe("Monday, and Bend first", () => {
       "Bend parents: warm cups for you, playgrounds for them.",
     );
     expect(fixtureCarousel().spec.slides[0]).toMatchObject({
-      kicker: "Bend park pairings",
+      kicker: "Bend park combos",
     });
   });
 });
@@ -514,7 +514,7 @@ describe("what the template draws", () => {
     });
     expect(v.pairs.map((p) => p.tilt)).toEqual([-1.5, 1, -0.5, -1.5]);
     expect(v).toMatchObject({
-      title: "Bend park pairings",
+      title: "Bend park combos",
       dates: "Dec 18–20",
       highlight: "playgrounds",
       spots: "4 spots in Bend",
@@ -551,7 +551,7 @@ describe("what the template draws", () => {
       CLEARS_UP,
     ]);
     expect(view).toMatchObject({
-      title: "Rainy Bend pairings",
+      title: "Rainy Bend combos",
       anchor: "rain",
     });
     expect(wet.hook).toBe("Warm cups for you.\nPlay spots\nfor them.");

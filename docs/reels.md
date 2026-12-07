@@ -502,10 +502,12 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
 
 - **Bend first** (James, December 2026: locals rarely see content made
   for Bend, and @park_roulette doesn't say it). The kicker on the hook,
-  the cards' tab and the cover says "Bend park pairings" when every pair
-  is in Bend ("Bend-area pairings" when Bend leads other towns; "Rainy
-  Bend pairings" on a bad weekend all in Bend; the plain "Park pairings"
+  the cards' tab and the cover says "Bend park combos" when every pair
+  is in Bend ("Bend-area combos" when Bend leads other towns; "Rainy
+  Bend combos" on a bad weekend all in Bend; the plain "Park combos"
   when Bend isn't in it: never a Redmond or Sisters spot called Bend).
+  "Pairings" is our internal name only (code, admin, URLs); everything
+  people see says "combos" (James, December 2026; docs/voice.md).
   The caption's first line leads with it ("Bend parents: coffee for
   you, playgrounds for them."; "Bend and nearby: ..." with other towns),
   on the carousel too, with no greeting above it (`mashupKicker`,
@@ -581,7 +583,7 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   "Indoor play", "Fun stuff" or "Play spots" "for them.", as the pairs
   allow), the yellow highlighter swiping
   under the kids' word from 0.4 s, the kicker and the weekend's dates on
-  a taped tab ("Bend park pairings · Dec 18–20", or "Rainy Bend pairings"),
+  a taped tab ("Bend park combos · Dec 18–20", or "Rainy Bend combos"),
   and a pill with where ("4 spots in Bend"). The theme's doodle stamps on
   at 0 s, the "+" at 0.25 s and the kids' doodle at 0.45 s (scale 0.6 to
   1 with a small overshoot). Then one card per pair, thrown on top of the
@@ -589,7 +591,7 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   landing over 0.28 s with a small overshoot and a two-frame shadow
   "thud"; clipped to the safe zone while it flies; settling on its own
   tilt: -1.5, +1, -0.5 degrees in turn), never an empty card between
-  them, under the kicker's tab ("Bend park pairings"). Each holds 3 s plus 0.09 s a word on
+  them, under the kicker's tab ("Bend park combos"). Each holds 3 s plus 0.09 s a word on
   it (4 to 6.5 s; past 26 s in all, every hold is squeezed by one share,
   never below 3.6 s). A card: "2 of 4"; the theme's doodle, the place's
   name and its town; a dashed crayon path down to the anchor with the
@@ -611,7 +613,7 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   leaves one word alone on its last line. The card is sized to what it holds and centered under
   the tab. Each pair takes its own crayon (red, blue, green, purple,
   orange). Then the list reel's end card (3 s): "Save this for the
-  weekend.", "Send it to a friend.", "New pairings every other
+  weekend.", "Send it to a friend.", "New combos every other
   Monday." and the arrow to the save button; it fades out over its
   last 0.3 s, so the replay's cut back to the hook is soft. All ink in x
   96 to 904, y 262 to 1556, checked on every overlay frame. A place, a

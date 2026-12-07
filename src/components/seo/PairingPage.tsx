@@ -56,7 +56,7 @@ export function PairingPage({
         </Link>{" "}
         ›{" "}
         <Link href={PAIRINGS_HUB} className="underline">
-          Park pairings
+          Park combos
         </Link>
       </nav>
       <PageTitle
@@ -133,13 +133,13 @@ export function PairingPage({
       </Section>
       <SpinCta />
       <FooterLinks
-        label="More park pairings"
+        label="More park combos"
         links={[
           ...others.map((o) => ({
             href: pairingPagePath(o.slug),
             name: o.name,
           })),
-          { href: PAIRINGS_HUB, name: "All park pairings" },
+          { href: PAIRINGS_HUB, name: "All park combos" },
           { href: "/guides", name: "All guides" },
         ]}
       />

@@ -259,7 +259,7 @@ export type MashupWeather = "wet" | "snow" | "cold" | null | undefined;
 
 /**
  * The park pairings cover: what the set is, with Bend in it when it's
- * true (mashup.ts mashupKicker: "Bend park pairings"), and Friday to
+ * true (mashup.ts mashupKicker: "Bend park combos"), and Friday to
  * Sunday after it.
  */
 export function mashupCover(

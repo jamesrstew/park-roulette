@@ -692,10 +692,10 @@ export function townLead(towns: readonly string[]): string {
 /**
  * The set's kicker (the carousel's cover, the reel's tabs and cover), with
  * Bend in it when it's true, on one line beside the cover's doodles: every
- * pair in Bend, "Bend park pairings" (a bad weekend: "Rainy Bend
- * pairings", "Snowy Bend pairings", "Cold Bend pairings"); Bend and other
- * towns, "Bend-area pairings" (a bad weekend: the plain "Rainy-day
- * pairings"); no Bend, the plain kicker, never a Redmond spot called Bend.
+ * pair in Bend, "Bend park combos" (a bad weekend: "Rainy Bend
+ * combos", "Snowy Bend combos", "Cold Bend combos"); Bend and other
+ * towns, "Bend-area combos" (a bad weekend: the plain "Rainy-day
+ * combos"); no Bend, the plain kicker, never a Redmond spot called Bend.
  */
 export function mashupKicker(
   weather: "wet" | "snow" | "cold" | null | undefined,
@@ -706,15 +706,15 @@ export function mashupKicker(
   if (weather) {
     const [bend, plain] =
       weather === "wet"
-        ? ["Rainy Bend pairings", "Rainy-day pairings"]
+        ? ["Rainy Bend combos", "Rainy-day combos"]
         : weather === "snow"
-          ? ["Snowy Bend pairings", "Snow-day pairings"]
-          : ["Cold Bend pairings", "Cold-day pairings"];
+          ? ["Snowy Bend combos", "Snow-day combos"]
+          : ["Cold Bend combos", "Cold-day combos"];
     return allBend ? bend : plain;
   }
-  if (allBend) return "Bend park pairings";
-  if (t.includes("Bend")) return "Bend-area pairings";
-  return "Park pairings";
+  if (allBend) return "Bend park combos";
+  if (t.includes("Bend")) return "Bend-area combos";
+  return "Park combos";
 }
 
 /**
@@ -1365,7 +1365,7 @@ export function mashupCopy(
     wordsIn(`${n(k)} ${places} ${tail}`) <= 8
       ? `${n(k)} ${places} ${tail}`
       : `${n(k)} ${places} ${fallback}`;
-  // The weather goes in the cover's kicker ("Rainy-day pairings"), not the title.
+  // The weather goes in the cover's kicker ("Rainy-day combos"), not the title.
   const highlight = f.allParks
     ? "playground"
     : f.anyEvent

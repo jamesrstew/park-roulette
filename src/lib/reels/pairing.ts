@@ -75,7 +75,7 @@ export const PAIRING = {
 
 export const PAIRING_END = LIST_END;
 export const PAIRING_SEND = LIST_SEND;
-export const PAIRING_FOLLOW = "New pairings every other Monday.";
+export const PAIRING_FOLLOW = "New combos every other Monday.";
 
 /** The week's pairing day (the carousel's slot, and the reel's: SLOTS.mashup). */
 export const pairingDay = (week: string) => slotFor("mashup", week).date;

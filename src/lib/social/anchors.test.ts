@@ -299,7 +299,7 @@ describe("the mix", () => {
     const head = spec.slides[0];
     // Bend first when every pair is in Bend; else the plain kicker.
     expect(head.t === "headline" && head.kicker).toMatch(
-      /^(Rainy Bend|Rainy-day) pairings$/,
+      /^(Rainy Bend|Rainy-day) combos$/,
     );
     expect(head.t === "headline" && head.pairIcon2).toBe("rain");
     expect(

@@ -66,7 +66,7 @@ export async function GET() {
     "",
     ...(pairings.length
       ? [
-          "## Park pairings",
+          "## Park combos",
           "",
           ...pairings.map(
             (g) =>
@@ -77,9 +77,9 @@ export async function GET() {
       : []),
     ...(outings.length
       ? [
-          "## Park pairings from our posts",
+          "## Park combos from our posts",
           "",
-          `- [All park pairings, newest first](${SITE_URL}${PAIRINGS_HUB})`,
+          `- [All park combos, newest first](${SITE_URL}${PAIRINGS_HUB})`,
           ...outings
             .filter((v) => !v.superseded)
             .map(
