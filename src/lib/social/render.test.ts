@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   filledBox,
   PHOTO_FILL_UPSCALE,
@@ -139,6 +139,27 @@ describe("loadPhoto", () => {
         .png()
         .toBuffer(),
     );
+    // A 16-bit PNG with transparency gets the look too, not a fallback.
+    const deep = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 4,
+          background: { r: 120, g: 140, b: 110, alpha: 1 },
+        },
+      })
+        .toColourspace("rgb16")
+        .png()
+        .toBuffer(),
+    );
+    const errors: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a) => {
+      errors.push(a);
+    });
+    await load(deep);
+    spy.mockRestore();
+    expect(errors).toEqual([]);
     const c = await load(clear);
     let darkest = 255;
     for (const v of c) darkest = Math.min(darkest, v);

@@ -77,7 +77,22 @@ export async function gradePhoto(
 ): Promise<Buffer> {
   // The local-contrast window: wide and gentle, so no halos round trees.
   const win = Math.min(128, Math.floor(Math.min(size.width, size.height) / 3));
-  let step = img.linear(1.16, -18).modulate({ brightness: 1.07 });
+  // Standard 8-bit color first: the local-contrast step can't read 16-bit
+  // files, and sharp would otherwise convert only at the very end.
+  const base = await img
+    .toColourspace("srgb")
+    .removeAlpha()
+    .raw({ depth: "uchar" })
+    .toBuffer({ resolveWithObject: true });
+  let step = sharp(base.data, {
+    raw: {
+      width: base.info.width,
+      height: base.info.height,
+      channels: base.info.channels as 3,
+    },
+  })
+    .linear(1.16, -18)
+    .modulate({ brightness: 1.07 });
   if (!gray)
     step = step.recomb([
       [1.05, 0.02, 0],
@@ -91,6 +106,8 @@ export async function gradePhoto(
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
+  if (info.channels !== 3 || data.length !== info.width * info.height * 3)
+    throw new Error(`unexpected raw photo: ${info.channels} channels`);
   for (let i = 0; i < data.length; i += 3) {
     if (gray) {
       data[i] = TONE[data[i]];
