@@ -21,7 +21,8 @@ const jpeg = async (width: number, height: number) =>
 const BOX = { width: 890, height: 560 };
 
 /** loadPhoto with real JPEG bytes (no render mock): the hash pins the photo. */
-describe("loadPhoto", () => {
+// Real image work: GitHub's runners are several times slower than a Mac.
+describe("loadPhoto", { timeout: 30_000 }, () => {
   it("draws the photo only when the bytes hash to what the vision check saw", async () => {
     const bytes = await jpeg(40, 30);
     const src = "https://www.bendparksandrec.org/x.jpg";
@@ -212,14 +213,15 @@ describe("loadPhoto", () => {
   });
 
   it("previews the full photo graded for the people check, with its source hash", async () => {
-    const bytes = await jpeg(3872, 2592);
+    // Just over the 2400 px cap (a bigger file only costs time).
+    const bytes = await jpeg(2600, 1300);
     const got = await gradedPreview("https://x.test/p.jpg", async () => ({
       bytes,
       type: "image/jpeg",
     }));
     expect(got?.sha256).toBe(sha256(bytes));
     const meta = await sharp(got!.jpeg).metadata();
-    expect([meta.width, meta.height]).toEqual([2400, 1607]);
+    expect([meta.width, meta.height]).toEqual([2400, 1200]);
     expect(
       await gradedPreview("https://x.test/p.jpg", async () => null),
     ).toBeNull();

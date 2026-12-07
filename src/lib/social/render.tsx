@@ -123,9 +123,7 @@ export async function gradePhoto(
     const r = data[i],
       g = data[i + 1],
       b = data[i + 2];
-    const hi = Math.max(r, g, b);
-    const sat = hi ? (hi - Math.min(r, g, b)) / hi : 0;
-    const gain = 1 + 0.5 * Math.pow(1 - sat, 1.5) + 0.12;
+    const gain = GAIN[(Math.max(r, g, b) << 8) | Math.min(r, g, b)];
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
     data[i] = TONE[clamp255(l + (r - l) * gain)];
     data[i + 1] = TONE[clamp255(l + (g - l) * gain)];
@@ -138,6 +136,17 @@ export async function gradePhoto(
     .jpeg({ quality: 86 })
     .toBuffer();
 }
+
+/**
+ * Vibrance by (brightest, dullest) channel: dull pixels gain the most.
+ * A table, so the per-pixel loop never calls Math.pow (millions a photo).
+ */
+const GAIN = Float32Array.from({ length: 65536 }, (_, k) => {
+  const hi = k >> 8,
+    lo = k & 255;
+  const sat = hi ? (hi - lo) / hi : 0;
+  return 1 + 0.5 * Math.pow(1 - Math.max(0, sat), 1.5) + 0.12;
+});
 
 const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
 
