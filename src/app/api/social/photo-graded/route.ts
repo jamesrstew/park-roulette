@@ -4,7 +4,7 @@ import { socialOk } from "@/lib/social/settings";
 import { gradedReceipt } from "@/lib/social/graded-receipt";
 import { gradedPreview } from "@/lib/social/render";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /**
  * A catalog park photo graded exactly as the slides grade it, for the
@@ -22,7 +22,9 @@ export async function GET(req: Request) {
     (p) => p.photo && socialPhoto(p.photo).src === src,
   );
   if (!known) return new Response("not a catalog park photo", { status: 404 });
+  const t = Date.now();
   const got = await gradedPreview(src);
+  console.log(`[social] graded preview ${got ? "ok" : "failed"} in ${Date.now() - t} ms`);
   if (!got) return new Response("the photo didn't load", { status: 502 });
   return new Response(new Uint8Array(got.jpeg), {
     headers: {

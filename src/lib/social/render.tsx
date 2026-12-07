@@ -37,6 +37,11 @@ export type MediaFile = {
   alt: string;
 };
 
+// One libvips thread: a serverless function gets a slice of one core, and
+// libvips sizes its pool by the host's cores, so its threads fight (a 2 s
+// grade on a Mac ran past 60 s on Vercel). Slides are drawn one at a time.
+sharp.concurrency(1);
+
 /** Where photos may come from: BPRD's site and Wikimedia Commons. */
 export const PHOTO_DOMAINS = [
   "bendparksandrec.org",
@@ -78,7 +83,8 @@ export async function gradePhoto(
   // The local-contrast window: wide and gentle, so no halos round trees, and
   // the same share of the picture at any size (the people check's preview
   // at 2400 px lifts shade the way the ~560 px slide does).
-  const win = Math.round(Math.min(size.width, size.height) * 0.23);
+  // Capped at 128 px: libvips' local histogram costs grow with the window.
+  const win = Math.min(128, Math.round(Math.min(size.width, size.height) * 0.23));
   // Standard 8-bit color first: the local-contrast step can't read 16-bit
   // files, and sharp would otherwise convert only at the very end.
   const base = await img
@@ -211,7 +217,7 @@ async function gradedCut(
 }
 
 /**
- * The full-size photo graded exactly as the slides grade it (at most 2400
+ * The full-size photo graded exactly as the slides grade it (at most 1600
  * px wide), for the Sunday people check (/api/social/photo-graded): the
  * grade lifts shade, so the check looks at what Instagram will show.
  */
@@ -228,7 +234,9 @@ export async function gradedPreview(
     const turned = (meta.orientation ?? 1) >= 5;
     const w = turned ? meta.height : meta.width;
     const h = turned ? meta.width : meta.height;
-    const k = Math.min(1, 2400 / w);
+    // 1600 px: bigger than any slide, and with the same 128 px window the
+    // shade lifts at least as much as on the slide.
+    const k = Math.min(1, 1600 / w);
     // Strict: a preview that couldn't be graded must not pass as graded.
     const jpeg = await gradedCut(
       got.bytes,
