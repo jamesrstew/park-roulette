@@ -37,6 +37,13 @@ export type MediaFile = {
   alt: string;
 };
 
+// The grade's cost is pixels × local-contrast window (libvips hist_local):
+// the 2400 px preview with a ~370 px window burned ~16 s of CPU and 1.7 GB
+// across a Mac's 10 threads ("2 s"), far past 60 s on one Vercel vCPU.
+// Now: window ≤ 128 px, preview ≤ 1600 px on its long side, and one
+// libvips thread (same CPU, a fraction of the memory): ~1.9 s, 137 MB.
+sharp.concurrency(1);
+
 /** Where photos may come from: BPRD's site and Wikimedia Commons. */
 export const PHOTO_DOMAINS = [
   "bendparksandrec.org",
@@ -75,10 +82,12 @@ export async function gradePhoto(
   size: { width: number; height: number },
   gray = false,
 ): Promise<Buffer> {
-  // The local-contrast window: wide and gentle, so no halos round trees, and
-  // the same share of the picture at any size (the people check's preview
-  // at 2400 px lifts shade the way the ~560 px slide does).
-  const win = Math.round(Math.min(size.width, size.height) * 0.23);
+  // The local-contrast window: wide and gentle, so no halos round trees.
+  // Capped at 128 px: libvips' local histogram costs grow with the window.
+  const win = Math.min(
+    128,
+    Math.round(Math.min(size.width, size.height) * 0.23),
+  );
   // Standard 8-bit color first: the local-contrast step can't read 16-bit
   // files, and sharp would otherwise convert only at the very end.
   const base = await img
@@ -211,7 +220,7 @@ async function gradedCut(
 }
 
 /**
- * The full-size photo graded exactly as the slides grade it (at most 2400
+ * The full-size photo graded exactly as the slides grade it (at most 1600
  * px wide), for the Sunday people check (/api/social/photo-graded): the
  * grade lifts shade, so the check looks at what Instagram will show.
  */
@@ -228,7 +237,10 @@ export async function gradedPreview(
     const turned = (meta.orientation ?? 1) >= 5;
     const w = turned ? meta.height : meta.width;
     const h = turned ? meta.width : meta.height;
-    const k = Math.min(1, 2400 / w);
+    // 1600 px on the long side: bigger than any slide; with the same 128 px
+    // window the shade lifts about as much as on the slide (measured: equal
+    // or brighter except the smallest boxes, 1-3 levels).
+    const k = Math.min(1, 1600 / Math.max(w, h));
     // Strict: a preview that couldn't be graded must not pass as graded.
     const jpeg = await gradedCut(
       got.bytes,
