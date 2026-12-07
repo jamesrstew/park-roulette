@@ -193,7 +193,7 @@ const SKIP_REASON = {
   stale:
     "The photo's file changed on its site after the Story was made; not published.",
   unchecked:
-    "The photo's people check came before the full-size look; not published.",
+    "The photo's people check didn't include the graded look; not published.",
 } as const;
 
 // --- Drawing -------------------------------------------------------------------

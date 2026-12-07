@@ -372,8 +372,20 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
    * echo.
    */
   /** The routine's graded full-size looks (savePhotoChecks stamps method "graded"). */
-  const saveChecks = (checks: Parameters<typeof store.savePhotoChecks>[0]) =>
-    store.savePhotoChecks(checks, "graded-full-quarters");
+  const saveChecks = async (
+    checks: Parameters<typeof store.savePhotoChecks>[0],
+  ) => {
+    // The receipt is signed with the routine's token.
+    process.env.SOCIAL_TOKEN ||= "test-social-token-0123456789";
+    const { gradedReceipt } = await import("./graded-receipt");
+    return store.savePhotoChecks(
+      checks.map((c) => ({
+        receipt: gradedReceipt(c.src, c.sha256) ?? undefined,
+        ...c,
+      })),
+      "graded-full-quarters",
+    );
+  };
 
   async function draftPost(): Promise<number> {
     const { parkTag, mentionLines, withoutMentions } =
@@ -1268,7 +1280,36 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ];
     expect((await post({ checks })).status).toBe(400);
     expect(await q(`select 1 from social_photo_checks`)).toHaveLength(0);
-    const ok = await post({ look: "graded-full-quarters", checks });
+    // A clear without the graded link's receipt is saved but never draws.
+    const bare = await post({ look: "graded-full-quarters", checks });
+    expect(bare.status).toBe(200);
+    expect((await q(`select method from social_photo_checks`))[0].method).toBe(
+      null,
+    );
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    await q("truncate social_photo_checks");
+    // An older routine's look can still flag a photo, never clear one.
+    const old = await post({ look: "full-quarters", checks });
+    expect((await old.json()).refused).toHaveLength(1);
+    await q("truncate social_photo_checks");
+    const { gradedReceipt } = await import("./graded-receipt");
+    const receipt = gradedReceipt(checks[0].src, checks[0].sha256)!;
+    // A receipt for other bytes doesn't count.
+    await post({
+      look: "graded-full-quarters",
+      checks: [
+        {
+          ...checks[0],
+          receipt: gradedReceipt(checks[0].src, "e".repeat(64))!,
+        },
+      ],
+    });
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    await q("truncate social_photo_checks");
+    const ok = await post({
+      look: "graded-full-quarters",
+      checks: [{ ...checks[0], receipt }],
+    });
     expect(ok.status).toBe(200);
     const [row] = await q(`select method from social_photo_checks`);
     expect(row.method).toBe("graded");
@@ -1277,6 +1318,23 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q("truncate social_photo_checks");
     await store.savePhotoChecks(checks);
     expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    // The graded photo route: the routine's token only, catalog photos only.
+    const { GET } = await import("@/app/api/social/photo-graded/route");
+    const get = (src: string, auth = true) =>
+      GET(
+        new Request(
+          `http://x/api/social/photo-graded?src=${encodeURIComponent(src)}`,
+          auth
+            ? {
+                headers: {
+                  authorization: `Bearer ${process.env.SOCIAL_TOKEN}`,
+                },
+              }
+            : {},
+        ),
+      );
+    expect((await get(LARKSPUR_PHOTO, false)).status).toBe(401);
+    expect((await get("https://evil.test/x.jpg")).status).toBe(404);
   });
 
   /** Nine more parks on the map, each with a full-size clear. */
@@ -2751,7 +2809,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(told[0].key).toBe(`social:echo photo flagged:${id}`);
   });
 
-  it("echo: a frame whose photo's clear came before the full-size look is skipped as unchecked", async () => {
+  it("echo: a frame whose photo's clear didn't include the graded look is skipped as unchecked", async () => {
     await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
@@ -2760,7 +2818,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await store.runSocial(MON_1230, { fetchImpl });
     const row = await echoRow(id);
     expect((row.echo_frames[0] as { reason?: string }).reason).toMatch(
-      /before the full-size look/,
+      /didn't include the graded look/,
     );
     expect(publishesOf(container)).toHaveLength(0);
     expect(

@@ -114,6 +114,7 @@ import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
 import { NAME_DAYS } from "@/lib/pairing-pages";
 import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
+import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
 import {
   DRAW_METHOD,
@@ -995,7 +996,13 @@ function drop(text: string | null, lines: Set<string | null>): string | null {
  * people or unsure, at either size, is never upgraded to clear.
  */
 export async function savePhotoChecks(
-  checks: { src: string; sha256: string; verdict: string; note?: string }[],
+  checks: {
+    src: string;
+    sha256: string;
+    verdict: string;
+    note?: string;
+    receipt?: string;
+  }[],
   /**
    * The routine says how it looked (model.ts PhotoCheckInput): only the
    * look at the graded full-size photo (PHOTO_LOOK) stamps DRAW_METHOD,
@@ -1003,7 +1010,6 @@ export async function savePhotoChecks(
    */
   look?: PhotoLook,
 ): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
-  const method = look === PHOTO_LOOK ? DRAW_METHOD : null;
   const photos = new Map(
     CATALOG.parks.flatMap((p) =>
       p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
@@ -1021,6 +1027,14 @@ export async function savePhotoChecks(
       });
       continue;
     }
+    // An older routine's look still records a flag, never a clear.
+    if (c.verdict === "clear" && look !== PHOTO_LOOK) {
+      refused.push({
+        src: c.src,
+        why: `a clear needs the look "${PHOTO_LOOK}" (the graded photo too)`,
+      });
+      continue;
+    }
     if (c.verdict === "clear" && photoFlagged(verdicts, photo)) {
       refused.push({
         src: c.src,
@@ -1028,6 +1042,11 @@ export async function savePhotoChecks(
       });
       continue;
     }
+    // Draws only with proof the graded copy of these bytes was served.
+    const method =
+      look === PHOTO_LOOK && receiptHolds(c.receipt, c.src, c.sha256)
+        ? DRAW_METHOD
+        : null;
     await db
       .insert(socialPhotoChecks)
       .values({

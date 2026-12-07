@@ -191,7 +191,6 @@ export function igRedirectPath(search: URLSearchParams): string {
 /** Photo verdicts: "src sha256" pairs looked at and clear; srcs ever flagged. */
 export type PhotoVerdicts = { clear: Set<string>; flagged: Set<string> };
 
-/** One social_photo_checks row, as the verdicts read it. */
 /**
  * The only look whose "clear" draws a new post: the routine looked at the
  * photo as the slides show it (graded, render.tsx gradePhoto), whole and in
@@ -200,6 +199,7 @@ export type PhotoVerdicts = { clear: Set<string>; flagged: Set<string> };
  */
 export const DRAW_METHOD = "graded";
 
+/** One social_photo_checks row, as the verdicts read it. */
 export type VerdictRow = {
   src: string;
   sha256: string;

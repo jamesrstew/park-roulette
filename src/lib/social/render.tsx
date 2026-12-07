@@ -75,8 +75,10 @@ export async function gradePhoto(
   size: { width: number; height: number },
   gray = false,
 ): Promise<Buffer> {
-  // The local-contrast window: wide and gentle, so no halos round trees.
-  const win = Math.min(128, Math.floor(Math.min(size.width, size.height) / 3));
+  // The local-contrast window: wide and gentle, so no halos round trees, and
+  // the same share of the picture at any size (the people check's preview
+  // at 2400 px lifts shade the way the ~560 px slide does).
+  const win = Math.round(Math.min(size.width, size.height) * 0.23);
   // Standard 8-bit color first: the local-contrast step can't read 16-bit
   // files, and sharp would otherwise convert only at the very end.
   const base = await img
@@ -182,6 +184,8 @@ async function gradedCut(
   bytes: Uint8Array,
   size: { width: number; height: number },
   grade: Grader = gradePhoto,
+  /** The people check's preview: a failed grade fails, never plain. */
+  strict = false,
 ): Promise<Buffer> {
   // Flattened onto the paper (a transparent PNG would otherwise go black).
   const cut = () =>
@@ -191,6 +195,7 @@ async function gradedCut(
       .flatten({ background: "#fffaf0" });
   const gray = await grayLike(bytes).catch(() => false);
   return grade(cut(), size, gray).catch((e: unknown) => {
+    if (strict) throw e;
     console.error("[social] photo grade failed; trying it plain", e);
     return cut().jpeg({ quality: 86 }).toBuffer();
   });
@@ -204,6 +209,7 @@ async function gradedCut(
 export async function gradedPreview(
   src: string,
   fetcher: PhotoFetcher = fetchPhoto,
+  grade: Grader = gradePhoto,
 ): Promise<{ jpeg: Buffer; sha256: string } | null> {
   const got = await fetcher(src).catch(() => null);
   if (!got) return null;
@@ -214,10 +220,13 @@ export async function gradedPreview(
     const w = turned ? meta.height : meta.width;
     const h = turned ? meta.width : meta.height;
     const k = Math.min(1, 2400 / w);
-    const jpeg = await gradedCut(got.bytes, {
-      width: Math.round(w * k),
-      height: Math.round(h * k),
-    });
+    // Strict: a preview that couldn't be graded must not pass as graded.
+    const jpeg = await gradedCut(
+      got.bytes,
+      { width: Math.round(w * k), height: Math.round(h * k) },
+      grade,
+      true,
+    );
     return { jpeg, sha256: sha256(got.bytes) };
   } catch (e) {
     console.error("[social] graded preview failed", e);

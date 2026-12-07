@@ -1,6 +1,7 @@
 import { nope } from "@/lib/news/http";
 import { CATALOG, socialPhoto } from "@/lib/news/catalog";
 import { socialOk } from "@/lib/social/settings";
+import { gradedReceipt } from "@/lib/social/graded-receipt";
 import { gradedPreview } from "@/lib/social/render";
 
 export const maxDuration = 60;
@@ -10,7 +11,9 @@ export const maxDuration = 60;
  * Sunday people check (social-week.md step 2): the grade lifts shade, so the
  * check looks at what Instagram will show. Only the routine (SOCIAL_TOKEN)
  * and only catalog photos as Instagram draws them (never any other URL).
- * The source file's sha256 is in the X-Source-Sha256 header.
+ * The source file's sha256 is in the X-Source-Sha256 header, and
+ * X-Graded-Receipt proves this graded copy was served (graded-receipt.ts):
+ * the routine sends it back with its verdict, or a clear won't draw.
  */
 export async function GET(req: Request) {
   if (!socialOk(req)) return nope();
@@ -26,6 +29,7 @@ export async function GET(req: Request) {
       "Content-Type": "image/jpeg",
       "Cache-Control": "private, no-store",
       "X-Source-Sha256": got.sha256,
+      "X-Graded-Receipt": gradedReceipt(src, got.sha256) ?? "",
     },
   });
 }

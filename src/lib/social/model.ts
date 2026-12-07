@@ -564,11 +564,11 @@ export function parseWeekDraft(
  * is refused, so its looks can never count as full-size ones.
  */
 export const PHOTO_LOOK = "graded-full-quarters" as const;
-export type PhotoLook = typeof PHOTO_LOOK;
+export type PhotoLook = typeof PHOTO_LOOK | "full-quarters";
 
 export const PhotoCheckInput = z.strictObject({
   /** The graded full-size photo (photo_to_check.graded), whole and in quarters. */
-  look: z.literal(PHOTO_LOOK),
+  look: z.enum([PHOTO_LOOK, "full-quarters"]),
   checks: z
     .array(
       z.strictObject({
@@ -576,6 +576,8 @@ export const PhotoCheckInput = z.strictObject({
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
         verdict: z.enum(["clear", "people", "unsure"]),
         note: Words(200).optional(),
+        /** The graded link's X-Graded-Receipt header, as served. */
+        receipt: z.string().max(200).optional(),
       }),
     )
     .min(1)

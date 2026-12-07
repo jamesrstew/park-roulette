@@ -223,6 +223,17 @@ describe("loadPhoto", () => {
     expect(
       await gradedPreview("https://x.test/p.jpg", async () => null),
     ).toBeNull();
+    // Strict: a grade that fails never passes the plain photo off as graded.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broke = await gradedPreview(
+      "https://x.test/p.jpg",
+      async () => ({ bytes, type: "image/jpeg" }),
+      async () => {
+        throw new Error("grade broke");
+      },
+    );
+    spy.mockRestore();
+    expect(broke).toBeNull();
   });
 
   it("gives every photo the pop+ look: more contrast and color, same size", async () => {
