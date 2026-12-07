@@ -77,7 +77,7 @@ export function PairingGuide({
       <p className="doodle-box bg-[color-mix(in_srgb,var(--color-crayon-yellow)_14%,#fffdf7)] p-4 leading-relaxed">
         {v.intro}
       </p>
-      <Section title="The pairs" id="pairs">
+      <Section title="The combos" id="pairs">
         <ol className="flex flex-col gap-3">
           {v.pairs.map((p, i) => (
             <PairCard
@@ -121,7 +121,7 @@ export function PairingGuide({
             ))}
           </ul>
           <Link href={PAIRINGS_HUB} className="underline">
-            Every park pairing, newest first
+            Every park combo, newest first
           </Link>
         </Section>
       ) : null}

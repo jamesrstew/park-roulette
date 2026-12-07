@@ -235,8 +235,11 @@ describe("the cover's label and date chip", () => {
       ["La Pine"],
       ["Redmond", "Sisters"],
     ];
-    const kickers = (["wet", "snow", "cold", null] as const).flatMap((w) =>
-      towns.map((t) => mashupKicker(w, t)),
+    // In both of the post's words (mashup.ts comboWord).
+    const kickers = (["combos", "mashups"] as const).flatMap((word) =>
+      (["wet", "snow", "cold", null] as const).flatMap((w) =>
+        towns.map((t) => mashupKicker(word, w, t)),
+      ),
     );
     for (const k of [...new Set(kickers)]) {
       const f = coverFit(k, worstChip, coverLabelWidth(true));

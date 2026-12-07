@@ -57,7 +57,7 @@ export const KIND_LABEL: Record<GridKind, string> = {
   unpack: "Places to go",
   teaser: "Weekend email",
   at_home: "At home",
-  mashup: "Park pairings",
+  mashup: "Park combos",
 };
 
 const SLUG = /^[a-z0-9-]+$/;

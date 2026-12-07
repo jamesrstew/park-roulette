@@ -91,7 +91,7 @@ describe("guides in the sitemap and llms.txt", () => {
       "2026-12-03T03:45:00.000Z",
     );
     const text = await (await llms()).text();
-    expect(text).toContain("## Park pairings from our posts");
+    expect(text).toContain("## Park combos from our posts");
     expect(text).toContain(
       "/guides/pairings/coffee-near-pine-nursery-larkspur-hollinshead",
     );

@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { textWidth } from "@/components/social/fit";
 import { isIconName } from "@/components/icons";
 import { pagePairsFromSlides } from "@/lib/pairing-pages";
 import {
   CLEARS_UP,
   composeMashup,
+  fridayToSunday,
   type MashupRow,
   rowFacts,
 } from "@/lib/social/compose";
@@ -15,12 +19,16 @@ import {
   CAROUSEL_MADE,
   fixtureCarousel,
   fixtureRows,
+  PAIRING_DAY,
   PAIRING_WEEK,
 } from "./__fixtures__/pairing-week";
-import { brollCuts, musicKeyword } from "./list-format";
+import { brollCuts, listDates, musicKeyword } from "./list-format";
 import {
+  comboWord,
   eventAnchorsAllowed,
   mashupKicker,
+  pairsLine,
+  setPhrase,
   townLead,
   weekendOf,
 } from "@/lib/social/mashup";
@@ -35,6 +43,7 @@ import {
   pairingSeconds,
   pairingSource,
   pairingSpec,
+  pairingFollow,
   pairingHook,
   pairingView,
   pairSlides,
@@ -90,7 +99,7 @@ describe("the pairing reel's spec, from its carousel", () => {
       kind: "pairing",
       week: PAIRING_WEEK,
       // Bend, in the first second (every pair is in Bend).
-      title: "Bend park pairings",
+      title: "Bend park mashups",
       sub: "Dec 18–20",
       // The payoff first: what the grown-ups get, then the kids.
       hook: "Warm cups for you.\nPlaygrounds\nfor them.",
@@ -279,6 +288,114 @@ describe("the words on a card", () => {
 });
 
 describe("Monday, and Bend first", () => {
+  it("the hook's tab fits every kicker with the longest weekend, at its smallest type", () => {
+    const html = readFileSync(
+      join(__dirname, "../../../scripts/reels/list.html"),
+      "utf8",
+    );
+    const m =
+      /class="pkick paper fit1" data-max="\d+" data-min="(\d+)" data-w="(\d+)"/.exec(
+        html,
+      );
+    expect(m).not.toBeNull();
+    const [min, w] = [Number(m![1]), Number(m![2])];
+    // fit.ts's widths (6% over), with Gochi Hand's own advances for the
+    // two marks it counts as a wide 0.75 em (its hmtx: en dash 0.613 em,
+    // middle dot 0.314 em), plus the tab's padding (34 px) and the dot's
+    // margins (14 px), as list.html's .pkick draws them.
+    const MARKS: Record<string, number> = { "–": 0.613, "·": 0.314 };
+    const tab = (k: string, d: string) => {
+      const s = `${k}·${d}`;
+      const marks = [...s].reduce((a, ch) => a + (MARKS[ch] ?? 0), 0);
+      return (
+        textWidth(s.replace(/[–·]/g, ""), min) +
+        marks * min * 1.06 +
+        2 * 34 +
+        2 * 14
+      );
+    };
+    // Every weekend of a year: the longest dates cross a month.
+    const dates = Array.from({ length: 53 }, (_, i) =>
+      listDates(
+        fridayToSunday(
+          new Date(Date.UTC(2027, 0, 4 + 7 * i)).toISOString().slice(0, 10),
+        ),
+      ),
+    );
+    expect(dates).toContain("Apr 30–May 2");
+    const towns = [["Bend"], ["Bend", "Redmond"], ["Redmond", "Sisters"]];
+    for (const word of ["combos", "mashups"] as const)
+      for (const weather of ["wet", "snow", "cold", null] as const)
+        for (const t of towns)
+          for (const d of dates) {
+            const k = mashupKicker(word, weather, t);
+            expect(tab(k, d), `${k} · ${d}`).toBeLessThanOrEqual(w);
+          }
+  });
+
+  it("on a mashups week, the carousel and its reel say mashup alike (variant 1)", () => {
+    // Variant 1's intro says the word ("Each mashup is ..."). mashupCopy
+    // finds it from the slot date, wherever the copy is drawn: the
+    // morning's carousel, its redraw (pruneMashup) and the reel.
+    const carousel = fixtureCarousel(fixtureRows(), 1);
+    expect(carousel.spec.modelText).toContain("Each mashup is");
+    expect(carousel.spec.slides[0]).toMatchObject({
+      kicker: "Bend park mashups",
+    });
+    const reel = parsed(
+      pairingSpec({ week: PAIRING_WEEK, ...pairingSource(carousel)! }),
+    );
+    expect(reel.title).toBe("Bend park mashups");
+    expect(carouselMismatch(reel, carousel.spec)).toBeNull();
+    // The captions differ only in the call to action (a reel has no DMs).
+    const ours = reel.caption.split("\n");
+    const theirs = carousel.spec.caption!.split("\n");
+    expect(ours).toHaveLength(theirs.length);
+    expect(ours.filter((l, i) => l !== theirs[i])).toEqual(["Link in bio."]);
+    // The pairing week's copy, drawn again for its date, says it too.
+    const facts = rowFacts(fixtureRows(), { weather: null, shops: null });
+    expect(mashupCopy("coffee", facts, 12, 1, PAIRING_DAY).intro).toContain(
+      "Each mashup is",
+    );
+    expect(mashupCopy("coffee", facts, 12, 1, "2026-12-28").intro).toContain(
+      "Each combo is",
+    );
+  });
+
+  it("says combos and mashups by turns, the reel and its carousel alike", () => {
+    // One word a post, by turns over the pairing weeks.
+    expect(
+      ["2026-11-30", "2026-12-14", "2026-12-28", "2027-01-11"].map(comboWord),
+    ).toEqual(["combos", "mashups", "combos", "mashups"]);
+    const facts = {
+      count: 4,
+      walks: 4,
+      shops: null,
+      allParks: true,
+      allSheltered: false,
+      anyEvent: false,
+      weather: null,
+    } as unknown as Parameters<typeof mashupCopy>[1];
+    expect(mashupCopy("coffee", facts, 6, 1, "2026-12-14").intro).toBe(
+      "Start with a cup, then the playground. Each mashup is a short walk apart.",
+    );
+    expect(mashupCopy("coffee", facts, 6, 1, "2026-11-30").intro).toMatch(
+      /Each combo is/,
+    );
+    // Any day of the week gives its word.
+    expect(comboWord("2026-12-18")).toBe("mashups");
+    expect(comboWord("2027-01-01")).toBe("combos");
+    expect(pairingFollow("2026-12-28")).toBe("New combos every other Monday.");
+    expect(pairingFollow(PAIRING_WEEK)).toBe("New mashups every other Monday.");
+    // The fixture's week says mashups: the carousel's cover and the
+    // reel's tab, cover and end card all alike.
+    const head = fixtureCarousel().spec.slides[0];
+    const reel = drafted();
+    expect(head.t === "headline" && head.kicker).toBe("Bend park mashups");
+    expect(reel.title).toBe("Bend park mashups");
+    expect(pairingView(reel).follow).toBe("New mashups\nevery other Monday.");
+  });
+
   it("pairs a Monday set with the coming weekend, and no events", () => {
     expect(weekendOf("2026-12-14")).toEqual([
       "2026-12-18",
@@ -295,11 +412,38 @@ describe("Monday, and Bend first", () => {
   });
 
   it("says Bend when it's true, and never calls another town Bend", () => {
-    expect(mashupKicker(null, ["Bend"])).toBe("Bend park pairings");
-    expect(mashupKicker(null, ["Bend", "Redmond"])).toBe("Bend-area pairings");
-    expect(mashupKicker(null, ["Redmond", "Sisters"])).toBe("Park pairings");
-    expect(mashupKicker("wet", ["Bend"])).toBe("Rainy Bend pairings");
-    expect(mashupKicker("snow", ["Bend", "Sisters"])).toBe("Snow-day pairings");
+    // The cover pill and the caption's line two say the set the same way.
+    const facts = {
+      count: 4,
+      walks: 1,
+      shops: null,
+      allParks: false,
+      allSheltered: false,
+      anyEvent: true,
+    };
+    expect(setPhrase("coffee", facts, 4)).toBe("4 coffee stops + fun stuff");
+    expect(pairsLine("coffee", facts as Parameters<typeof pairsLine>[1])).toBe(
+      "4 coffee stops + fun stuff, each a short walk or drive apart.",
+    );
+    expect(
+      setPhrase("treats", { ...facts, anyEvent: false, allSheltered: true }, 3),
+    ).toBe("3 bakeries + indoor play");
+    expect(setPhrase("food_trucks", { ...facts, anyEvent: false }, 5)).toBe(
+      "5 food truck lots + play spots",
+    );
+    expect(mashupKicker("combos", null, ["Bend"])).toBe("Bend park combos");
+    expect(mashupKicker("combos", null, ["Bend", "Redmond"])).toBe(
+      "Bend-area combos",
+    );
+    expect(mashupKicker("combos", null, ["Redmond", "Sisters"])).toBe(
+      "Park combos",
+    );
+    expect(mashupKicker("combos", "wet", ["Bend"])).toBe("Rainy Bend combos");
+    expect(mashupKicker("combos", "snow", ["Bend", "Sisters"])).toBe(
+      "Snow-day combos",
+    );
+    expect(mashupKicker("mashups", null, ["Bend"])).toBe("Bend park mashups");
+    expect(mashupKicker("mashups", "cold", ["Bend"])).toBe("Cold Bend mashups");
     expect(townLead(["Bend", "Bend"])).toBe("Bend parents");
     expect(townLead(["Bend", "Redmond"])).toBe("Bend and nearby");
     expect(townLead(["Redmond"])).toBe("Redmond parents");
@@ -321,7 +465,7 @@ describe("Monday, and Bend first", () => {
     const post = composeMashup(
       "coffee",
       rows,
-      mashupCopy("coffee", facts, 12, 0),
+      mashupCopy("coffee", facts, 12, 0, "2026-11-30"),
       {
         month: 12,
         cycle: 1,
@@ -341,7 +485,7 @@ describe("Monday, and Bend first", () => {
     // What the set is, said once, on the second line (no headline, no
     // intro repeating the payoff).
     expect(lines[1]).toBe(
-      "4 cafe + playground pairs, each a short walk or drive apart.",
+      "4 coffee stops + playgrounds, each a short walk or drive apart.",
     );
     expect(post.caption).not.toContain("A warm cup for you");
     expect(post.caption).not.toContain("4 cafes near a playground");
@@ -357,7 +501,7 @@ describe("Monday, and Bend first", () => {
       "Bend parents: warm cups for you, playgrounds for them.",
     );
     expect(fixtureCarousel().spec.slides[0]).toMatchObject({
-      kicker: "Bend park pairings",
+      kicker: "Bend park mashups",
     });
   });
 });
@@ -514,7 +658,7 @@ describe("what the template draws", () => {
     });
     expect(v.pairs.map((p) => p.tilt)).toEqual([-1.5, 1, -0.5, -1.5]);
     expect(v).toMatchObject({
-      title: "Bend park pairings",
+      title: "Bend park mashups",
       dates: "Dec 18–20",
       highlight: "playgrounds",
       spots: "4 spots in Bend",
@@ -551,7 +695,7 @@ describe("what the template draws", () => {
       CLEARS_UP,
     ]);
     expect(view).toMatchObject({
-      title: "Rainy Bend pairings",
+      title: "Rainy Bend mashups",
       anchor: "rain",
     });
     expect(wet.hook).toBe("Warm cups for you.\nPlay spots\nfor them.");

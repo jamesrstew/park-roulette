@@ -66,25 +66,25 @@ export async function GET() {
     "",
     ...(pairings.length
       ? [
-          "## Park pairings",
+          "## Park combos",
           "",
           ...pairings.map(
             (g) =>
-              `- [${g.title}](${SITE_URL}${pairingGuidePath(g.def.slug)}): ${g.def.blurb} ${g.pairs.length} pairs. Updated ${g.updatedLabel}.`,
+              `- [${g.title}](${SITE_URL}${pairingGuidePath(g.def.slug)}): ${g.def.blurb} ${g.pairs.length} combos. Updated ${g.updatedLabel}.`,
           ),
           "",
         ]
       : []),
     ...(outings.length
       ? [
-          "## Park pairings from our posts",
+          "## Park combos from our posts",
           "",
-          `- [All park pairings, newest first](${SITE_URL}${PAIRINGS_HUB})`,
+          `- [All park combos, newest first](${SITE_URL}${PAIRINGS_HUB})`,
           ...outings
             .filter((v) => !v.superseded)
             .map(
               (v) =>
-                `- [${v.title}](${SITE_URL}${pairingPagePath(v.slug)}): ${v.pairs.length} pairs, first shared ${v.bornLabel}. Updated ${v.changedLabel}.`,
+                `- [${v.title}](${SITE_URL}${pairingPagePath(v.slug)}): ${v.pairs.length} combos, first shared ${v.bornLabel}. Updated ${v.changedLabel}.`,
             ),
           "",
         ]

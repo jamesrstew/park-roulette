@@ -186,11 +186,6 @@ export const COPY = {
   },
   /** The park pairings' caption line: we print no hours, so they check. */
   mashupHours: "Hours change with the seasons, so check before you go.",
-  mashupKicker: "Park pairings",
-  /** A bad weekend: the cover says what the set is for. */
-  mashupWet: "Rainy-day pairings",
-  mashupSnow: "Snow-day pairings",
-  mashupCold: "Cold-day pairings",
   /** The teaser's closing line (it goes out the morning the email does). */
   teaserClose: "The whole plan is in today's email. It's free.",
   /**

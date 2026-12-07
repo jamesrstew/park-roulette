@@ -33,6 +33,7 @@ import {
   mashupPayoff,
   type Pairing,
   pairsLine,
+  comboWord,
   payoffLine,
   townLead,
   THEME_ICON,
@@ -259,7 +260,7 @@ export type MashupWeather = "wet" | "snow" | "cold" | null | undefined;
 
 /**
  * The park pairings cover: what the set is, with Bend in it when it's
- * true (mashup.ts mashupKicker: "Bend park pairings"), and Friday to
+ * true (mashup.ts mashupKicker: "Bend park combos"), and Friday to
  * Sunday after it.
  */
 export function mashupCover(
@@ -268,7 +269,7 @@ export function mashupCover(
   towns: readonly string[] = [],
 ): Cover {
   const w = fridayToSunday(slotDate);
-  return dated(mashupKicker(weather, towns), w.from, w.to);
+  return dated(mashupKicker(comboWord(slotDate), weather, towns), w.from, w.to);
 }
 
 const strip = (s: string) => s.trim().replace(/[\s.:;,!-]+$/u, "");

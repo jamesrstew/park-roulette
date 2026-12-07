@@ -318,10 +318,10 @@ export function pairingGuideView(
   const tips = [
     ...(walks > 0 && walks < k
       ? [
-          `${Cap(word(walks))} ${walks === 1 ? "pair is" : "pairs are"} a short walk apart: park once and walk over.`,
+          `${Cap(word(walks))} ${walks === 1 ? "combo is" : "combos are"} a short walk apart: park once and walk over.`,
         ]
       : walks === k
-        ? ["Every pair here is a short walk apart: park once and walk over."]
+        ? ["Every combo here is a short walk apart: park once and walk over."]
         : []),
     g.rainy
       ? "Pools and play gyms run their own open swim and play times: check their sites before you go."
@@ -334,7 +334,7 @@ export function pairingGuideView(
   // right after the town: "...in Bend, Oregon: cafes near indoor play".
   const title = pairingGuideTitle(g.name, g.town);
   const description = g.rainy
-    ? `${Cap(word(k))} ${g.town} cafes near ${indoorWords} for a rainy day with kids, with how far apart each pair is.`
+    ? `${Cap(word(k))} ${g.town} cafes near ${indoorWords} for a rainy day with kids, with how far apart each combo is.`
     : `${Cap(word(k))} ${g.places} in ${g.town} with a playground ${walks === k ? "a short walk away" : "close by"}: what's at each park and how far apart they are.`;
   const list = (ps: GuidePair[]) =>
     ps.map((p) => `${p.place} and ${p.anchorName}`).join("; ");

@@ -96,16 +96,16 @@ export function fixtureRows(): MashupRow[] {
 }
 
 /** The carousel as the server stores it (a queued social_posts row). */
-export function fixtureCarousel(rows = fixtureRows()) {
+export function fixtureCarousel(rows = fixtureRows(), variant = 0) {
   const month = 12;
   const facts = rowFacts(rows, { weather: null, shops: null });
-  const copy = mashupCopy("coffee", facts, month, 0);
+  const copy = mashupCopy("coffee", facts, month, variant, PAIRING_DAY);
   const spec: PostSpec = composeMashup("coffee", rows, copy, {
     month,
     cycle: 1,
     dms: true,
     tags: rowTags(rows),
-    variant: 0,
+    variant,
     weather: null,
     shops: null,
     slotDate: PAIRING_DAY,

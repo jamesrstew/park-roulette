@@ -426,7 +426,7 @@ export function pairingPageView(
   const tips = [
     ...(walkNums.length && walkNums.length < k
       ? [
-          `Short on time? Try ${walkNums.length === 1 ? "pair" : "pairs"} ${andList(walkNums)}: you can leave the car in one spot.`,
+          `Short on time? Try ${walkNums.length === 1 ? "combo" : "combos"} ${andList(walkNums)}: you can leave the car in one spot.`,
         ]
       : []),
     `Hours aren't here on purpose: shops${indoor.length ? ", libraries and pools" : ""} change theirs with the seasons, so check before you head out.`,
@@ -446,7 +446,7 @@ export function pairingPageView(
       q: "Which of these are a short walk apart?",
       a: walkers.length
         ? `${Cap(sentence(walkers))}.`
-        : "None of them. Each pair is a short drive apart.",
+        : "None of them. Each combo is a short drive apart.",
     },
     ...(indoor.length && parks.length
       ? [
@@ -633,7 +633,7 @@ export function pairingPageJsonLd(v: PairingPageView, site: string): object[] {
         {
           "@type": "ListItem",
           position: 3,
-          name: "Park pairings",
+          name: "Park combos",
           item: `${site}${PAIRINGS_HUB}`,
         },
         { "@type": "ListItem", position: 4, name: v.name, item: url },
