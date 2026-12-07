@@ -101,7 +101,7 @@ async function Pairings() {
                 </span>
                 <span className="leading-snug">{v.def.blurb}</span>
                 <span className="flex flex-wrap gap-1.5">
-                  <Chip>{v.pairs.length} pairs</Chip>
+                  <Chip>{v.pairs.length} combos</Chip>
                 </span>
               </span>
             </Link>

@@ -18,6 +18,7 @@ import {
   PAIRS_MAX,
   PAIRS_MIN,
   THEME_ICON,
+  setPhrase,
 } from "@/lib/social/mashup";
 import { type PostSpec, type SlideSpec, slotFor } from "@/lib/social/model";
 import { MENTION_LINE } from "@/lib/social/handles";
@@ -577,29 +578,10 @@ const COVER_WORD: Record<ReelPairingMeta["theme"], string> = {
 
 /**
  * The cover's pill: "4 coffee stops + playgrounds" (no dates: it stays
- * fresh on the grid). A coffee set may mix cafes, tea houses and bakery
- * cafes (Google's types), so it's "coffee stops".
+ * fresh on the grid), the caption's own words (mashup.ts setPhrase).
  */
-function coverPill(
-  theme: ReelPairingMeta["theme"],
-  f: CopyFacts,
-  n: number,
-): string {
-  const places =
-    theme === "coffee"
-      ? "coffee stops"
-      : theme === "food_trucks"
-        ? "food truck lots"
-        : theme === "breweries"
-          ? "breweries"
-          : (f.shops ?? "bakeries");
-  const kids = f.allParks
-    ? "playgrounds"
-    : f.allSheltered
-      ? "indoor play"
-      : "play spots";
-  return `${n} ${places} + ${kids}`;
-}
+const coverPill = (theme: ReelPairingMeta["theme"], f: CopyFacts, n: number) =>
+  setPhrase(theme, f, n);
 
 /** "Farewell Bend Park" never leaves "Park" alone on a line. */
 const keepPark = (s: string) => s.replace(/ (Park)$/, "\u00a0$1");

@@ -109,7 +109,7 @@ export function PairingPage({
           </ul>
         </section>
       ) : null}
-      <Section title="The pairs" id="pairs">
+      <Section title="The combos" id="pairs">
         <ol className="flex flex-col gap-3">
           {v.pairs.map((p, i) => (
             <PairCard key={p.placeId} p={p} n={i + 1} id={pairAnchorId(i)} />
@@ -139,7 +139,7 @@ export function PairingPage({
             href: pairingPagePath(o.slug),
             name: o.name,
           })),
-          { href: PAIRINGS_HUB, name: "All park combos" },
+          { href: PAIRINGS_HUB, name: "See them all" },
           { href: "/guides", name: "All guides" },
         ]}
       />

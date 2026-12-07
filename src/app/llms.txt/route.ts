@@ -70,7 +70,7 @@ export async function GET() {
           "",
           ...pairings.map(
             (g) =>
-              `- [${g.title}](${SITE_URL}${pairingGuidePath(g.def.slug)}): ${g.def.blurb} ${g.pairs.length} pairs. Updated ${g.updatedLabel}.`,
+              `- [${g.title}](${SITE_URL}${pairingGuidePath(g.def.slug)}): ${g.def.blurb} ${g.pairs.length} combos. Updated ${g.updatedLabel}.`,
           ),
           "",
         ]
@@ -84,7 +84,7 @@ export async function GET() {
             .filter((v) => !v.superseded)
             .map(
               (v) =>
-                `- [${v.title}](${SITE_URL}${pairingPagePath(v.slug)}): ${v.pairs.length} pairs, first shared ${v.bornLabel}. Updated ${v.changedLabel}.`,
+                `- [${v.title}](${SITE_URL}${pairingPagePath(v.slug)}): ${v.pairs.length} combos, first shared ${v.bornLabel}. Updated ${v.changedLabel}.`,
             ),
           "",
         ]

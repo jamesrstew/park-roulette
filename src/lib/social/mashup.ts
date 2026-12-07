@@ -1267,29 +1267,40 @@ function apartWords(f: CopyFacts): string {
 }
 
 /**
- * The caption's second line, after the payoff: what the set is and how
- * far apart, in one plain line that doesn't repeat the payoff ("4 cafe +
- * playground pairs, each a short walk or drive apart.").
+ * What the set is, as the reel's cover pill says it: "4 coffee stops +
+ * playgrounds" (theme x what the kids get). A coffee set may mix cafes,
+ * tea houses and bakery cafes (Google's types), so it's "coffee stops".
  */
-export function pairsLine(theme: MashupTheme, f: CopyFacts): string {
-  const place =
+export function setPhrase(
+  theme: MashupTheme,
+  f: Pick<CopyFacts, "shops" | "allParks" | "allSheltered">,
+  n: number,
+): string {
+  const places =
     theme === "coffee"
-      ? "cafe"
+      ? "coffee stops"
       : theme === "food_trucks"
-        ? "food truck"
+        ? "food truck lots"
         : theme === "breweries"
-          ? "brewery"
-          : f.shops === "ice cream shops"
-            ? "ice cream"
-            : f.shops === "treat shops"
-              ? "treat"
-              : "bakery";
-  const kid = f.allParks
-    ? "playground"
+          ? "breweries"
+          : (f.shops ?? "bakeries");
+  const kids = f.allParks
+    ? "playgrounds"
     : f.allSheltered
       ? "indoor play"
-      : "play spot";
-  return `${f.count} ${place} + ${kid} pairs, each ${apartWords(f)} apart.`;
+      : "play spots";
+  return `${n} ${places} + ${kids}`;
+}
+
+/**
+ * The caption's second line, after the payoff: what the set is (as the
+ * reel's cover pill says it) and how far apart, in one plain line that
+ * doesn't repeat the payoff ("4 coffee stops + playgrounds, each a short
+ * walk or drive apart."). Never "pairs" or "pairings" (James: those are
+ * our words, not theirs).
+ */
+export function pairsLine(theme: MashupTheme, f: CopyFacts): string {
+  return `${setPhrase(theme, f, f.count)}, each ${apartWords(f)} apart.`;
 }
 
 /** "5" as the headline prints it. */
@@ -1404,8 +1415,8 @@ export function mashupCopy(
             : f.anyEvent
               ? "Coffee for the grown-ups, and something for the kids."
               : `Coffee for the grown-ups, ${spot} for the kids.`,
-          `Start with a cup, then ${theSpot}. Each pair is ${near} apart.`,
-          `Pick a cafe, then let the kids loose. Each pair is ${near} apart.`,
+          `Start with a cup, then ${theSpot}. Each combo is ${near} apart.`,
+          `Pick a cafe, then let the kids loose. Each combo is ${near} apart.`,
         ]),
       };
     case "food_trucks":
@@ -1414,7 +1425,7 @@ export function mashupCopy(
         highlight,
         intro: intro([
           `Pick a truck, then let the kids run. Each lot is ${near} from ${spot}.`,
-          `A food truck stop, then ${theSpot}. Each pair is ${near} apart.`,
+          `A food truck stop, then ${theSpot}. Each combo is ${near} apart.`,
         ]),
       };
     case "breweries":
@@ -1422,7 +1433,7 @@ export function mashupCopy(
         headline,
         highlight,
         intro: intro([
-          `A brewery stop, then ${theSpot}. Each pair is ${near} apart.`,
+          `A brewery stop, then ${theSpot}. Each combo is ${near} apart.`,
           `Each brewery here is ${near} from ${spot}.`,
         ]),
       };
@@ -1432,7 +1443,7 @@ export function mashupCopy(
         highlight,
         intro: intro([
           `A treat first, then ${theSpot}. Each of these ${places} is ${near} from ${spot}.`,
-          `Something sweet, then ${theSpot}. Each pair is ${near} apart.`,
+          `Something sweet, then ${theSpot}. Each combo is ${near} apart.`,
         ]),
       };
   }

@@ -341,7 +341,7 @@ describe("Monday, and Bend first", () => {
     // What the set is, said once, on the second line (no headline, no
     // intro repeating the payoff).
     expect(lines[1]).toBe(
-      "4 cafe + playground pairs, each a short walk or drive apart.",
+      "4 coffee stops + playgrounds, each a short walk or drive apart.",
     );
     expect(post.caption).not.toContain("A warm cup for you");
     expect(post.caption).not.toContain("4 cafes near a playground");

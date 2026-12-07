@@ -246,7 +246,7 @@ describe("pairingPageView", () => {
     );
     // No tip repeats the theme guide's word for word.
     expect(v.tips).toEqual([
-      "Short on time? Try pairs 1, 3 and 4: you can leave the car in one spot.",
+      "Short on time? Try 1, 3 and 4: you can leave the car in one spot.",
       "Hours aren't here on purpose: shops, libraries and pools change theirs with the seasons, so check before you head out.",
     ]);
     expect(v.faq.map((f) => f.q)).toEqual([

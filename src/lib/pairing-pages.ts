@@ -426,7 +426,7 @@ export function pairingPageView(
   const tips = [
     ...(walkNums.length && walkNums.length < k
       ? [
-          `Short on time? Try ${walkNums.length === 1 ? "pair" : "pairs"} ${andList(walkNums)}: you can leave the car in one spot.`,
+          `Short on time? Try ${andList(walkNums)}: you can leave the car in one spot.`,
         ]
       : []),
     `Hours aren't here on purpose: shops${indoor.length ? ", libraries and pools" : ""} change theirs with the seasons, so check before you head out.`,
@@ -446,7 +446,7 @@ export function pairingPageView(
       q: "Which of these are a short walk apart?",
       a: walkers.length
         ? `${Cap(sentence(walkers))}.`
-        : "None of them. Each pair is a short drive apart.",
+        : "None of them. Each combo is a short drive apart.",
     },
     ...(indoor.length && parks.length
       ? [

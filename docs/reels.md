@@ -633,14 +633,14 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
   the carousel says "Comment PARK..." (a reel has no keyword DMs). Line
   one is Bend and the payoff ("Bend parents: warm cups for you,
-  playgrounds for them."), line two what the set is, said once ("4 cafe
-  - playground pairs, each a short walk or drive apart."; on a bad
-    weekend, the weather's sentence after it). No holiday opener (a
-    greeting would push Bend to line two), no headline and no intro
-    repeating the payoff. Then each pair ("1. Thump Coffee + Farewell Bend
-    Park, Bend (6-minute walk)" and its "At the park: ..." line), the hours
-    line, the verified tags ("On this list: @bendparks"), the closing line
-    and the three hashtags.
+  playgrounds for them."), line two what the set is, said once, in the
+  cover pill's words ("4 coffee stops + playgrounds, each a short walk
+  or drive apart."; on a bad weekend, the weather's sentence after it;
+  never "pairs"). No holiday opener (a greeting would push Bend to line
+  two), no headline and no intro repeating the payoff. Then each pair ("1. Thump Coffee + Farewell Bend
+  Park, Bend (6-minute walk)" and its "At the park: ..." line), the hours
+  line, the verified tags ("On this list: @bendparks"), the closing line
+  and the three hashtags.
 - **Music:** `pickAudio`'s rules with its own search: "holiday
   instrumental" from December 1 to 24 (or "holiday piano" when that's the
   list reel's that week), else "acoustic cafe", "ukulele happy", "playful

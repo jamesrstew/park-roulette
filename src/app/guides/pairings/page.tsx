@@ -71,8 +71,8 @@ export default function PairingsHub() {
         underlineWidth="w-40"
         subtitle={
           <p className="text-lg">
-            A stop for you, and somewhere fun for the kids close by. A new set
-            every other week.
+            A stop for you, and somewhere fun for the kids close by. New combos
+            every other Monday.
           </p>
         }
       />
@@ -166,7 +166,7 @@ async function List() {
       {guides.length ? (
         <section className="flex flex-col gap-3">
           <h2 className="font-hand text-3xl leading-tight">By town</h2>
-          <p className="leading-snug">More pairs, town by town.</p>
+          <p className="leading-snug">More combos, town by town.</p>
           <ul className="flex flex-col gap-1">
             {guides.map((g) => (
               <li key={g.def.slug}>
@@ -208,7 +208,7 @@ function Card({ v }: { v: PairingPageView }) {
           <span className="flex flex-wrap gap-1.5">
             <Chip>{townsPhrase(v.towns)}</Chip>
             <Chip>
-              {v.pairs.length} pairs ·{" "}
+              {v.pairs.length} combos ·{" "}
               <time dateTime={v.bornDay}>{v.bornShort}</time>
             </Chip>
           </span>

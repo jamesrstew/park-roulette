@@ -134,7 +134,7 @@ describe("the pages", () => {
       /^Three local coffee shops in Bend, each a short walk from a playground/,
     );
     expect(v.tips).toContainEqual(
-      expect.stringMatching(/Every pair here is a short walk apart/),
+      expect.stringMatching(/Every combo here is a short walk apart/),
     );
     expect(v.description.length).toBeLessThanOrEqual(160);
     const old = new Date(NOW.getTime() - (FRESH_DAYS + 1) * 86_400_000);
