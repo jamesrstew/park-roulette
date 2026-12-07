@@ -207,7 +207,17 @@ export function yearHolds(
 function printedDates(quote: string): [number, number][] {
   const q = normalizeText(quote);
   // Every day of every run: "Dec. 14-18" prints Dec 14 through Dec 18.
-  const out: [number, number][] = daySeqs(q).flatMap((s) => s.days);
+  // Every day of every run: "Dec. 14-18" prints Dec 14 through Dec 18,
+  // except a day the page names after "except" ("except Dec. 16").
+  const seqs = daySeqs(q);
+  const except = new Set(
+    seqs
+      .filter((s) => /\bexcept(?:\s+(?:for|on))?\s*$/i.test(q.slice(0, s.at)))
+      .flatMap((s) => s.days.map(dayKey)),
+  );
+  const out: [number, number][] = seqs
+    .flatMap((s) => s.days)
+    .filter((x) => !except.has(dayKey(x)));
   for (const x of q.matchAll(/(?:^|[^\d/])(\d{1,2})\/(\d{1,2})(?![\d])/g))
     out.push([Number(x[1]), Number(x[2])]);
   return out.filter(([m, d]) => m >= 1 && m <= 12 && d >= 1 && d <= 31);
@@ -541,6 +551,8 @@ function polarityAt(c: string, at: number): "open" | "closed" | null {
   const closed = CLOSED_WORDS.test(piece);
   if (open !== closed) return open ? "open" : "closed";
   if (open) return null;
+  // Hours on that day ("Dec. 31: 5:30 a.m.-6 p.m."): it's open.
+  if (new RegExp(TIME_TOKEN.source, "i").test(piece)) return "open";
   const last = (re: RegExp) =>
     Math.max(
       -1,
@@ -566,6 +578,61 @@ const HOUR_WORDS = new Set(
 const HOUR_JOINS = new Set("and or & / ,".split(" "));
 /** "half past 6", "quarter to 7": never a time we can check. */
 const FRACTION_TIME = /\b(?:half|quarter)\s+(?:past|to|after|til|till|of)\b/i;
+/**
+ * A line's pieces: split at ";", ",", "and", "but", and before each new
+ * date ("Dec. 24 from 9 a.m.-2 p.m. and Dec. 31 from 5:30 a.m.-6 p.m."
+ * is two). A time range's two ends, and a time with what it's for, come
+ * from one piece.
+ */
+function piecesOf(c: string): string[] {
+  // A time range ("between 6 and 8 p.m.") stays whole.
+  const masked = c.replace(TIME_RANGE, (m) =>
+    m.replace(/[,;]|\band\b/gi, (x) => "~".repeat(x.length)),
+  );
+  const out: string[] = [];
+  let from = 0;
+  const cut = (to: number, next: number) => {
+    const piece = c.slice(from, to);
+    // A second date starts a new piece.
+    const dates = [
+      ...piece.matchAll(
+        new RegExp(`\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d`, "gi"),
+      ),
+    ];
+    let at = 0;
+    for (const d of dates.slice(1)) {
+      out.push(piece.slice(at, d.index));
+      at = d.index;
+    }
+    out.push(piece.slice(at));
+    from = next;
+  };
+  for (const m of masked.matchAll(/[;,]|\band\b|\bbut\b/gi))
+    cut(m.index, m.index + m[0].length);
+  cut(c.length, c.length);
+  return out.filter((p) => p.trim());
+}
+
+/**
+ * The words a time belongs to: its own piece, and the pieces before it
+ * back to the last one with a time of its own ("Registration ... opens
+ * Tuesday, Dec. 8 at 6 a.m." is one; "Doors at 6 p.m., show at 7 p.m."
+ * is two).
+ */
+function timeRegion(pieces: readonly string[], k: number): string {
+  let region = pieces[k];
+  for (let j = k - 1; j >= 0; j--) {
+    // A piece that's only a time is a list sibling ("at 6 a.m., 7 p.m.
+    // and 8 p.m."): the words before it still count.
+    const words = pieces[j]
+      .replace(new RegExp(TIME_TOKEN.source, "gi"), " ")
+      .replace(/\b(?:at|from|and|or)\b|[^\w]/gi, " ")
+      .trim();
+    if (timesIn(pieces[j]).length && words) break;
+    region = `${pieces[j]} ${region}`;
+  }
+  return region;
+}
 /** What a time is for, by the words that name it: the page's piece names it too. */
 const TIME_SUBJECTS = [
   /\bsign[- ]?ups?\b|\bregist\w*/i,
@@ -597,8 +664,16 @@ const DATE_RUN = new RegExp(
  * "Dec 12 and 19", "Dec 6, 7 and 8". A number with a time right after it
  * (directly, or through "to 8 p.m.") is an hour, never another day.
  */
+const MONTHS_RE = MONTH_WORDS.join("|");
+const DAY_NUM = "\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s*20\\d{2}\\b)?";
+/** Words between a run's days: a list ("and", ",") or a range ("-", "to", "until"). */
+const LIST_SEP = "(?:,|&|\\band\\b)";
+const RANGE_SEP =
+  "(?:[-–]|\\bto\\b|\\bthrough\\b|\\bthru\\b|\\buntil\\b|\\btill?\\b)";
+/** A later day's own weekday and month ("through Friday, Dec. 18"). */
+const NEXT_DAY = `(?:(?:${WEEKDAY_WORDS.join("|")})\\.?,?\\s+)?(?:(?:${MONTHS_RE})\\.?\\s+)?`;
 const DAY_SEQ = new RegExp(
-  `\\b(${MONTH_WORDS.join("|")})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b((?:\\s*(?:,|&|\\band\\b)\\s*(?:(?:${MONTH_WORDS.join("|")})\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\b(?!${LIST_NEXT})|\\s*(?:[-–]|\\bto\\b|\\bthrough\\b|\\bthru\\b)\\s*(?:(?:${MONTH_WORDS.join("|")})\\.?\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\b(?!${HOUR_NEXT}))*)`,
+  `\\b(${MONTHS_RE})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*20\\d{2}\\b)?((?:\\s*${LIST_SEP}\\s*${NEXT_DAY}${DAY_NUM}(?!${LIST_NEXT})|\\s*${RANGE_SEP}\\s*${NEXT_DAY}${DAY_NUM}(?!${HOUR_NEXT}))*)`,
   "gi",
 );
 
@@ -622,6 +697,7 @@ function daysBetweenMD(a: MonthDay, b: MonthDay): MonthDay[] {
 /**
  * The dated runs in a text: each run's own words, every day it names
  * (a range's days in between too), and its ranges as [first, last].
+ * "between Dec. 14 and Dec. 18" is a range, like "Dec. 14 until 18".
  */
 export function daySeqs(text: string): {
   text: string;
@@ -633,9 +709,10 @@ export function daySeqs(text: string): {
     let prev: MonthDay = [monthIndex(m[1]), Number(m[2])];
     const days: MonthDay[] = [prev];
     const ranges: [MonthDay, MonthDay][] = [];
+    let between = /\bbetween\s*$/i.test(text.slice(0, m.index));
     for (const it of m[3].matchAll(
       new RegExp(
-        `\\s*(,|&|and|[-–]|to|through|thru)\\s*(?:(${MONTH_WORDS.join("|")})\\.?\\s+)?(\\d{1,2})`,
+        `\\s*(,|&|and|[-–]|to|through|thru|until|till?)\\s*(?:(?:${WEEKDAY_WORDS.join("|")})\\.?,?\\s+)?(?:(${MONTHS_RE})\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s*20\\d{2}\\b)?`,
         "gi",
       ),
     )) {
@@ -643,10 +720,14 @@ export function daySeqs(text: string): {
         it[2] ? monthIndex(it[2]) : prev[0],
         Number(it[3]),
       ];
-      if (/^(?:[-–]|to|through|thru)$/i.test(it[1])) {
+      if (
+        /^(?:[-–]|to|through|thru|until|till?)$/i.test(it[1]) ||
+        (between && /^and$/i.test(it[1]))
+      ) {
         ranges.push([prev, cur]);
         days.push(...daysBetweenMD(prev, cur).slice(1));
       } else days.push(cur);
+      between = false;
       prev = cur;
     }
     return { text: m[0], at: m.index, days, ranges };
@@ -748,7 +829,10 @@ const AGE_QUAL =
 /** "with a paying adult": a condition, not who the price is for. */
 /** Conditions on a price our words must carry when the page gives them. */
 const PRICE_CONDITIONS = [
-  /\bpay(?:ing|ed)\b|\baccompan\w*/i,
+  /\bpa(?:id|ying|yed)\b|\baccompan\w*/i,
+  /\bwith (?:an? )?adults?(?: skaters?)?\b/i,
+  /\bdonations?\b/i,
+  /\bpass ?holders?\b/i,
   /\bnon-?members?\b/i,
   /(?<!non-?)\bmembers?\b/i,
   /\bnon-?residents?\b|\bout-of-district\b/i,
@@ -771,6 +855,11 @@ const ITEM_HEAD = new RegExp(
  * ("District Office: ... 6:00 a.m. (Dec. 8 only) Juniper Swim & Fitness
  * Center: ... 5:30 a.m."). A fact belongs to the clause it's printed in.
  */
+/** A day in a stretch of text: a month and a number, or a weekday. */
+const HAS_DAY = new RegExp(
+  `\\b(?:${MONTH_WORDS.join("|")})\\.?\\s+\\d|\\b(?:${WEEKDAY_WORDS.join("|")})\\b`,
+  "i",
+);
 /** A weekday or month starting the text: a day that goes with the time before it. */
 const DAY_AFTER = new RegExp(
   `^(?:${WEEKDAY_WORDS.join("|")}|${MONTH_WORDS.join("|")})\\b(?![^:.]{0,14}:)`,
@@ -784,10 +873,13 @@ export function clausesOf(text: string): string[] {
   for (const m of t.matchAll(/([.;!?])\s+(?=[A-Z0-9"“$])/g)) {
     const end = m.index + 1;
     if (m[1] === "." && ABBREV.test(t.slice(from, end))) continue;
-    // "at 11 a.m. Saturday, Dec. 12": a time and its day stay together.
+    // "at 11 a.m. Saturday, Dec. 12": a time and its day stay together,
+    // unless the time already has a day of its own (an hours listing:
+    // "Dec. 26: 1-4 p.m. Dec. 27: 10 a.m.-6 p.m." is two rows).
     if (
       /[ap]\.m\.$/i.test(t.slice(from, end)) &&
-      DAY_AFTER.test(t.slice(m.index + m[0].length))
+      DAY_AFTER.test(t.slice(m.index + m[0].length)) &&
+      !HAS_DAY.test(t.slice(from, end))
     )
       continue;
     out.push(t.slice(from, end));
@@ -924,8 +1016,7 @@ function stretch(
   // A quote's words before a price start after the previous price's own
   // ("$5 for kids, $10 for adults": kids belong to $5, never to $10).
   let from = i ? hits[i - 1].end : 0;
-  if (!ours && i)
-    from += ownAfter(c.slice(hits[i - 1].end, hits[i].at), false).length;
+  if (i) from += ownAfter(c.slice(hits[i - 1].end, hits[i].at), false).length;
   return {
     before: c.slice(from, hits[i].at),
     // A quote's price speaks only for the words right after it ("$45 for
@@ -1188,7 +1279,7 @@ export function claimProblems(
   // line that dates the story.
   // The dating lines' pieces (split at ";"): a range's two ends, and a
   // time with what it's for, come from one piece.
-  const pieces = anchors.flatMap((c) => c.split(/;/));
+  const pieces = anchors.flatMap(piecesOf);
   const times = [...timeText.matchAll(TIME_TOKEN)];
   for (const [k, m] of times.entries()) {
     if (!anchors.some((c) => newsTimeIn(c, m[0]))) {
@@ -1211,16 +1302,19 @@ export function claimProblems(
       );
     // A time for something we name (doors, the show, sign-ups, skating,
     // swimming): the piece that prints the time names it too.
-    const sentence = t.slice(
-      Math.max(0, t.lastIndexOf(".", Math.max(0, m.index - 1)) + 1),
-      m.index + m[0].length + 40,
-    );
-    const subjects = TIME_SUBJECTS.filter((re) => re.test(sentence));
+    const ourPieces = piecesOf(t.slice(0, m.index + m[0].length));
+    const own = timeRegion(ourPieces, ourPieces.length - 1);
+    const subjects = TIME_SUBJECTS.filter((re) => re.test(own));
     if (
       subjects.length &&
-      !pieces.some(
-        (p) => newsTimeIn(p, m[0]) && subjects.some((re) => re.test(p)),
-      )
+      !anchors.some((c) => {
+        const ps = piecesOf(c);
+        return ps.some(
+          (p, j) =>
+            newsTimeIn(p, m[0]) &&
+            subjects.some((re) => re.test(timeRegion(ps, j))),
+        );
+      })
     )
       out.push(
         `"${ourText(m.index, m[0].length)}": the page prints that time for something else, not what your words say it's for`,

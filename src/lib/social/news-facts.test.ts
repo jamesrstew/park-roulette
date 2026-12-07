@@ -1219,3 +1219,193 @@ describe("round 10: the final review's cases", () => {
     ).toEqual([]);
   });
 });
+
+describe("round 11: the final review's cases", () => {
+  const on = (from: string, q: string) => ({
+    when: { kind: "on" as const, from },
+    quotes: [q],
+  });
+  const asOf = (q: string) => ({
+    when: { kind: "as_of" as const },
+    quotes: [q],
+  });
+  it("an hours listing's rows never lend each other a time", () => {
+    for (const [from, q, ours] of [
+      [
+        "2026-12-26",
+        "Juniper Swim & Fitness Center holiday hours: Dec. 26: 1-4 p.m. Dec. 27: 10 a.m.-6 p.m.",
+        "Juniper is open Dec 26, 10:00 a.m. to 4:00 p.m.",
+      ],
+      [
+        "2026-12-24",
+        "Juniper holiday hours: Thursday, Dec. 24: 8 a.m.-2 p.m. Thursday, Dec. 31: 5:30 a.m.-6 p.m.",
+        "Juniper opens at 5:30 a.m. on Thursday, Dec 24.",
+      ],
+      [
+        "2026-12-24",
+        "The Pavilion: Dec. 24, 10 a.m.-2 p.m. Dec. 31, 10 a.m.-6 p.m. Jan. 1, closed.",
+        "The Pavilion closes at 6:00 p.m. on Dec 24.",
+      ],
+      [
+        "2026-12-24",
+        "Public skating at The Pavilion: Dec. 24, 1 p.m.-4 p.m. Dec. 26, 10 a.m.-4 p.m.",
+        "Public skating starts at 10:00 a.m. on Dec 24.",
+      ],
+    ])
+      expect(claimProblems(ours, on(from, q)).length, ours).toBeGreaterThan(0);
+    expect(
+      claimProblems(
+        "Santa arrives at 11 am on Dec 12.",
+        on(
+          "2026-12-12",
+          "Santa steps off at 11 a.m. Saturday, Dec. 12, 2026, at the park.",
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Juniper is open 5:30 a.m. to 2:00 p.m. on Dec 24.",
+        on(
+          "2026-12-24",
+          "Juniper holiday hours: Dec. 24: 5:30 a.m.-2 p.m. Dec. 25: Closed.",
+        ),
+      ),
+    ).toEqual([]);
+  });
+  it("one piece: a time with its own subject, a range with both ends", () => {
+    expect(
+      claimProblems(
+        "On Dec 8, doors open at 7:00 p.m. and the show starts at 6:00 p.m.",
+        on(
+          "2026-12-08",
+          "On Dec. 8, 2026, doors open at 6 p.m., show at 7 p.m.",
+        ),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      claimProblems(
+        "Sign-ups open at 8:00 a.m. on Dec 8.",
+        on(
+          "2026-12-08",
+          "On Dec. 8, 2026, doors open at 8 a.m., and online registration opens at 6 a.m.",
+        ),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      claimProblems(
+        "Juniper is open Dec 24 from 9:00 a.m. to 6:00 p.m.",
+        on(
+          "2026-12-24",
+          "Juniper is open Dec. 24 from 9 a.m.-2 p.m. and Dec. 31 from 5:30 a.m.-6 p.m.",
+        ),
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+  it("a second date starts its own piece, and a listed day keeps its year", () => {
+    expect(
+      claimProblems(
+        "Juniper is open Dec 24 from 9:00 a.m. to 6:00 p.m.",
+        on(
+          "2026-12-24",
+          "Juniper is open Dec. 24 from 9 a.m. to 2 p.m. or Dec. 31 from 5:30 a.m. to 6 p.m.",
+        ),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      claimProblems("Closed Dec 14-18.", {
+        when: { kind: "range" as const, from: "2026-12-14", to: "2026-12-18" },
+        quotes: ["The lot is closed Dec. 7 and Dec. 14, 2026 - Dec. 18."],
+      }),
+    ).toEqual([]);
+  });
+  it("more conditions on a price", () => {
+    expect(
+      claimProblems(
+        "Santa photos are free.",
+        asOf("Santa photos are free with paid admission."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes/);
+    expect(
+      claimProblems(
+        "Kids skate free.",
+        asOf("Kids skate free with an adult skater."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes/);
+    expect(
+      claimProblems(
+        "Entry is free.",
+        asOf("Entry is free with a donation."),
+      ).join(" "),
+    ).toMatch(/"free" isn't in your quotes/);
+    expect(
+      claimProblems(
+        "Admission is $10 for adults and $5 for kids.",
+        asOf("Admission is $10 for adults and $5 for kids."),
+      ),
+    ).toEqual([]);
+  });
+  it("a day with hours is open", () => {
+    expect(
+      claimProblems(
+        "Juniper is closed Dec 31.",
+        on("2026-12-31", "Holiday hours: Dec. 31: 5:30 a.m.-6 p.m."),
+      ).join(" "),
+    ).toMatch(/"Dec 31" is closed in your words, and the page says open/);
+  });
+  it("until and between are ranges, and an except day isn't in one", () => {
+    const gap = {
+      when: { kind: "range" as const, from: "2026-12-14", to: "2026-12-18" },
+      quotes: ["The lot is closed Dec. 14-16, 2026, and Dec. 18 for paving."],
+    };
+    expect(
+      claimProblems("Closed from Dec 14 until Dec 18.", gap).join(" "),
+    ).toMatch(/Dec 17 isn't a story date|don't print that range/);
+    expect(
+      claimProblems("Closed between Dec 14 and Dec 18.", gap).join(" "),
+    ).toMatch(/Dec 17 isn't a story date|don't print that range/);
+    expect(
+      claimProblems(
+        "Still closed Dec 16.",
+        asOf("Closed Dec. 14-18, 2026, except Dec. 16."),
+      ).join(" "),
+    ).toMatch(/Dec 16|isn't the story's date/);
+  });
+  it("a range's days with their weekdays and years", () => {
+    expect(
+      claimProblems("Closed Dec 14-18.", {
+        when: { kind: "range" as const, from: "2026-12-14", to: "2026-12-18" },
+        quotes: [
+          "The lot is closed Monday, Dec. 14 through Friday, Dec. 18, for paving.",
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      claimProblems("No school Dec 21 to Jan 1.", {
+        when: { kind: "range" as const, from: "2026-12-21", to: "2027-01-01" },
+        quotes: ["Winter break: Dec. 21, 2026 - Jan. 1, 2027, no school."],
+      }),
+    ).toEqual([]);
+    expect(
+      claimProblems("Closed Dec 28 to Jan 3.", {
+        when: { kind: "range" as const, from: "2026-12-28", to: "2027-01-03" },
+        quotes: ["The rink is closed Dec. 28, 2026 through Jan. 3, 2027."],
+      }),
+    ).toEqual([]);
+  });
+  it("open or closed: the nearest word, and both in one piece is skipped", () => {
+    // No open or closed word in the date's piece: the nearest before it.
+    expect(
+      claimProblems(
+        "Open on Dec 24, at the rink.",
+        on("2026-12-24", "Closed for the holiday: Dec. 24."),
+      ).join(" "),
+    ).toMatch(/is open in your words, and the page says closed/);
+    // Both words in the date's own piece: not compared.
+    expect(
+      claimProblems(
+        "Open Dec 24.",
+        on("2026-12-24", "Closed mornings but open Dec. 24 afternoons."),
+      ),
+    ).toEqual([]);
+  });
+});
