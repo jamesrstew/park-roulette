@@ -426,7 +426,7 @@ export function pairingPageView(
   const tips = [
     ...(walkNums.length && walkNums.length < k
       ? [
-          `Short on time? Try ${andList(walkNums)}: you can leave the car in one spot.`,
+          `Short on time? Try ${walkNums.length === 1 ? "combo" : "combos"} ${andList(walkNums)}: you can leave the car in one spot.`,
         ]
       : []),
     `Hours aren't here on purpose: shops${indoor.length ? ", libraries and pools" : ""} change theirs with the seasons, so check before you head out.`,

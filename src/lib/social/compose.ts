@@ -33,6 +33,7 @@ import {
   mashupPayoff,
   type Pairing,
   pairsLine,
+  comboWord,
   payoffLine,
   townLead,
   THEME_ICON,
@@ -268,7 +269,7 @@ export function mashupCover(
   towns: readonly string[] = [],
 ): Cover {
   const w = fridayToSunday(slotDate);
-  return dated(mashupKicker(weather, towns), w.from, w.to);
+  return dated(mashupKicker(comboWord(slotDate), weather, towns), w.from, w.to);
 }
 
 const strip = (s: string) => s.trim().replace(/[\s.:;,!-]+$/u, "");

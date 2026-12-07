@@ -38,7 +38,7 @@ export const REEL_SLOTS: Record<
   // (launchd/quest.parkroulette.reels-pairing.plist), pairing_too_late in
   // scripts/reels/runlib.sh, the morning cron window in vercel.json, the
   // "10:37 am" last Mac run in store.ts's 6 pm alert, the wording
-  // ("every other Monday": PAIRING_FOLLOW, admin labels) and the docs.
+  // ("every other Monday": pairingFollow, admin labels) and the docs.
   pairing: {
     day: SLOTS.mashup.weekday - 1,
     hh: SLOTS.mashup.hh,

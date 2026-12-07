@@ -128,6 +128,19 @@ export function mashupParity(weekOf: string): boolean {
   return weeks >= 0 && weeks % 2 === 0;
 }
 
+/**
+ * The word a post calls its set (James, December 2026: "pairings" is
+ * ours, never theirs): "combos" and "mashups" by turns, one per mashup
+ * week, counted from MASHUP_EPOCH. Any day of the week gives the same
+ * word, so the carousel (its slot date) and the Mac's reel (its week's
+ * slot date) always agree. The web pages keep "combos".
+ */
+export type ComboWord = "combos" | "mashups";
+export function comboWord(date: string): ComboWord {
+  const k = Math.floor(daysBetween(MASHUP_EPOCH, date) / 14);
+  return ((k % 2) + 2) % 2 === 0 ? "combos" : "mashups";
+}
+
 /** A break long enough to be a school-break week (not a single day off, not summer). */
 export const HOLIDAY_BREAK = { minWeekdays: 3, maxDays: 21 } as const;
 
@@ -698,6 +711,7 @@ export function townLead(towns: readonly string[]): string {
  * combos"); no Bend, the plain kicker, never a Redmond spot called Bend.
  */
 export function mashupKicker(
+  word: ComboWord,
   weather: "wet" | "snow" | "cold" | null | undefined,
   towns: readonly string[],
 ): string {
@@ -706,15 +720,15 @@ export function mashupKicker(
   if (weather) {
     const [bend, plain] =
       weather === "wet"
-        ? ["Rainy Bend combos", "Rainy-day combos"]
+        ? [`Rainy Bend ${word}`, `Rainy-day ${word}`]
         : weather === "snow"
-          ? ["Snowy Bend combos", "Snow-day combos"]
-          : ["Cold Bend combos", "Cold-day combos"];
+          ? [`Snowy Bend ${word}`, `Snow-day ${word}`]
+          : [`Cold Bend ${word}`, `Cold-day ${word}`];
     return allBend ? bend : plain;
   }
-  if (allBend) return "Bend park combos";
-  if (t.includes("Bend")) return "Bend-area combos";
-  return "Park combos";
+  if (allBend) return `Bend park ${word}`;
+  if (t.includes("Bend")) return `Bend-area ${word}`;
+  return `Park ${word}`;
 }
 
 /**
@@ -1268,12 +1282,13 @@ function apartWords(f: CopyFacts): string {
 
 /**
  * What the set is, as the reel's cover pill says it: "4 coffee stops +
- * playgrounds" (theme x what the kids get). A coffee set may mix cafes,
+ * playgrounds" (theme x what the kids get; "fun stuff" when an event
+ * is one of them). A coffee set may mix cafes,
  * tea houses and bakery cafes (Google's types), so it's "coffee stops".
  */
 export function setPhrase(
   theme: MashupTheme,
-  f: Pick<CopyFacts, "shops" | "allParks" | "allSheltered">,
+  f: Pick<CopyFacts, "shops" | "allParks" | "allSheltered" | "anyEvent">,
   n: number,
 ): string {
   const places =
@@ -1284,11 +1299,14 @@ export function setPhrase(
         : theme === "breweries"
           ? "breweries"
           : (f.shops ?? "bakeries");
+  // An event is no play spot: "fun stuff", as the hook says it.
   const kids = f.allParks
     ? "playgrounds"
-    : f.allSheltered
-      ? "indoor play"
-      : "play spots";
+    : f.anyEvent
+      ? "fun stuff"
+      : f.allSheltered
+        ? "indoor play"
+        : "play spots";
   return `${n} ${places} + ${kids}`;
 }
 
@@ -1328,9 +1346,12 @@ export function mashupCopy(
   f: CopyFacts,
   month: number,
   variant: number,
+  word: ComboWord = "combos",
 ): MashupCopy {
   const k = f.count;
   const near = apartWords(f);
+  // The post's word, one of them: "combo" or "mashup".
+  const one = word.slice(0, -1);
   const allWalk = f.walks === k;
   const winter = WINTER_MONTHS.has(month);
   const pick = <T>(xs: readonly T[]) => xs[Math.abs(variant) % xs.length];
@@ -1415,8 +1436,8 @@ export function mashupCopy(
             : f.anyEvent
               ? "Coffee for the grown-ups, and something for the kids."
               : `Coffee for the grown-ups, ${spot} for the kids.`,
-          `Start with a cup, then ${theSpot}. Each combo is ${near} apart.`,
-          `Pick a cafe, then let the kids loose. Each combo is ${near} apart.`,
+          `Start with a cup, then ${theSpot}. Each ${one} is ${near} apart.`,
+          `Pick a cafe, then let the kids loose. Each ${one} is ${near} apart.`,
         ]),
       };
     case "food_trucks":
@@ -1425,7 +1446,7 @@ export function mashupCopy(
         highlight,
         intro: intro([
           `Pick a truck, then let the kids run. Each lot is ${near} from ${spot}.`,
-          `A food truck stop, then ${theSpot}. Each combo is ${near} apart.`,
+          `A food truck stop, then ${theSpot}. Each ${one} is ${near} apart.`,
         ]),
       };
     case "breweries":
@@ -1433,7 +1454,7 @@ export function mashupCopy(
         headline,
         highlight,
         intro: intro([
-          `A brewery stop, then ${theSpot}. Each combo is ${near} apart.`,
+          `A brewery stop, then ${theSpot}. Each ${one} is ${near} apart.`,
           `Each brewery here is ${near} from ${spot}.`,
         ]),
       };
@@ -1443,7 +1464,7 @@ export function mashupCopy(
         highlight,
         intro: intro([
           `A treat first, then ${theSpot}. Each of these ${places} is ${near} from ${spot}.`,
-          `Something sweet, then ${theSpot}. Each combo is ${near} apart.`,
+          `Something sweet, then ${theSpot}. Each ${one} is ${near} apart.`,
         ]),
       };
   }

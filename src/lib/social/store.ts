@@ -42,6 +42,7 @@ import {
   indoorAnchors,
   weekendOf,
   mashupCopy,
+  comboWord,
   PAIRS_MIN,
   type Weather,
   weekendWeather,
@@ -1415,7 +1416,13 @@ export async function pruneMashup(
   const theme = m.theme as MashupTheme;
   const month = Number(post.slotDate.slice(5, 7));
   const facts = rowFacts(keep, m);
-  const copy = mashupCopy(theme, facts, month, m.variant ?? 0);
+  const copy = mashupCopy(
+    theme,
+    facts,
+    month,
+    m.variant ?? 0,
+    comboWord(post.slotDate),
+  );
   const compose = (tags: readonly Tag[]) =>
     withPostLink(
       composeMashup(theme, keep, copy, {

@@ -1772,7 +1772,7 @@ describe("the cover says what the list is, and when", () => {
       to: "2026-11-29",
     });
     expect(mashupCover(WED, "wet")).toMatchObject({
-      kicker: "Rainy-day combos",
+      kicker: "Rainy-day mashups",
       date: "Nov 27 to 29",
     });
   });

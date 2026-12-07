@@ -14,6 +14,7 @@ import {
   mashupParity,
   mashupPayoff,
   MASHUP_EPOCH,
+  comboWord,
   NO_DRINKS,
   PAIRS_MAX,
   PAIRS_MIN,
@@ -76,7 +77,9 @@ export const PAIRING = {
 
 export const PAIRING_END = LIST_END;
 export const PAIRING_SEND = LIST_SEND;
-export const PAIRING_FOLLOW = "New combos every other Monday.";
+/** The end card's last line, in the week's word (mashup.ts comboWord). */
+export const pairingFollow = (week: string) =>
+  `New ${comboWord(pairingDay(week))} every other Monday.`;
 
 /** The week's pairing day (the carousel's slot, and the reel's: SLOTS.mashup). */
 export const pairingDay = (week: string) => slotFor("mashup", week).date;
@@ -90,10 +93,11 @@ export const pairingId = (week: string) => `${week}-pairing`;
  * as the carousel's cover).
  */
 export function pairingKicker(
+  week: string,
   weather: ReelPairingMeta["weather"],
   towns: readonly string[],
 ): string {
-  return mashupKicker(weather, towns);
+  return mashupKicker(comboWord(pairingDay(week)), weather, towns);
 }
 
 export type ReelPairingMeta = NonNullable<ReelSpec["pairing"]>;
@@ -310,7 +314,7 @@ export function pairingFields(o: {
   const m = o.pairing;
   const rows = o.rows as readonly MashupRow[];
   const facts = rowFacts(rows, { weather: m.weather, shops: m.shops });
-  const copy = mashupCopy(m.theme, facts, month, m.variant);
+  const copy = mashupCopy(m.theme, facts, month, m.variant, comboWord(wed));
   const post = composeMashup(m.theme, rows, copy, {
     month,
     cycle: m.cycle,
@@ -326,6 +330,7 @@ export function pairingFields(o: {
   const hook = pairingHook(m.theme, facts, month);
   return {
     title: pairingKicker(
+      o.week,
       facts.weather,
       rows.map((r) => r.town),
     ),
@@ -624,7 +629,7 @@ export function pairingView(spec: ReelSpec) {
     }),
     end: spec.end.replace(" for ", "\nfor "),
     send: PAIRING_SEND.replace(" it to ", " it\nto "),
-    follow: PAIRING_FOLLOW.replace(" every ", "\nevery "),
+    follow: pairingFollow(week).replace(" every ", "\nevery "),
     // The list reel's crayon, on the end card's corner.
     endIcon: "crayon",
     cover: {

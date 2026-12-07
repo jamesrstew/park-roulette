@@ -68,7 +68,7 @@ Use town names, not "the area": Bend, Redmond, Sisters, Madras, Prineville, La P
 
 **British idiom:** whilst, amongst, sort out, have a chat, in future, spot on, keen to.
 
-**Internal names:** "pairings" (a cafe, food truck lot, brewery or bakery with a playground near it) is what we call them in code, admin and URLs. In anything people see (posts, reels, captions, guide pages), they're **combos**: "Bend park combos", "New combos every other Monday."
+**Internal names:** "pairings" (a cafe, food truck lot, brewery or bakery with a playground near it) is what we call them in code, admin and URLs. In anything people see (posts, reels, captions, guide pages), they're **combos** or **mashups**, one word per post, by turns from one combo week to the next (code picks it from the week, `comboWord` in src/lib/social/mashup.ts, so the reel and its carousel always agree): "Bend park combos" and "New combos every other Monday." one week, "Bend park mashups" and "New mashups every other Monday." the next. The web pages always say "combos" ("Park combos"), so their names stay put for search.
 
 ## Staples and discoveries
 

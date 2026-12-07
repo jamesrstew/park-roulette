@@ -203,6 +203,19 @@ const anchors =
   };
 
 describe("pairingPageView", () => {
+  it("names one walking combo in the singular", () => {
+    const r = row();
+    r.pairs = (r.pairs as { walk: boolean; apart: string }[]).map((p, i) => ({
+      ...p,
+      walk: i === 2,
+      apart: i === 2 ? "6-minute walk" : "Short drive",
+    }));
+    const v = pairingPageView(r, places(), anchors(), NOW)!;
+    expect(v.tips[0]).toBe(
+      "Short on time? Try combo 3: you can leave the car in one spot.",
+    );
+  });
+
   it("shows the pairs with today's anchor data and the post's day", () => {
     const v = pairingPageView(row(), places(), anchors(), NOW)!;
     expect(v.pairs.map((p) => p.place)).toEqual([
@@ -246,7 +259,7 @@ describe("pairingPageView", () => {
     );
     // No tip repeats the theme guide's word for word.
     expect(v.tips).toEqual([
-      "Short on time? Try 1, 3 and 4: you can leave the car in one spot.",
+      "Short on time? Try combos 1, 3 and 4: you can leave the car in one spot.",
       "Hours aren't here on purpose: shops, libraries and pools change theirs with the seasons, so check before you head out.",
     ]);
     expect(v.faq.map((f) => f.q)).toEqual([

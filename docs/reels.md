@@ -507,7 +507,9 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   Bend combos" on a bad weekend all in Bend; the plain "Park combos"
   when Bend isn't in it: never a Redmond or Sisters spot called Bend).
   "Pairings" is our internal name only (code, admin, URLs); everything
-  people see says "combos" (James, December 2026; docs/voice.md).
+  people see says "combos" or "mashups", one word per post, by turns
+  from one combo week to the next (`comboWord`, from the week, so the
+  reel and its carousel agree; James, December 2026; docs/voice.md).
   The caption's first line leads with it ("Bend parents: coffee for
   you, playgrounds for them."; "Bend and nearby: ..." with other towns),
   on the carousel too, with no greeting above it (`mashupKicker`,
@@ -628,7 +630,8 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
   the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
   and the kids' doodle with a plus between them, a pill with what it is
-  ("4 coffee stops + playgrounds", "play spots" when not every anchor is a park,
+  ("4 coffee stops + playgrounds"; "fun stuff" when an anchor is an event,
+  "indoor play" when every one is indoors, else "play spots";
   never the dates, so it doesn't look stale on the grid) and the towns.
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
   the carousel says "Comment PARK..." (a reel has no keyword DMs). Line
