@@ -563,11 +563,11 @@ export function parseWeekDraft(
  * (social-week.md step 2). A routine on older instructions sends none and
  * is refused, so its looks can never count as full-size ones.
  */
-export const PHOTO_LOOK = "full-quarters" as const;
+export const PHOTO_LOOK = "graded-full-quarters" as const;
 export type PhotoLook = typeof PHOTO_LOOK;
 
 export const PhotoCheckInput = z.strictObject({
-  /** "full-quarters": the full-size file, whole and in four quarters. */
+  /** The graded full-size photo (photo_to_check.graded), whole and in quarters. */
   look: z.literal(PHOTO_LOOK),
   checks: z
     .array(

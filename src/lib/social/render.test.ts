@@ -7,7 +7,7 @@ import {
   photoFit,
   PRINT,
 } from "@/components/social/fit";
-import { loadPhoto, sha256 } from "./render";
+import { gradedPreview, loadPhoto, sha256 } from "./render";
 import { mashupKicker } from "./mashup";
 
 const jpeg = async (width: number, height: number) =>
@@ -164,6 +164,65 @@ describe("loadPhoto", () => {
     let darkest = 255;
     for (const v of c) darkest = Math.min(darkest, v);
     expect(darkest).toBeGreaterThan(200);
+  });
+
+  it("draws the plain checked photo when the grade fails, and a B&W photo stored as color stays gray", async () => {
+    const bytes = await jpeg(1200, 800);
+    const ref = {
+      src: "https://x.test/p.jpg",
+      sha256: sha256(bytes),
+      credit: null,
+    };
+    const fetcher = async () => ({ bytes, type: "image/jpeg" });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const got = await loadPhoto(ref, BOX, fetcher, async () => {
+      throw new Error("grade broke");
+    });
+    spy.mockRestore();
+    expect(got?.src).toMatch(/^data:image\/jpeg;base64,/);
+    expect([got?.width, got?.height]).toEqual([890, 560]);
+    // A wrong hash still never draws, grade or no grade.
+    expect(
+      await loadPhoto({ ...ref, sha256: "0".repeat(64) }, BOX, fetcher),
+    ).toBeNull();
+    const rgbGray = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#959595",
+        },
+      })
+        .jpeg()
+        .toBuffer(),
+    );
+    const g = await loadPhoto(
+      { src: "https://x.test/g.jpg", sha256: sha256(rgbGray), credit: null },
+      BOX,
+      async () => ({ bytes: rgbGray, type: "image/jpeg" }),
+    );
+    const px = await sharp(Buffer.from(g!.src.split(",")[1], "base64"))
+      .raw()
+      .toBuffer();
+    let tint = 0;
+    for (let i = 0; i < px.length; i += 3)
+      tint = Math.max(tint, Math.abs(px[i] - px[i + 2]));
+    expect(tint).toBeLessThanOrEqual(3);
+  });
+
+  it("previews the full photo graded for the people check, with its source hash", async () => {
+    const bytes = await jpeg(3872, 2592);
+    const got = await gradedPreview("https://x.test/p.jpg", async () => ({
+      bytes,
+      type: "image/jpeg",
+    }));
+    expect(got?.sha256).toBe(sha256(bytes));
+    const meta = await sharp(got!.jpeg).metadata();
+    expect([meta.width, meta.height]).toEqual([2400, 1607]);
+    expect(
+      await gradedPreview("https://x.test/p.jpg", async () => null),
+    ).toBeNull();
   });
 
   it("gives every photo the pop+ look: more contrast and color, same size", async () => {

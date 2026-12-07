@@ -65,8 +65,8 @@ const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
  * roll off rather than clip: an overcast sky stays just under the paper's
  * white and dark pines keep their needles.
  *
- * sharp runs one pipeline's steps in its own fixed order, whatever order
- * they're called in (recomb, modulate, linear, normalise, then CLAHE), and
+ * sharp runs one pipeline's steps in its own fixed order (recomb, modulate,
+ * linear, normalise, then CLAHE), and they're written in that order here:
  * that is the look James approved. Black-and-white photos skip the warmth
  * and the color boost, so they don't turn sepia.
  */
@@ -81,6 +81,7 @@ export async function gradePhoto(
   // files, and sharp would otherwise convert only at the very end.
   const base = await img
     .toColourspace("srgb")
+    .withIccProfile("srgb")
     .removeAlpha()
     .raw({ depth: "uchar" })
     .toBuffer({ resolveWithObject: true });
@@ -90,16 +91,18 @@ export async function gradePhoto(
       height: base.info.height,
       channels: base.info.channels as 3,
     },
-  })
-    .linear(1.16, -18)
-    .modulate({ brightness: 1.07 });
+  });
+  // Written in the order sharp runs them.
   if (!gray)
     step = step.recomb([
       [1.05, 0.02, 0],
       [0, 1.02, 0],
       [0, 0, 0.93],
     ]);
-  step = step.normalise({ lower: 1, upper: 99 });
+  step = step
+    .modulate({ brightness: 1.07 })
+    .linear(1.16, -18)
+    .normalise({ lower: 1, upper: 99 });
   if (win >= 8) step = step.clahe({ width: win, height: win, maxSlope: 2 });
   const { data, info } = await step
     .toColourspace("srgb")
@@ -146,6 +149,83 @@ const TONE = Uint8Array.from({ length: 256 }, (_, v) =>
 );
 
 /**
+ * Black and white, even when stored as color: every pixel's channels
+ * within a couple of levels of each other (sampled small).
+ */
+async function grayLike(bytes: Uint8Array): Promise<boolean> {
+  const { data, info } = await sharp(bytes)
+    .resize(48, 48, { fit: "inside" })
+    .flatten({ background: "#fffaf0" })
+    .toColourspace("srgb")
+    .removeAlpha()
+    .raw({ depth: "uchar" })
+    .toBuffer({ resolveWithObject: true });
+  if (info.channels < 3) return true;
+  for (let i = 0; i < data.length; i += info.channels)
+    if (
+      Math.max(data[i], data[i + 1], data[i + 2]) -
+        Math.min(data[i], data[i + 1], data[i + 2]) >
+      3
+    )
+      return false;
+  return true;
+}
+
+type Grader = typeof gradePhoto;
+
+/**
+ * A photo's bytes cut to `size` (cover) and graded, as a JPEG. A grade that
+ * fails falls back to the plain cut (those bytes passed their check), and
+ * says so in the log.
+ */
+async function gradedCut(
+  bytes: Uint8Array,
+  size: { width: number; height: number },
+  grade: Grader = gradePhoto,
+): Promise<Buffer> {
+  // Flattened onto the paper (a transparent PNG would otherwise go black).
+  const cut = () =>
+    sharp(bytes)
+      .rotate()
+      .resize({ width: size.width, height: size.height, fit: "cover" })
+      .flatten({ background: "#fffaf0" });
+  const gray = await grayLike(bytes).catch(() => false);
+  return grade(cut(), size, gray).catch((e: unknown) => {
+    console.error("[social] photo grade failed; trying it plain", e);
+    return cut().jpeg({ quality: 86 }).toBuffer();
+  });
+}
+
+/**
+ * The full-size photo graded exactly as the slides grade it (at most 2400
+ * px wide), for the Sunday people check (/api/social/photo-graded): the
+ * grade lifts shade, so the check looks at what Instagram will show.
+ */
+export async function gradedPreview(
+  src: string,
+  fetcher: PhotoFetcher = fetchPhoto,
+): Promise<{ jpeg: Buffer; sha256: string } | null> {
+  const got = await fetcher(src).catch(() => null);
+  if (!got) return null;
+  try {
+    const meta = await sharp(got.bytes).metadata();
+    if (!meta.width || !meta.height) return null;
+    const turned = (meta.orientation ?? 1) >= 5;
+    const w = turned ? meta.height : meta.width;
+    const h = turned ? meta.width : meta.height;
+    const k = Math.min(1, 2400 / w);
+    const jpeg = await gradedCut(got.bytes, {
+      width: Math.round(w * k),
+      height: Math.round(h * k),
+    });
+    return { jpeg, sha256: sha256(got.bytes) };
+  } catch (e) {
+    console.error("[social] graded preview failed", e);
+    return null;
+  }
+}
+
+/**
  * A checked photo cut for the box it fills on the slide, as a data: URL
  * with its size, or null. The bytes must hash to what the vision check
  * looked at; anything else (a swapped file, a failed fetch, bytes sharp
@@ -161,6 +241,8 @@ export async function loadPhoto(
   /** The box it fills, or the slide's boxes, tallest first (photoBox). */
   box: Box | readonly Box[],
   fetcher: PhotoFetcher = fetchPhoto,
+  /** The grade (tests swap in one that fails). */
+  grade: Grader = gradePhoto,
 ): Promise<SlidePhoto | null> {
   if (!ref) return null;
   const got = await fetcher(ref.src).catch(() => null);
@@ -176,26 +258,14 @@ export async function loadPhoto(
         : { width: meta.width, height: meta.height },
       box,
     );
-    // The checked cut, flattened onto the paper (a transparent PNG would
-    // otherwise go black).
-    const cut = () =>
-      sharp(got.bytes)
-        .rotate()
-        .resize({ width: fit.width, height: fit.height, fit: "cover" })
-        .flatten({ background: "#fffaf0" });
-    const gray = meta.channels !== undefined && meta.channels < 3;
-    // A grade that fails falls back to the plain cut: those bytes passed
-    // the hash, so the photo still draws.
-    const jpg = await gradePhoto(cut(), fit, gray).catch((e: unknown) => {
-      console.error("[social] photo grade failed; drawing it plain", e);
-      return cut().jpeg({ quality: 86 }).toBuffer();
-    });
+    const jpg = await gradedCut(got.bytes, fit, grade);
     return {
       src: `data:image/jpeg;base64,${jpg.toString("base64")}`,
       width: fit.width,
       height: fit.height,
     };
-  } catch {
+  } catch (e) {
+    console.error("[social] photo didn't draw", e);
     return null;
   }
 }

@@ -371,9 +371,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
    * the park's operator tagged). Rows like it must still go out, draw and
    * echo.
    */
-  /** The routine's full-size looks (savePhotoChecks stamps method "full"). */
+  /** The routine's graded full-size looks (savePhotoChecks stamps method "graded"). */
   const saveChecks = (checks: Parameters<typeof store.savePhotoChecks>[0]) =>
-    store.savePhotoChecks(checks, "full-quarters");
+    store.savePhotoChecks(checks, "graded-full-quarters");
 
   async function draftPost(): Promise<number> {
     const { parkTag, mentionLines, withoutMentions } =
@@ -1268,10 +1268,10 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ];
     expect((await post({ checks })).status).toBe(400);
     expect(await q(`select 1 from social_photo_checks`)).toHaveLength(0);
-    const ok = await post({ look: "full-quarters", checks });
+    const ok = await post({ look: "graded-full-quarters", checks });
     expect(ok.status).toBe(200);
     const [row] = await q(`select method from social_photo_checks`);
-    expect(row.method).toBe("full");
+    expect(row.method).toBe("graded");
     expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
     // Without the look (a direct call), a clear never counts to draw.
     await q("truncate social_photo_checks");

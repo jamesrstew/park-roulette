@@ -116,6 +116,7 @@ import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { previewKey } from "./key";
 import {
+  DRAW_METHOD,
   fbCaptionFor,
   photoClear,
   type PhotoVerdicts,
@@ -146,6 +147,7 @@ import {
   PHOTO_REHASH_PER_PLAN,
   SENTENCE_MAX_WORDS,
   photoCredit,
+  PHOTO_LOOK,
   type PhotoLook,
   type PhotoRef,
   type PostKind,
@@ -640,7 +642,10 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       icons: IDEA_ICONS,
     },
     season_themes: CATALOG.season_themes,
-    photos_to_check: photos.batch,
+    photos_to_check: photos.batch.map((p) => ({
+      ...p,
+      graded: `${SITE_URL}/api/social/photo-graded?src=${encodeURIComponent(p.src)}`,
+    })),
     photos_unchecked: photos.left,
     recent: ctx.recent.map((r) => ({
       kind: r.kind,
@@ -993,12 +998,12 @@ export async function savePhotoChecks(
   checks: { src: string; sha256: string; verdict: string; note?: string }[],
   /**
    * The routine says how it looked (model.ts PhotoCheckInput): only the
-   * full-size, four-quarter look ("full-quarters") stamps method "full",
+   * look at the graded full-size photo (PHOTO_LOOK) stamps DRAW_METHOD,
    * the one clear that draws a new post.
    */
   look?: PhotoLook,
 ): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
-  const method = look === "full-quarters" ? "full" : null;
+  const method = look === PHOTO_LOOK ? DRAW_METHOD : null;
   const photos = new Map(
     CATALOG.parks.flatMap((p) =>
       p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
