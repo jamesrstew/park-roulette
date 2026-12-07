@@ -37,9 +37,11 @@ export type MediaFile = {
   alt: string;
 };
 
-// One libvips thread: a serverless function gets a slice of one core, and
-// libvips sizes its pool by the host's cores, so its threads fight (a 2 s
-// grade on a Mac ran past 60 s on Vercel). Slides are drawn one at a time.
+// The grade's cost is pixels × local-contrast window (libvips hist_local):
+// the 2400 px preview with a ~370 px window burned ~16 s of CPU and 1.7 GB
+// across a Mac's 10 threads ("2 s"), far past 60 s on one Vercel vCPU.
+// Now: window ≤ 128 px, preview ≤ 1600 px on its long side, and one
+// libvips thread (same CPU, a fraction of the memory): ~1.9 s, 137 MB.
 sharp.concurrency(1);
 
 /** Where photos may come from: BPRD's site and Wikimedia Commons. */
@@ -235,9 +237,10 @@ export async function gradedPreview(
     const turned = (meta.orientation ?? 1) >= 5;
     const w = turned ? meta.height : meta.width;
     const h = turned ? meta.width : meta.height;
-    // 1600 px: bigger than any slide, and with the same 128 px window the
-    // shade lifts at least as much as on the slide.
-    const k = Math.min(1, 1600 / w);
+    // 1600 px on the long side: bigger than any slide; with the same 128 px
+    // window the shade lifts about as much as on the slide (measured: equal
+    // or brighter except the smallest boxes, 1-3 levels).
+    const k = Math.min(1, 1600 / Math.max(w, h));
     // Strict: a preview that couldn't be graded must not pass as graded.
     const jpeg = await gradedCut(
       got.bytes,
