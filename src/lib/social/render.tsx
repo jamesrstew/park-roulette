@@ -59,26 +59,62 @@ const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
  * local contrast, add color and a little warmth. Color and light only;
  * nothing in the picture changes. It runs after the hash check, on the cut
  * the slide draws, so the checked file itself is never altered.
+ *
+ * The color boost is vibrance (dull pixels gain the most, so lawns don't go
+ * neon while faded equipment still pops), and the ends of the tone curve
+ * roll off rather than clip: an overcast sky stays just under the paper's
+ * white and dark pines keep their needles.
  */
-export function gradePhoto(
+export async function gradePhoto(
   img: Sharp,
   size: { width: number; height: number },
-): Sharp {
-  // The local-contrast window, never wider than a third of a small print.
-  const win = Math.min(64, Math.floor(Math.min(size.width, size.height) / 3));
-  const lifted = img.normalise({ lower: 2, upper: 98 });
-  return (
+): Promise<Buffer> {
+  // The local-contrast window: wide and gentle, so no halos round trees.
+  const win = Math.min(128, Math.floor(Math.min(size.width, size.height) / 3));
+  const lifted = img.normalise({ lower: 1, upper: 99 });
+  const { data, info } = await (
     win >= 8 ? lifted.clahe({ width: win, height: win, maxSlope: 2 }) : lifted
   )
     .linear(1.16, -18)
-    .modulate({ saturation: 1.5, brightness: 1.07 })
+    .modulate({ brightness: 1.07 })
     .recomb([
       [1.05, 0.02, 0],
       [0, 1.02, 0],
       [0, 0, 0.93],
     ])
-    .sharpen({ sigma: 0.9 });
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 3) {
+    const r = data[i],
+      g = data[i + 1],
+      b = data[i + 2];
+    const hi = Math.max(r, g, b);
+    const sat = hi ? (hi - Math.min(r, g, b)) / hi : 0;
+    const gain = 1 + 0.5 * Math.pow(1 - sat, 1.5) + 0.12;
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    data[i] = TONE[clamp255(l + (r - l) * gain)];
+    data[i + 1] = TONE[clamp255(l + (g - l) * gain)];
+    data[i + 2] = TONE[clamp255(l + (b - l) * gain)];
+  }
+  return sharp(data, {
+    raw: { width: info.width, height: info.height, channels: 3 },
+  })
+    .sharpen({ sigma: 0.6 })
+    .jpeg({ quality: 86 })
+    .toBuffer();
 }
+
+const clamp255 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+
+/** Soft knees: 0–24 lifts to 8–24, 224–255 rolls into 224–250. */
+const TONE = Uint8Array.from({ length: 256 }, (_, v) =>
+  v < 24
+    ? Math.round(8 + (v * 16) / 24)
+    : v > 224
+      ? Math.round(224 + ((v - 224) * 26) / 31)
+      : v,
+);
 
 /**
  * A checked photo cut for the box it fills on the slide, as a data: URL
@@ -116,9 +152,7 @@ export async function loadPhoto(
         .rotate()
         .resize({ width: fit.width, height: fit.height, fit: "cover" }),
       fit,
-    )
-      .jpeg({ quality: 86 })
-      .toBuffer();
+    );
     return {
       src: `data:image/jpeg;base64,${jpg.toString("base64")}`,
       width: fit.width,
