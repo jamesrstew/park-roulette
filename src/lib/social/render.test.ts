@@ -213,7 +213,7 @@ describe("loadPhoto", { timeout: 30_000 }, () => {
   });
 
   it("previews the full photo graded for the people check, with its source hash", async () => {
-    // Just over the 2400 px cap (a bigger file only costs time).
+    // Over the 1600 px cap (a bigger file only costs time).
     const bytes = await jpeg(2600, 1300);
     const got = await gradedPreview("https://x.test/p.jpg", async () => ({
       bytes,
@@ -221,7 +221,7 @@ describe("loadPhoto", { timeout: 30_000 }, () => {
     }));
     expect(got?.sha256).toBe(sha256(bytes));
     const meta = await sharp(got!.jpeg).metadata();
-    expect([meta.width, meta.height]).toEqual([2400, 1200]);
+    expect([meta.width, meta.height]).toEqual([1600, 800]);
     expect(
       await gradedPreview("https://x.test/p.jpg", async () => null),
     ).toBeNull();

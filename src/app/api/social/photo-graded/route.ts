@@ -24,7 +24,9 @@ export async function GET(req: Request) {
   if (!known) return new Response("not a catalog park photo", { status: 404 });
   const t = Date.now();
   const got = await gradedPreview(src);
-  console.log(`[social] graded preview ${got ? "ok" : "failed"} in ${Date.now() - t} ms`);
+  console.log(
+    `[social] graded preview ${got ? "ok" : "failed"} in ${Date.now() - t} ms`,
+  );
   if (!got) return new Response("the photo didn't load", { status: 502 });
   return new Response(new Uint8Array(got.jpeg), {
     headers: {

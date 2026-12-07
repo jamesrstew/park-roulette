@@ -80,11 +80,12 @@ export async function gradePhoto(
   size: { width: number; height: number },
   gray = false,
 ): Promise<Buffer> {
-  // The local-contrast window: wide and gentle, so no halos round trees, and
-  // the same share of the picture at any size (the people check's preview
-  // at 2400 px lifts shade the way the ~560 px slide does).
+  // The local-contrast window: wide and gentle, so no halos round trees.
   // Capped at 128 px: libvips' local histogram costs grow with the window.
-  const win = Math.min(128, Math.round(Math.min(size.width, size.height) * 0.23));
+  const win = Math.min(
+    128,
+    Math.round(Math.min(size.width, size.height) * 0.23),
+  );
   // Standard 8-bit color first: the local-contrast step can't read 16-bit
   // files, and sharp would otherwise convert only at the very end.
   const base = await img
