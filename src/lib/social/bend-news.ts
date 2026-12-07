@@ -1229,35 +1229,77 @@ export type NewsReport = {
 };
 
 /**
- * Query parameters that say which page it is on our sources: CivicPlus
- * news and calendars (`?AID=`, `?EID=`), State Parks articles
- * (`?do=v.feature-article&articleId=`), and the usual CMS ids (`id`, `p`,
- * `page_id`, `nid`, `eventid`). Every other parameter (`ref`, `utm_*`,
- * `fbclid`, sort and view options) is a way of arriving, not a page.
+ * Query parameters kept in a refusal's page key (pageKey): the ones that
+ * can say which page it is, on our sources or the CMSs they run (CivicPlus
+ * `?AID=`, `?EID=`, `?CID=`; State Parks `?do=…&articleId=`; WordPress
+ * `?p=`, `?page_id=`; The Events Calendar `?tribe_events=`, `?event=`; and
+ * the usual ids). Every other parameter is dropped there: a refusal errs
+ * toward blocking a whole page.
  */
 const PAGE_PARAMS = new Set(
-  "id p page_id nid aid eid eventid articleid do".split(" "),
+  "id p page_id pageid nid aid eid cid recid parkid adid newsid itemid eventid articleid do tribe_events event".split(
+    " ",
+  ),
 );
 
+/** Parameters that only say how someone arrived (dropped by sameUrl). */
+const ARRIVAL_PARAMS = /^(utm_.*|fbclid|gclid|ref|mc_.*|sort)$/i;
+
+/** One host for a source that moved (old links redirect to the new site). */
+const HOST_ALIASES: Record<string, string> = {
+  "deschutes.org": "deschutescounty.gov",
+  "ssd6.org": "district.ssd6.org",
+};
+
+/** The parts every URL key shares: host, port, a path without its index page. */
+function urlParts(u: string) {
+  const x = new URL(u);
+  const host = x.hostname.toLowerCase().replace(/^www\./, "");
+  const path = x.pathname
+    .replace(/\/index\.(?:html?|php)$/i, "")
+    .replace(/\/+$/, "");
+  return { x, host, port: x.port ? `:${x.port}` : "", path };
+}
+
 /**
- * A URL for comparing pages: lowercase host without "www." or a default
- * port, the path in lowercase without a trailing slash or "/index.html"
- * ("/index.php"), no fragment, and only the query parameters that name the
- * page (PAGE_PARAMS), sorted.
+ * The same page, conservatively (repeats, the Thursday email, the events
+ * listing, one story a page): lowercase host without "www.", no default
+ * port, no trailing slash or "/index.html", no fragment, and no arrival
+ * parameters (utm_*, fbclid, gclid, ref, mc_*, sort). The path's case and
+ * every other parameter stay.
  */
 export function sameUrl(u: string): string {
   try {
-    const x = new URL(u);
-    const path = x.pathname
-      .toLowerCase()
-      .replace(/\/index\.(?:html?|php)$/, "")
-      .replace(/\/+$/, "");
+    const { x, host, port, path } = urlParts(u);
+    const query = [...x.searchParams]
+      .filter(([k]) => !ARRIVAL_PARAMS.test(k))
+      .map(([k, v]) => `${k}=${v}`)
+      .sort()
+      .join("&");
+    return `${host}${port}${path}${query ? `?${query}` : ""}`;
+  } catch {
+    return u;
+  }
+}
+
+/**
+ * The page a refusal blocks, aggressively: sameUrl's rules plus the path
+ * in lowercase, only the parameters that can name a page (PAGE_PARAMS),
+ * a moved source's new host (HOST_ALIASES), and CivicPlus's two links to
+ * one story (/m/newsflash/home/detail/N is /CivicAlerts.aspx?AID=N).
+ */
+export function pageKey(u: string): string {
+  try {
+    const { x, host, port, path } = urlParts(u);
+    const h = HOST_ALIASES[host] ?? host;
+    const flash = /^\/m\/newsflash\/home\/detail\/(\d+)$/i.exec(path);
+    if (flash) return `${h}${port}/civicalerts.aspx?aid=${flash[1]}`;
     const query = [...x.searchParams]
       .filter(([k]) => PAGE_PARAMS.has(k.toLowerCase()))
       .map(([k, v]) => `${k.toLowerCase()}=${v}`)
       .sort()
       .join("&");
-    return `${x.hostname.toLowerCase().replace(/^www\./, "")}${x.port ? `:${x.port}` : ""}${path}${query ? `?${query}` : ""}`;
+    return `${h}${port}${path.toLowerCase()}${query ? `?${query}` : ""}`;
   } catch {
     return u;
   }
@@ -1549,6 +1591,9 @@ export async function checkStory(
       },
       isNew,
       key: itemKey(it.source.url, it.headline),
+      ...(p.finalUrl && p.finalUrl !== it.source.url
+        ? { finalUrl: p.finalUrl }
+        : {}),
       publishedDay: pub,
       page: {
         hash: mainHash(p.main),

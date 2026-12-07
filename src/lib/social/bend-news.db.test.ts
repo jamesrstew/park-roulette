@@ -667,9 +667,9 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
         .refused,
     ).toBe(true);
     // A refused story that isn't in the live post: the newest email has it.
-    expect(await news.refuseNewsItem(1, keys[0])).toEqual({
+    expect(await news.refuseNewsItem(1, keys[0])).toMatchObject({
       ok: false,
-      error: "This preview was replaced; use the newest email.",
+      error: expect.stringMatching(/^This preview was replaced/),
     });
     // A routine that reworded the headline and came in by another link to
     // the same page (`?ref=home`) can't bring it back either.
@@ -703,6 +703,67 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
         })
       ).status,
     ).toBe(409);
+  });
+
+  it("an old email's no for a story the live post dropped still holds", async () => {
+    await queued();
+    const keys = (
+      (await store.postById(1))!.spec as PostSpec
+    ).facts.news!.items.map((it) => it.key!);
+    // The routine hands in the story alone (no backups): Pine Nursery is out.
+    await news.handleNewsDraft(
+      { ...draft(0), story: story(0) },
+      new Date("2026-12-06T23:00:00Z"),
+      { store: true, deps: deps() },
+    );
+    expect(await news.refuseNewsItem(1, keys[2])).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/stays off for this Monday/),
+    });
+    // A later hand-in with it can't bring it back.
+    const r = await news.handleNewsDraft(
+      { ...draft(0), story: story(0), backups: [story(2)] },
+      new Date("2026-12-06T23:30:00Z"),
+      { store: true, deps: deps() },
+    );
+    const items = (
+      (await store.postById((r.body as { id: number }).id))!.spec as PostSpec
+    ).facts.news!.items;
+    expect(items.map((it) => it.refused ?? false)).toEqual([false, true]);
+  });
+
+  it("the gate skips a story refused in another hand-in, even if this row missed it", async () => {
+    const post = await queued();
+    // James's refusal of the story sits only on an older row for Monday.
+    await q(
+      `insert into social_posts (kind, slot_date, publish_at, origin, body, spec, media, status)
+       select kind, slot_date, publish_at, origin, body,
+         jsonb_set(spec, '{facts,news,items,0,refused}', 'true'), media, 'replaced'
+       from social_posts where id = 1`,
+    );
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toBe(
+      "redrawn with backup 1",
+    );
+  });
+
+  it("a refusal follows the page a link redirected to", () => {
+    expect(
+      news.sameCandidate(
+        {
+          key: "a",
+          source: {
+            name: "",
+            url: "https://www.deschutes.org/x?ref=1",
+            quotes: [],
+          },
+        },
+        {
+          key: "b",
+          source: { name: "", url: "https://short.example/y", quotes: [] },
+          finalUrl: "https://www.deschutescounty.gov/x",
+        },
+      ),
+    ).toBe(true);
   });
 
   it("a veto sent while a re-hand-in is drawn holds on the new post", async () => {

@@ -29,6 +29,8 @@ export type NewsItem = {
    */
   whenLabel: string;
   source: { name: string; url: string; quotes: string[] };
+  /** Where the source's link ended when it was checked (redirects followed). */
+  finalUrl?: string;
   /** A stable id for this candidate (its page and headline): the veto names it. */
   key?: string;
   /**

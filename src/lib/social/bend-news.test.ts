@@ -31,6 +31,7 @@ import {
   POINTS_TOTAL,
   recheckItem,
   sameHeadline,
+  pageKey,
   sameUrl,
   sharedRun,
   sourceFor,
@@ -1154,22 +1155,40 @@ describe("round 5: the chip's time", () => {
 });
 
 describe("round 6: one page, however it's linked", () => {
-  it("keeps only the query parameters that name the page", () => {
-    const one = sameUrl(
+  it("a refusal's page key keeps only the parameters that name a page", () => {
+    const one = pageKey(
       "https://www.bendparksandrec.org/News/Story-1/index.html?ref=home&utm_source=x#top",
     );
     expect(one).toBe("bendparksandrec.org/news/story-1");
-    expect(sameUrl("https://bendparksandrec.org:443/news/story-1/")).toBe(one);
+    expect(pageKey("https://bendparksandrec.org:443/news/story-1/")).toBe(one);
     expect(
-      sameUrl("https://www.deschutescounty.gov/CivicAlerts.aspx?AID=12&sort=1"),
+      pageKey("https://www.deschutescounty.gov/CivicAlerts.aspx?AID=12&sort=1"),
     ).toBe("deschutescounty.gov/civicalerts.aspx?aid=12");
     expect(
-      sameUrl(
+      pageKey(
         "https://stateparks.oregon.gov/index.cfm?articleId=7&do=v.feature-article&lang=en",
       ),
     ).toBe("stateparks.oregon.gov/index.cfm?articleid=7&do=v.feature-article");
-    expect(sameUrl("https://x.org/a?id=1")).not.toBe(
-      sameUrl("https://x.org/a?id=2"),
+    expect(pageKey("https://x.org/a?id=1")).not.toBe(
+      pageKey("https://x.org/a?id=2"),
+    );
+    // A moved source, and CivicPlus's two links to one story.
+    expect(pageKey("https://www.deschutes.org/CivicAlerts.aspx?AID=12")).toBe(
+      "deschutescounty.gov/civicalerts.aspx?aid=12",
+    );
+    expect(
+      pageKey("https://www.deschutescounty.gov/m/newsflash/home/detail/12"),
+    ).toBe("deschutescounty.gov/civicalerts.aspx?aid=12");
+    expect(pageKey("https://ssd6.org/news/x")).toBe("district.ssd6.org/news/x");
+  });
+  it("the conservative key drops only how someone arrived", () => {
+    expect(
+      sameUrl(
+        "https://www.bendparksandrec.org/News/Story-1/?utm_source=x&ref=home&fbclid=1&mc_cid=2&sort=a&view=list#top",
+      ),
+    ).toBe("bendparksandrec.org/News/Story-1?view=list");
+    expect(sameUrl("https://x.org/a?lang=en")).not.toBe(
+      sameUrl("https://x.org/a?lang=es"),
     );
   });
 });

@@ -482,7 +482,17 @@ const TIME_TOKEN =
 
 /** "a.m." or "pm" as 0 or 12 hours, or null. */
 const meridiem = (s: string | undefined) =>
-  !s ? null : /^a/i.test(s) ? 0 : /^p/i.test(s) ? 12 : null;
+  !s
+    ? null
+    : /morning/i.test(s)
+      ? 0
+      : /afternoon|evening|night/i.test(s)
+        ? 12
+        : /^a/i.test(s)
+          ? 0
+          : /^p/i.test(s)
+            ? 12
+            : null;
 
 /** A time as minutes after midnight: hour, minutes (":00" is none) and a.m./p.m. */
 function minutesOf(h: number, m: number, mer: number | null): number | null {
@@ -497,9 +507,16 @@ function minutesOf(h: number, m: number, mer: number | null): number | null {
  * shares its a.m./p.m. ("4:00-6:00 p.m." is 4 pm and 6 pm); a bare
  * "18:00" is 24-hour; a bare "6:00" with no a.m./p.m. is no time at all.
  */
-/** "6-8 p.m.", "6:00–8:00 pm": two times sharing one a.m./p.m. */
+/**
+ * A bare hour, then only range words up to a time ("6 on, until", "6 (to",
+ * "6-ish to"): a range start without its own a.m. or p.m.
+ */
+const LOOSE_START =
+  /(?:^|[^\d:$])(\d{1,2})(?:-?ish)?(?:\s*(?:[-–(),]|\b(?:to|and|until|till|til|thru|through|on|or|from|between)\b)\s*)+$/i;
+
+/** "6-8 p.m.", "6:00–8:00 pm", "6 and 8 pm", "6 to 8 in the evening": two times sharing one a.m./p.m. */
 const TIME_RANGE =
-  /\b(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?![a-z])/gi;
+  /\b(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to|and|until|till|til|thru|through)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?|in the (?:morning|afternoon|evening)|at night)(?![a-z])/gi;
 
 /**
  * The time ranges a text prints, each as its two times, or null when it
@@ -689,17 +706,24 @@ function priceHits(c: string): { at: number; end: number; hit: string }[] {
 }
 
 /** The stretch of a clause a price speaks for: from the price before it to the next. */
-function stretch(c: string, hits: { at: number; end: number }[], i: number) {
+function stretch(
+  c: string,
+  hits: { at: number; end: number }[],
+  i: number,
+  { ours = false }: { ours?: boolean } = {},
+) {
   const after = c.slice(
     hits[i].end,
     i + 1 < hits.length ? hits[i + 1].at : c.length,
   );
+  const own = after.split(/[,;]|\band\b|\bor\b/)[0];
   return {
     before: c.slice(i ? hits[i - 1].end : 0, hits[i].at),
-    // With another price after it, only the words that belong to this one
-    // ("$8, and adults pay $10": not adults); the last price keeps the
-    // rest of its clause ("$5 for adults and kids": both).
-    after: i + 1 < hits.length ? after.split(/[,;]|\band\b|\bor\b/)[0] : after,
+    // A quote's price speaks only for the words right after it ("$45 for
+    // kids, and adults may watch": kids). Ours names every group it
+    // claims, so our last price keeps the rest of its clause ("$5 for
+    // adults and kids": both need it).
+    after: ours && i + 1 === hits.length ? after : own,
   };
 }
 
@@ -715,6 +739,7 @@ function priceBacked(
   matches: (hit: string) => boolean,
   ours: Group | null,
   nums: Set<number>,
+  ourAges: [number, number][] = [],
 ): boolean {
   for (const raw of quotes)
     for (const c of clausesOf(raw)) {
@@ -727,7 +752,17 @@ function priceBacked(
           (x) => x.group === ours.group,
         );
         if (!g) continue;
-        if (ours.group === "kids") {
+        // Kids' ages, ours and that price's own ("Kids ages 3-12" never
+        // sits inside "Children under 3 skate free").
+        const theirs = ageRangesIn(`${before} ${after}`);
+        if (ours.group === "kids" && ourAges.length && theirs.length) {
+          if (
+            !ourAges.every(([lo, hi]) =>
+              theirs.some(([a, b]) => a <= lo && hi <= b),
+            )
+          )
+            continue;
+        } else if (ours.group === "kids") {
           if (!g.limits.every((a) => nums.has(a))) continue;
           const sameWord = [...g.words].some((w) => ours.words.has(w));
           if (!sameWord && !g.ranges.every((a) => nums.has(a))) continue;
@@ -908,17 +943,46 @@ export function claimProblems(
         `"${r.text.replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line, both ends and their a.m. or p.m.)`,
       );
   }
-  for (const m of t.replace(TIME_RANGE, " ").matchAll(TIME_TOKEN)) {
+  // Single times, with dates, prices and ages out of the way.
+  const timeText = t
+    .replace(TIME_RANGE, " ")
+    .replace(MONTH_DAY_RANGE, " ")
+    .replace(new RegExp(PRICE_TOKEN.source, "gi"), " ")
+    .replace(AGE_OURS, " ")
+    .replace(NUMERIC_DATE_G, " ")
+    .replace(/\b20\d{2}\b/g, " ");
+  for (const m of timeText.matchAll(TIME_TOKEN)) {
     if (!anchors.some((c) => newsTimeIn(c, m[0])))
       out.push(
         `"${m[0].replace(/\.$/, "")}" isn't printed in the quote that gives the story's date (the same sentence or listing line)`,
       );
+    // The backstop: a bare hour joined to this time by range words ("from
+    // 6 on, until 8 pm", "6 (to 8 pm)", "6-ish to 8 pm") is the range's
+    // start, with this time's a.m. or p.m., and must be printed too.
+    const loose = LOOSE_START.exec(
+      timeText.slice(Math.max(0, m.index - 40), m.index),
+    );
+    const [x] = timesIn(m[0]);
+    if (loose && x != null) {
+      const n = Number(loose[1]);
+      const start = minutesOf(n, 0, x >= 720 ? 12 : 0);
+      if (
+        n >= 1 &&
+        n <= 12 &&
+        (n % 12 > Math.floor(x / 60) % 12 ||
+          start == null ||
+          !anchors.some((c) => timesIn(c).includes(start)))
+      )
+        out.push(
+          `"${loose[0].trim()} ${m[0].replace(/\.$/, "")}": give each end of a time range its own time and a.m. or p.m., as the dated line prints them`,
+        );
+    }
   }
   // (3) Prices and "free": each group ours names needs its own.
   for (const c of clausesOf(t)) {
     const hits = priceHits(c);
     for (const [i, h] of hits.entries()) {
-      const { before, after } = stretch(c, hits, i);
+      const { before, after } = stretch(c, hits, i, { ours: true });
       // Who it's for: named on either side ("Lessons cost $45 for adults":
       // lessons and adults, each needing its own).
       const groups = groupsIn(`${before} ${after}`);
@@ -931,7 +995,16 @@ export function claimProblems(
           : quoteHasPrice(hit.replace(/^(\d+)\s+dollars?$/i, "$$$1"), price);
       const missing = groups.length
         ? groups
-            .filter((g) => !priceBacked(quotes, matches, g, nums))
+            .filter(
+              (g) =>
+                !priceBacked(
+                  quotes,
+                  matches,
+                  g,
+                  nums,
+                  ageRangesIn(`${before} ${after}`),
+                ),
+            )
             .map((g) => g.group)
         : priceBacked(quotes, matches, null, nums)
           ? []
@@ -993,8 +1066,14 @@ export function claimProblems(
   // "ages 3-12", or a wider one like "ages 3-18"; never "ages 3-5" and
   // "ages 10-12" stitched together).
   const quoteAges = quotes.flatMap(ageRangesIn);
+  const quoteEnds = new Set(quoteAges.flat());
   for (const [lo, hi] of ageRangesIn(t))
-    if (!quoteAges.some(([a, b]) => a <= lo && hi <= b))
+    if (
+      !quoteAges.some(([a, b]) => a <= lo && hi <= b) ||
+      // Its ends are ends a quote prints ("ages 4-7" isn't in "ages 3-18").
+      !quoteEnds.has(lo) ||
+      !quoteEnds.has(hi)
+    )
       out.push(
         `ages ${lo === hi ? lo : hi >= 99 ? `${lo}+` : `${lo} to ${hi}`} aren't within an age range your quotes give`,
       );

@@ -32,6 +32,7 @@ import {
   previewSeen,
   recheckItem,
   transientPage,
+  pageKey,
   sameUrl,
   sourceFor,
   specProblems,
@@ -493,8 +494,11 @@ export async function bendNewsGate(
   const why: string[] = [];
   let pick: NewsItem | null = null;
   let at = -1;
+  // Every refusal for this Monday, in any hand-in (belt and braces for a
+  // veto that landed while this row was stored).
+  const refusedNow = await refusedFor(post.slotDate);
   for (const [i, it] of items.entries()) {
-    if (it.refused) {
+    if (it.refused || refusedNow.some((x) => sameCandidate(x, it))) {
       why.push(
         `${i ? `Backup ${i}` : "The story"} (${it.headline}): James said don't post it.`,
       );
@@ -835,19 +839,21 @@ export type VetoResult =
   { ok: true; note?: string } | { ok: false; error: string };
 
 /**
- * The same candidate across hand-ins: its key, or its page (sameUrl),
- * whatever its headline says now. A refusal follows it, so a reworded
- * story from a page James refused stays refused, and so does any other
- * story from that page that week (the safe way to be wrong).
+ * The same candidate across hand-ins: its key, or its page (pageKey, on
+ * the link handed in or where it ended), whatever its headline says now.
+ * A refusal follows it, so a reworded story from a page James refused
+ * stays refused, and so does any other story from that page that week
+ * (the safe way to be wrong).
  */
 export function sameCandidate(
-  a: Pick<NewsItem, "key" | "source">,
-  b: Pick<NewsItem, "key" | "source">,
+  a: Pick<NewsItem, "key" | "source" | "finalUrl">,
+  b: Pick<NewsItem, "key" | "source" | "finalUrl">,
 ): boolean {
-  return (
-    (!!a.key && a.key === b.key) ||
-    sameUrl(a.source.url) === sameUrl(b.source.url)
-  );
+  if (a.key && a.key === b.key) return true;
+  const pages = (x: typeof a) =>
+    [x.source.url, x.finalUrl].filter((u): u is string => !!u).map(pageKey);
+  const theirs = pages(b);
+  return pages(a).some((k) => theirs.includes(k));
 }
 
 /** Every candidate James refused for this Monday, in any hand-in. */
@@ -934,7 +940,8 @@ const STOPPABLE = sql`(${socialPosts.status} = 'queued' or (${socialPosts.status
  * candidate (by its key), or the whole post (no key). While the post is
  * queued, or being made with no post container yet ("Stopped before it
  * went up"). A link from a replaced preview acts on the live post for
- * the same Monday (the same candidate, by key or page and headline). Once
+ * the same Monday (the same candidate, by key or page: sameCandidate); a
+ * story that isn't in the live post is still refused for the Monday. Once
  * it's on its way up, nothing here can stop it, and James is told so.
  * The caller checks he's an admin.
  */
@@ -970,9 +977,24 @@ export async function refuseNewsItem(
         : null;
     if (live && (!key || target))
       return refuseNewsItem(live.id, key ? (target!.key ?? null) : null);
+    // Not in the live post: the refusal is still kept for the Monday (on
+    // the replaced row), so a later hand-in can't bring the story back.
+    if (key && old && !old.refused)
+      await db.execute(sql`
+        update ${socialPosts} set
+          spec = jsonb_set(spec, '{facts,news,items}', (
+            select jsonb_agg(
+              case when x ->> 'key' = ${key} then x || '{"refused": true}'::jsonb
+                   else x end
+              order by n)
+            from jsonb_array_elements(spec -> 'facts' -> 'news' -> 'items')
+              with ordinality as t(x, n)))
+        where id = ${id} and status = 'replaced'`);
     return {
       ok: false,
-      error: "This preview was replaced; use the newest email.",
+      error: key
+        ? "This preview was replaced; that story isn't in the newest one, and it stays off for this Monday. Use the newest email for the rest."
+        : "This preview was replaced; use the newest email.",
     };
   };
   const stopped =

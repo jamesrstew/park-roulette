@@ -85,7 +85,7 @@ Then add **up to 3 backups**, best first. On Monday morning the app re-reads the
 
 - If the page changed in a way that breaks the story (a quote gone, "postponed" or "canceled" added, a new "updated" next to it), the first backup that still holds is posted instead. Without one, the week is skipped.
 - If the page simply doesn't answer (a timeout, a 5xx, a bot check), it tries again on the next run. A page that now redirects to another site is final: the next backup goes.
-- If James said "Don't post this one" about the story, the first backup he didn't refuse goes instead. His "no" sticks for that Monday: a new hand-in can't bring back a story he refused (any story from a page he refused, however it's reworded or linked), and if every story you hand in was refused, the hand-in gets a 409.
+- If James said "Don't post this one" about the story, the first backup he didn't refuse goes instead. His "no" sticks for that Monday: a new hand-in can't bring back a story he refused (nor any story from the same page, reworded or not: the page is matched by its address, ignoring tracking and other parameters that don't name a page, the site's old host, and where the link redirected; a page reached by an unrelated address isn't caught, so never try), and if every story you hand in was refused, the hand-in gets a 409.
 
 Backups follow every rule below. A backup that fails is dropped (you'll see a warning), and the story still goes.
 
