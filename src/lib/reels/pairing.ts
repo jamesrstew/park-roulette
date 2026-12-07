@@ -314,7 +314,7 @@ export function pairingFields(o: {
   const m = o.pairing;
   const rows = o.rows as readonly MashupRow[];
   const facts = rowFacts(rows, { weather: m.weather, shops: m.shops });
-  const copy = mashupCopy(m.theme, facts, month, m.variant, comboWord(wed));
+  const copy = mashupCopy(m.theme, facts, month, m.variant, wed);
   const post = composeMashup(m.theme, rows, copy, {
     month,
     cycle: m.cycle,

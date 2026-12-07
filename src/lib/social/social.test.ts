@@ -1771,9 +1771,14 @@ describe("the cover says what the list is, and when", () => {
       from: "2026-11-27",
       to: "2026-11-29",
     });
-    expect(mashupCover(WED, "wet")).toMatchObject({
+    // A real combo Monday names the weekend after it, in the week's word.
+    expect(mashupCover("2026-12-14", "wet")).toMatchObject({
       kicker: "Rainy-day mashups",
-      date: "Nov 27 to 29",
+      date: "Dec 18 to 20",
+    });
+    expect(mashupCover("2026-12-28", "snow", ["Bend"])).toMatchObject({
+      kicker: "Snowy Bend combos",
+      date: "Jan 1 to 3",
     });
   });
 

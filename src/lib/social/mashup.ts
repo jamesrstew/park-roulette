@@ -703,12 +703,13 @@ export function townLead(towns: readonly string[]): string {
 }
 
 /**
- * The set's kicker (the carousel's cover, the reel's tabs and cover), with
- * Bend in it when it's true, on one line beside the cover's doodles: every
- * pair in Bend, "Bend park combos" (a bad weekend: "Rainy Bend
- * combos", "Snowy Bend combos", "Cold Bend combos"); Bend and other
- * towns, "Bend-area combos" (a bad weekend: the plain "Rainy-day
- * combos"); no Bend, the plain kicker, never a Redmond spot called Bend.
+ * The set's kicker (the carousel's cover, the reel's tabs and cover), in
+ * the week's word (comboWord: "combos" or "mashups"), with Bend in it when
+ * it's true, on one line beside the cover's doodles. Every pair in Bend:
+ * "Bend park combos" (a bad weekend: "Rainy Bend combos", "Snowy Bend
+ * combos", "Cold Bend combos"). Bend and other towns: "Bend-area combos"
+ * (a bad weekend: the plain "Rainy-day combos"). No Bend: "Park combos",
+ * never a Redmond spot called Bend.
  */
 export function mashupKicker(
   word: ComboWord,
@@ -1346,12 +1347,13 @@ export function mashupCopy(
   f: CopyFacts,
   month: number,
   variant: number,
-  word: ComboWord = "combos",
+  slotDate: string,
 ): MashupCopy {
   const k = f.count;
   const near = apartWords(f);
-  // The post's word, one of them: "combo" or "mashup".
-  const one = word.slice(0, -1);
+  // The post's word, one of them: "combo" or "mashup" (comboWord, from
+  // the slot date, so the carousel and its reel agree).
+  const one = comboWord(slotDate).slice(0, -1);
   const allWalk = f.walks === k;
   const winter = WINTER_MONTHS.has(month);
   const pick = <T>(xs: readonly T[]) => xs[Math.abs(variant) % xs.length];

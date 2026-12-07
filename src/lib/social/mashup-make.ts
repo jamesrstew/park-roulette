@@ -9,7 +9,6 @@ import {
   type MashupHistory,
   type MashupTheme,
   mashupCopy,
-  comboWord,
   type Mix,
   openDaytime,
   pairPlaces,
@@ -167,13 +166,7 @@ export async function makeMashup(o: {
       // carousel opens differently.
       const variant = o.history.filter((h) => h.theme === theme).length;
       const facts = copyFacts(theme, pairs, weather, mix);
-      const copy = mashupCopy(
-        theme,
-        facts,
-        o.month,
-        variant,
-        comboWord(o.slotDate),
-      );
+      const copy = mashupCopy(theme, facts, o.month, variant, o.slotDate);
       const tags = mashupTags(pairs);
       const sites = new Map(
         pairs.flatMap((p) =>

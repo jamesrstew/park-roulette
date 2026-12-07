@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { textWidth } from "@/components/social/fit";
 import { isIconName } from "@/components/icons";
 import { pagePairsFromSlides } from "@/lib/pairing-pages";
 import {
   CLEARS_UP,
   composeMashup,
+  fridayToSunday,
   type MashupRow,
   rowFacts,
 } from "@/lib/social/compose";
@@ -15,9 +19,10 @@ import {
   CAROUSEL_MADE,
   fixtureCarousel,
   fixtureRows,
+  PAIRING_DAY,
   PAIRING_WEEK,
 } from "./__fixtures__/pairing-week";
-import { brollCuts, musicKeyword } from "./list-format";
+import { brollCuts, listDates, musicKeyword } from "./list-format";
 import {
   comboWord,
   eventAnchorsAllowed,
@@ -283,6 +288,80 @@ describe("the words on a card", () => {
 });
 
 describe("Monday, and Bend first", () => {
+  it("the hook's tab fits every kicker with the longest weekend, at its smallest type", () => {
+    const html = readFileSync(
+      join(__dirname, "../../../scripts/reels/list.html"),
+      "utf8",
+    );
+    const m =
+      /class="pkick paper fit1" data-max="\d+" data-min="(\d+)" data-w="(\d+)"/.exec(
+        html,
+      );
+    expect(m).not.toBeNull();
+    const [min, w] = [Number(m![1]), Number(m![2])];
+    // fit.ts's widths (6% over), with Gochi Hand's own advances for the
+    // two marks it counts as a wide 0.75 em (its hmtx: en dash 0.613 em,
+    // middle dot 0.314 em), plus the tab's padding (34 px) and the dot's
+    // margins (14 px), as list.html's .pkick draws them.
+    const MARKS: Record<string, number> = { "–": 0.613, "·": 0.314 };
+    const tab = (k: string, d: string) => {
+      const s = `${k}·${d}`;
+      const marks = [...s].reduce((a, ch) => a + (MARKS[ch] ?? 0), 0);
+      return (
+        textWidth(s.replace(/[–·]/g, ""), min) +
+        marks * min * 1.06 +
+        2 * 34 +
+        2 * 14
+      );
+    };
+    // Every weekend of a year: the longest dates cross a month.
+    const dates = Array.from({ length: 53 }, (_, i) =>
+      listDates(
+        fridayToSunday(
+          new Date(Date.UTC(2027, 0, 4 + 7 * i)).toISOString().slice(0, 10),
+        ),
+      ),
+    );
+    expect(dates).toContain("Apr 30–May 2");
+    const towns = [["Bend"], ["Bend", "Redmond"], ["Redmond", "Sisters"]];
+    for (const word of ["combos", "mashups"] as const)
+      for (const weather of ["wet", "snow", "cold", null] as const)
+        for (const t of towns)
+          for (const d of dates) {
+            const k = mashupKicker(word, weather, t);
+            expect(tab(k, d), `${k} · ${d}`).toBeLessThanOrEqual(w);
+          }
+  });
+
+  it("on a mashups week, the carousel and its reel say mashup alike (variant 1)", () => {
+    // Variant 1's intro says the word ("Each mashup is ..."). mashupCopy
+    // finds it from the slot date, wherever the copy is drawn: the
+    // morning's carousel, its redraw (pruneMashup) and the reel.
+    const carousel = fixtureCarousel(fixtureRows(), 1);
+    expect(carousel.spec.modelText).toContain("Each mashup is");
+    expect(carousel.spec.slides[0]).toMatchObject({
+      kicker: "Bend park mashups",
+    });
+    const reel = parsed(
+      pairingSpec({ week: PAIRING_WEEK, ...pairingSource(carousel)! }),
+    );
+    expect(reel.title).toBe("Bend park mashups");
+    expect(carouselMismatch(reel, carousel.spec)).toBeNull();
+    // The captions differ only in the call to action (a reel has no DMs).
+    const ours = reel.caption.split("\n");
+    const theirs = carousel.spec.caption!.split("\n");
+    expect(ours).toHaveLength(theirs.length);
+    expect(ours.filter((l, i) => l !== theirs[i])).toEqual(["Link in bio."]);
+    // The pairing week's copy, drawn again for its date, says it too.
+    const facts = rowFacts(fixtureRows(), { weather: null, shops: null });
+    expect(mashupCopy("coffee", facts, 12, 1, PAIRING_DAY).intro).toContain(
+      "Each mashup is",
+    );
+    expect(mashupCopy("coffee", facts, 12, 1, "2026-12-28").intro).toContain(
+      "Each combo is",
+    );
+  });
+
   it("says combos and mashups by turns, the reel and its carousel alike", () => {
     // One word a post, by turns over the pairing weeks.
     expect(
@@ -297,10 +376,12 @@ describe("Monday, and Bend first", () => {
       anyEvent: false,
       weather: null,
     } as unknown as Parameters<typeof mashupCopy>[1];
-    expect(mashupCopy("coffee", facts, 6, 1, "mashups").intro).toBe(
+    expect(mashupCopy("coffee", facts, 6, 1, "2026-12-14").intro).toBe(
       "Start with a cup, then the playground. Each mashup is a short walk apart.",
     );
-    expect(mashupCopy("coffee", facts, 6, 1).intro).toMatch(/Each combo is/);
+    expect(mashupCopy("coffee", facts, 6, 1, "2026-11-30").intro).toMatch(
+      /Each combo is/,
+    );
     // Any day of the week gives its word.
     expect(comboWord("2026-12-18")).toBe("mashups");
     expect(comboWord("2027-01-01")).toBe("combos");
@@ -384,7 +465,7 @@ describe("Monday, and Bend first", () => {
     const post = composeMashup(
       "coffee",
       rows,
-      mashupCopy("coffee", facts, 12, 0),
+      mashupCopy("coffee", facts, 12, 0, "2026-11-30"),
       {
         month: 12,
         cycle: 1,

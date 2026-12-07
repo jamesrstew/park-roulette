@@ -3300,7 +3300,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     const spec = composeMashup(
       "coffee",
       rows,
-      mashupCopy("coffee", facts, 11, 0),
+      mashupCopy("coffee", facts, 11, 0, "2026-11-30"),
       {
         month: 11,
         cycle: 1,
@@ -3339,6 +3339,89 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(next.slides.filter((x) => x.t === "pair")).toHaveLength(3);
     expect(next.slides.some((x) => x.kind === "event")).toBe(false);
     expect(String(after.caption)).not.toContain("Train Show");
+    expect(after.status).toBe("queued");
+  });
+
+  it("park pairings: a redraw keeps the week's word (a mashups week, pruneMashup)", async () => {
+    const { db } = await import("@/db");
+    const { socialPosts } = await import("@/db/schema");
+    const { composeMashup, rowFacts, rowTags } = await import("./compose");
+    const { mashupCopy } = await import("./mashup");
+    const { fixtureRows } =
+      await import("@/lib/reels/__fixtures__/pairing-week");
+    await addEvent("train-show", "2026-12-19", "Bend", {
+      title: "Train Show",
+      setting: "indoor",
+      point: { lat: EMPIRE.lat, lng: EMPIRE.lng },
+    });
+    const rows = fixtureRows();
+    rows[3] = {
+      ...rows[3],
+      kind: "event",
+      park: "Train Show",
+      parkSlug: "train-show@2026-12-19",
+      label: "This weekend",
+      sheltered: true,
+      href: "/events/train-show",
+      anchorIcon: "calendar",
+      trait: "Saturday at 10 am, at Bend Library. Model trains.",
+      event: {
+        slug: "train-show",
+        day: "2026-12-19",
+        start: "10:00",
+        venue: "Bend Library",
+        title: "Train Show",
+        host: null,
+      },
+    };
+    const facts = rowFacts(rows, { weather: null, shops: null });
+    // Variant 1: its intro says the word.
+    const spec = composeMashup(
+      "coffee",
+      rows,
+      mashupCopy("coffee", facts, 12, 1, "2026-12-14"),
+      {
+        month: 12,
+        cycle: 1,
+        dms: false,
+        tags: rowTags(rows),
+        variant: 1,
+        weather: null,
+        shops: null,
+        slotDate: "2026-12-14",
+        opener: null,
+      },
+    );
+    expect(spec.modelText).toContain("Each mashup is");
+    const [post] = await db
+      .insert(socialPosts)
+      .values({
+        kind: "mashup",
+        slotDate: "2026-12-14",
+        publishAt: new Date("2026-12-15T03:45:00Z"),
+        origin: "code",
+        status: "queued",
+        body: spec.facts.mashup!,
+        spec,
+        media: [],
+        caption: spec.caption,
+      })
+      .returning();
+    await q(
+      `update kid_events set status = 'canceled' where slug = 'train-show'`,
+    );
+    const got = await store.pruneMashup(post, new Date("2026-12-15T03:20:00Z"));
+    expect(got).toMatch(/redrawn without 1 changed event/);
+    const [after] = await q(
+      `select status, spec from social_posts where id = ${post.id}`,
+    );
+    const next = after.spec as {
+      modelText: string;
+      slides: { t: string; kicker?: string }[];
+    };
+    expect(next.slides.filter((x) => x.t === "pair")).toHaveLength(3);
+    expect(next.modelText).toContain("Each mashup is");
+    expect(next.slides[0].kicker).toMatch(/ mashups$/);
     expect(after.status).toBe("queued");
   });
 

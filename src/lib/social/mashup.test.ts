@@ -47,7 +47,13 @@ const copyFor = (
   month: number,
   v: number,
 ) =>
-  mashupCopy(theme, copyFacts(theme, pairs, { bad: false }, "parks"), month, v);
+  mashupCopy(
+    theme,
+    copyFacts(theme, pairs, { bad: false }, "parks"),
+    month,
+    v,
+    "2026-11-30",
+  );
 
 const park = (over: Partial<MashupPark> = {}): MashupPark => ({
   kind: "park",
@@ -801,6 +807,47 @@ describe("our own names never trip the drinks rule", () => {
     ]);
     expect(made.spec.caption).toContain("Diamond Bar Ranch Park");
     expect(made.out.some((o) => o.name === "g")).toBe(true);
+  });
+
+  it("says the week's word: a mashups week's second coffee set says mashup", async () => {
+    const parks = [
+      park(),
+      park({
+        slug: "farewell-bend-park-bend",
+        name: "Farewell Bend Park",
+        lat: 44.04112,
+        lng: -121.32568,
+      }),
+      park({
+        slug: "sam-johnson-park-redmond",
+        name: "Sam Johnson Park",
+        city: "Redmond",
+        lat: 44.27362,
+        lng: -121.18474,
+      }),
+    ];
+    const spots = parks.map((p, i) =>
+      place({ placeId: `w${i}`, name: `Cafe ${i}`, ...north(p, 0.1) }),
+    );
+    const made = await makeMashup({
+      month: 12,
+      slotDate: "2026-12-14",
+      parks,
+      // One coffee set before: variant 1, whose intro says the word.
+      history: [
+        { slotDate: "2026-11-30", theme: "coffee", cycle: 0, placeIds: [] },
+      ],
+      recent: [],
+      dms: true,
+      only: "coffee",
+      places: async () => spots,
+    });
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    expect(made.spec.modelText).toContain("Each mashup is");
+    expect(made.spec.slides[0]).toMatchObject({
+      kicker: expect.stringMatching(/ mashups$/),
+    });
   });
 
   it("a fatal Places refusal skips the week without trying more themes", async () => {

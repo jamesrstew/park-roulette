@@ -221,6 +221,7 @@ describe("the mix", () => {
       copyFacts("coffee", got.pairs, { bad: false }, got.mix),
       12,
       0,
+      "2026-11-30",
     );
     expect(copy.headline).toMatch(/playground$/);
   });
@@ -239,6 +240,7 @@ describe("the mix", () => {
       copyFacts("coffee", got.pairs, { bad: false }, got.mix),
       12,
       0,
+      "2026-11-30",
     );
     // An event isn't "somewhere to play".
     expect(copy.headline).toBe("4 cafes + something for the kids");
@@ -257,6 +259,7 @@ describe("the mix", () => {
       copyFacts("coffee", got.pairs, wet, got.mix),
       12,
       0,
+      "2026-11-30",
     );
     expect(copy.headline).toBe("5 cafes + something for the kids");
     // Only 2 of 5 indoors: the weather doesn't frame it (a plain set).
@@ -268,6 +271,7 @@ describe("the mix", () => {
       copyFacts("coffee", only, wet, "weather"),
       12,
       0,
+      "2026-11-30",
     );
     // Indoors lead and are at least half: now the weather frames it.
     expect(c2.intro).toMatch(
@@ -278,6 +282,7 @@ describe("the mix", () => {
       copyFacts("coffee", only, { bad: true, kind: "snow" }, "weather"),
       12,
       0,
+      "2026-11-30",
     );
     expect(snowy.intro).toMatch(/^Snow is in the forecast/);
     const indoorOnly = only.filter((p) => p.park.kind === "indoor");
@@ -286,6 +291,7 @@ describe("the mix", () => {
       copyFacts("coffee", indoorOnly, wet, "weather"),
       12,
       0,
+      "2026-11-30",
     );
     expect(c3.headline).toBe(`${indoorOnly.length} cafes near indoor play`);
     // The weather is the cover's kicker and icon; parks say "If it clears up".
@@ -450,6 +456,7 @@ describe("the post", () => {
         },
         12,
         0,
+        "2026-11-30",
       ),
       {
         month: 12,
@@ -503,7 +510,7 @@ describe("the post", () => {
     const spec = composeMashup(
       "coffee",
       mashupRows(pairs),
-      mashupCopy("coffee", facts, 12, 0),
+      mashupCopy("coffee", facts, 12, 0, "2026-11-30"),
       {
         month: 12,
         cycle: 1,
@@ -540,6 +547,7 @@ describe("every copy variant reads true and clean", () => {
               { count: 4, walks: 2, ...c, weather, shops: null },
               12,
               v,
+              "2026-11-30",
             );
             const text = `${copy.headline} ${copy.intro}`;
             expect(text).not.toMatch(/for the kids for|for them for/);
