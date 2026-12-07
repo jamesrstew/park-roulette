@@ -114,8 +114,10 @@ import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
 import { NAME_DAYS } from "@/lib/pairing-pages";
 import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
+import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
 import {
+  DRAW_METHOD,
   fbCaptionFor,
   photoClear,
   type PhotoVerdicts,
@@ -146,6 +148,7 @@ import {
   PHOTO_REHASH_PER_PLAN,
   SENTENCE_MAX_WORDS,
   photoCredit,
+  PHOTO_LOOK,
   type PhotoLook,
   type PhotoRef,
   type PostKind,
@@ -640,7 +643,10 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       icons: IDEA_ICONS,
     },
     season_themes: CATALOG.season_themes,
-    photos_to_check: photos.batch,
+    photos_to_check: photos.batch.map((p) => ({
+      ...p,
+      graded: `${SITE_URL}/api/social/photo-graded?src=${encodeURIComponent(p.src)}`,
+    })),
     photos_unchecked: photos.left,
     recent: ctx.recent.map((r) => ({
       kind: r.kind,
@@ -990,15 +996,25 @@ function drop(text: string | null, lines: Set<string | null>): string | null {
  * people or unsure, at either size, is never upgraded to clear.
  */
 export async function savePhotoChecks(
-  checks: { src: string; sha256: string; verdict: string; note?: string }[],
+  checks: {
+    src: string;
+    sha256: string;
+    verdict: string;
+    note?: string;
+    receipt?: string;
+  }[],
   /**
    * The routine says how it looked (model.ts PhotoCheckInput): only the
-   * full-size, four-quarter look ("full-quarters") stamps method "full",
+   * look at the graded full-size photo (PHOTO_LOOK) stamps DRAW_METHOD,
    * the one clear that draws a new post.
    */
   look?: PhotoLook,
-): Promise<{ saved: number; refused: { src: string; why: string }[] }> {
-  const method = look === "full-quarters" ? "full" : null;
+): Promise<{
+  saved: number;
+  refused: { src: string; why: string }[];
+  /** Saved, but a clear that won't draw: no valid graded receipt. */
+  not_drawing: { src: string; why: string }[];
+}> {
   const photos = new Map(
     CATALOG.parks.flatMap((p) =>
       p.photo ? [[socialPhoto(p.photo).src, p.photo] as const] : [],
@@ -1006,6 +1022,7 @@ export async function savePhotoChecks(
   );
   const verdicts = await photoVerdicts();
   const refused: { src: string; why: string }[] = [];
+  const notDrawing: { src: string; why: string }[] = [];
   let saved = 0;
   for (const c of checks) {
     const photo = photos.get(c.src);
@@ -1016,6 +1033,14 @@ export async function savePhotoChecks(
       });
       continue;
     }
+    // An older routine's look still records a flag, never a clear.
+    if (c.verdict === "clear" && look !== PHOTO_LOOK) {
+      refused.push({
+        src: c.src,
+        why: `a clear needs the look "${PHOTO_LOOK}" (the graded photo too)`,
+      });
+      continue;
+    }
     if (c.verdict === "clear" && photoFlagged(verdicts, photo)) {
       refused.push({
         src: c.src,
@@ -1023,6 +1048,16 @@ export async function savePhotoChecks(
       });
       continue;
     }
+    // Draws only with proof the graded copy of these bytes was served.
+    const method =
+      look === PHOTO_LOOK && receiptHolds(c.receipt, c.src, c.sha256)
+        ? DRAW_METHOD
+        : null;
+    if (c.verdict === "clear" && !method)
+      notDrawing.push({
+        src: c.src,
+        why: "no valid receipt from its graded link (X-Graded-Receipt), so it won't be drawn; it comes back in photos_to_check",
+      });
     await db
       .insert(socialPhotoChecks)
       .values({
@@ -1050,7 +1085,7 @@ export async function savePhotoChecks(
   }
   // A new verdict can take a published post off /social.
   if (saved) expireSocial();
-  return { saved, refused };
+  return { saved, refused, not_drawing: notDrawing };
 }
 
 // --- Thursday's teaser and Friday's Story (code only) ---------------------------

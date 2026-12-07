@@ -92,7 +92,7 @@ describe("the people check's verdicts, read one way", () => {
     verdict: o.verdict,
     checkedAt: new Date(o.at),
     staleAt: o.stale ? new Date(o.at) : null,
-    method: o.method === undefined ? "full" : o.method,
+    method: o.method === undefined ? "graded" : o.method,
   });
   const ref = { src: FULL, sha256: "d".repeat(64) };
   it("a flag on either size flags both", () => {
@@ -110,7 +110,13 @@ describe("the people check's verdicts, read one way", () => {
     // Slides already out keep their clear; a new drawing doesn't.
     expect(photoClear(ref, verdictsOf(old))).toBe(true);
     expect(photoClear(ref, verdictsOf(old, { draw: true }))).toBe(false);
-    // The full-size look counts at once, whatever the date.
+    // The plain full-size look (before the grade) doesn't draw either.
+    const plain = [
+      row({ src: FULL, verdict: "clear", at: "2026-12-06", method: "full" }),
+    ];
+    expect(photoClear(ref, verdictsOf(plain))).toBe(true);
+    expect(photoClear(ref, verdictsOf(plain, { draw: true }))).toBe(false);
+    // The graded look counts at once, whatever the date.
     const fresh = [row({ src: FULL, verdict: "clear", at: "2026-12-06" })];
     expect(photoClear(ref, verdictsOf(fresh, { draw: true }))).toBe(true);
     const swapped = [

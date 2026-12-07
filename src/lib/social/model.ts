@@ -554,16 +554,17 @@ export function parseWeekDraft(
 
 /** The vision check's verdicts, as the routine reports them. */
 /**
- * How the routine looked: the one value the current instructions send
- * (social-week.md step 2). A routine on older instructions sends none and
- * is refused, so its looks can never count as full-size ones.
+ * How the routine looked (social-week.md step 2). Only PHOTO_LOOK, with
+ * each photo's graded receipt, can clear a photo to draw; the older
+ * "full-quarters" still records people/unsure flags (its clears are
+ * refused); no look at all is a 400.
  */
-export const PHOTO_LOOK = "full-quarters" as const;
-export type PhotoLook = typeof PHOTO_LOOK;
+export const PHOTO_LOOK = "graded-full-quarters" as const;
+export type PhotoLook = typeof PHOTO_LOOK | "full-quarters";
 
 export const PhotoCheckInput = z.strictObject({
-  /** "full-quarters": the full-size file, whole and in four quarters. */
-  look: z.literal(PHOTO_LOOK),
+  /** The graded full-size photo (photo_to_check.graded), whole and in quarters. */
+  look: z.enum([PHOTO_LOOK, "full-quarters"]),
   checks: z
     .array(
       z.strictObject({
@@ -571,6 +572,8 @@ export const PhotoCheckInput = z.strictObject({
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
         verdict: z.enum(["clear", "people", "unsure"]),
         note: Words(200).optional(),
+        /** The graded link's X-Graded-Receipt header, as served. */
+        receipt: z.string().max(200).optional(),
       }),
     )
     .min(1)

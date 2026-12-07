@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   filledBox,
   PHOTO_FILL_UPSCALE,
@@ -7,7 +7,7 @@ import {
   photoFit,
   PRINT,
 } from "@/components/social/fit";
-import { loadPhoto, sha256 } from "./render";
+import { gradedPreview, loadPhoto, sha256 } from "./render";
 import { mashupKicker } from "./mashup";
 
 const jpeg = async (width: number, height: number) =>
@@ -21,7 +21,8 @@ const jpeg = async (width: number, height: number) =>
 const BOX = { width: 890, height: 560 };
 
 /** loadPhoto with real JPEG bytes (no render mock): the hash pins the photo. */
-describe("loadPhoto", () => {
+// Real image work: GitHub's runners are several times slower than a Mac.
+describe("loadPhoto", { timeout: 30_000 }, () => {
   it("draws the photo only when the bytes hash to what the vision check saw", async () => {
     const bytes = await jpeg(40, 30);
     const src = "https://www.bendparksandrec.org/x.jpg";
@@ -80,6 +81,224 @@ describe("loadPhoto", () => {
       small.got.width,
       small.got.height,
     ]);
+  });
+
+  it("keeps a black-and-white photo gray, and a transparent one light", async () => {
+    const load = async (bytes: Uint8Array) => {
+      const got = await loadPhoto(
+        { src: "https://x.test/p.png", sha256: sha256(bytes), credit: null },
+        BOX,
+        async () => ({ bytes, type: "image/png" }),
+      );
+      return sharp(Buffer.from(got!.src.split(",")[1], "base64"))
+        .raw()
+        .toBuffer();
+    };
+    const gray = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#777777",
+        },
+      })
+        .composite([
+          {
+            input: await sharp({
+              create: {
+                width: 600,
+                height: 800,
+                channels: 3,
+                background: "#bbbbbb",
+              },
+            })
+              .png()
+              .toBuffer(),
+            top: 0,
+            left: 0,
+          },
+        ])
+        .toColourspace("b-w")
+        .png()
+        .toBuffer(),
+    );
+    const g = await load(gray);
+    let tint = 0;
+    for (let i = 0; i < g.length; i += 3)
+      tint = Math.max(tint, Math.abs(g[i] - g[i + 2]));
+    expect(tint).toBeLessThanOrEqual(2);
+    const clear = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 4,
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        },
+      })
+        .png()
+        .toBuffer(),
+    );
+    // A 16-bit PNG with transparency gets the look too, not a fallback.
+    const deep = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 4,
+          background: { r: 120, g: 140, b: 110, alpha: 1 },
+        },
+      })
+        .toColourspace("rgb16")
+        .png()
+        .toBuffer(),
+    );
+    const errors: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a) => {
+      errors.push(a);
+    });
+    await load(deep);
+    spy.mockRestore();
+    expect(errors).toEqual([]);
+    const c = await load(clear);
+    let darkest = 255;
+    for (const v of c) darkest = Math.min(darkest, v);
+    expect(darkest).toBeGreaterThan(200);
+  });
+
+  it("draws the plain checked photo when the grade fails, and a B&W photo stored as color stays gray", async () => {
+    const bytes = await jpeg(1200, 800);
+    const ref = {
+      src: "https://x.test/p.jpg",
+      sha256: sha256(bytes),
+      credit: null,
+    };
+    const fetcher = async () => ({ bytes, type: "image/jpeg" });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const got = await loadPhoto(ref, BOX, fetcher, async () => {
+      throw new Error("grade broke");
+    });
+    spy.mockRestore();
+    expect(got?.src).toMatch(/^data:image\/jpeg;base64,/);
+    expect([got?.width, got?.height]).toEqual([890, 560]);
+    // A wrong hash still never draws, grade or no grade.
+    expect(
+      await loadPhoto({ ...ref, sha256: "0".repeat(64) }, BOX, fetcher),
+    ).toBeNull();
+    const rgbGray = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#959595",
+        },
+      })
+        .jpeg()
+        .toBuffer(),
+    );
+    const g = await loadPhoto(
+      { src: "https://x.test/g.jpg", sha256: sha256(rgbGray), credit: null },
+      BOX,
+      async () => ({ bytes: rgbGray, type: "image/jpeg" }),
+    );
+    const px = await sharp(Buffer.from(g!.src.split(",")[1], "base64"))
+      .raw()
+      .toBuffer();
+    let tint = 0;
+    for (let i = 0; i < px.length; i += 3)
+      tint = Math.max(tint, Math.abs(px[i] - px[i + 2]));
+    expect(tint).toBeLessThanOrEqual(3);
+  });
+
+  it("previews the full photo graded for the people check, with its source hash", async () => {
+    // Just over the 2400 px cap (a bigger file only costs time).
+    const bytes = await jpeg(2600, 1300);
+    const got = await gradedPreview("https://x.test/p.jpg", async () => ({
+      bytes,
+      type: "image/jpeg",
+    }));
+    expect(got?.sha256).toBe(sha256(bytes));
+    const meta = await sharp(got!.jpeg).metadata();
+    expect([meta.width, meta.height]).toEqual([2400, 1200]);
+    expect(
+      await gradedPreview("https://x.test/p.jpg", async () => null),
+    ).toBeNull();
+    // Strict: a grade that fails never passes the plain photo off as graded.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broke = await gradedPreview(
+      "https://x.test/p.jpg",
+      async () => ({ bytes, type: "image/jpeg" }),
+      async () => {
+        throw new Error("grade broke");
+      },
+    );
+    spy.mockRestore();
+    expect(broke).toBeNull();
+  });
+
+  it("gives every photo the pop+ look: more contrast and color, same size", async () => {
+    // A flat, overcast-looking photo: a dull green field under a gray sky.
+    const flat = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#8a9a86",
+        },
+      })
+        .composite([
+          {
+            input: await sharp({
+              create: {
+                width: 1200,
+                height: 300,
+                channels: 3,
+                background: "#c8cbcc",
+              },
+            })
+              .png()
+              .toBuffer(),
+            top: 0,
+            left: 0,
+          },
+        ])
+        .jpeg()
+        .toBuffer(),
+    );
+    const plain = await sharp(flat)
+      .resize({ width: 890, height: 560, fit: "cover" })
+      .raw()
+      .toBuffer();
+    const got = await loadPhoto(
+      { src: "https://x.test/p.jpg", sha256: sha256(flat), credit: null },
+      BOX,
+      async () => ({ bytes: flat, type: "image/jpeg" }),
+    );
+    const graded = await sharp(Buffer.from(got!.src.split(",")[1], "base64"))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([graded.info.width, graded.info.height]).toEqual([890, 560]);
+    // Spread of tones (contrast) and of channels (color) both grow.
+    const stats = (px: Buffer) => {
+      let lo = 255,
+        hi = 0,
+        chroma = 0;
+      for (let i = 0; i < px.length; i += 3) {
+        const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+        const l = (r + g + b) / 3;
+        lo = Math.min(lo, l);
+        hi = Math.max(hi, l);
+        chroma += Math.max(r, g, b) - Math.min(r, g, b);
+      }
+      return { range: hi - lo, chroma: chroma / (px.length / 3) };
+    };
+    const before = stats(plain);
+    const after = stats(graded.data);
+    expect(after.range).toBeGreaterThan(before.range * 1.2);
+    expect(after.chroma).toBeGreaterThan(before.chroma * 1.3);
   });
 });
 
