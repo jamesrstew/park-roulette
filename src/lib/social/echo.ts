@@ -12,6 +12,7 @@ import {
   publishContainer,
   publishingQuota,
 } from "./graph";
+import { echoSlides } from "./bend-news";
 import { photoClear, type PhotoVerdicts, verdictsOf } from "./links";
 import { verdictRows } from "./public";
 import { envKilled, getSocialSettings } from "./settings";
@@ -237,7 +238,8 @@ async function drawFrames(post: PostRow): Promise<EchoFrame[]> {
     spec.slides.flatMap((_, i) => slidePhoto(spec, i)?.src ?? []),
   );
   const frames: EchoFrame[] = [];
-  for (let i = 0; i < spec.slides.length; i++)
+  // Bend family news echoes its teaser only (bend-news.ts echoSlides).
+  for (let i = 0; i < echoSlides(post.kind, spec.slides.length); i++)
     frames.push(await drawFrame(spec, i, verdicts));
   return frames;
 }

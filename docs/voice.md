@@ -92,7 +92,7 @@ The email checker fails a full check or a draft that introduces a staple, quotin
 By channel:
 
 - **Thursday email:** staples get this weekend's reason or one detail from the plan (a change only when the plan or Heads up has it).
-- **Instagram:** one park a week (December 2026). The Wheel Pick is the week's only single-park feature, as Thursday's teaser and Friday's Story, made by code from the sent email's words, so its familiarity rules are the email's. There is no Monday park post.
+- **Instagram:** one park a week (December 2026). The Wheel Pick is the week's only single-park feature, as Thursday's teaser and Friday's Story, made by code from the sent email's words, so its familiarity rules are the email's. There is no Monday park post. Monday mornings carry Bend family news instead: one verified story a week (sign-ups, closures, a school day off), in our words from the primary source, with "Bend" leading the slide and the caption; every other Monday evening carries the pairing reel.
 - **Friday text:** assembled by code and never introduces a place ("we'd head to" or "we'd try"), so it needs no tiers. Carousel items only use words from each place's own record, so they can't introduce anything either.
 
 ## Weather talk

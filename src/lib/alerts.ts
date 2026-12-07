@@ -25,6 +25,11 @@ export type Alert = {
   text: string;
   /** Minimum minutes between emails for this key. */
   everyMinutes?: number;
+  /**
+   * Never held back by the hourly budget (still once per key per window):
+   * an email James must get, like Bend family news's preview and veto.
+   */
+  priority?: boolean;
 };
 
 const FROM = "Park Roulette <alerts@parkroulette.quest>";
@@ -80,7 +85,9 @@ export async function sendAlert(a: Alert): Promise<AlertOutcome> {
       from up`);
     if (!rows[0]?.claimed) return "suppressed";
     repeats = Number(rows[0].repeats);
-    // One budget for every kind, so a bad deploy can't flood the inbox.
+    // One budget for every kind, so a bad deploy can't flood the inbox
+    // (a priority alert skips it: it must reach James).
+    if (a.priority) return deliverOrRelease(withRepeats(a, repeats));
     const [g] = await db.execute<{ n: number }>(sql`
       insert into ${alertLog} (key, sent_at, suppressed)
       values ('_hour', now(), 1)
@@ -117,14 +124,17 @@ export async function sendAlert(a: Alert): Promise<AlertOutcome> {
     memory.set(a.key, Date.now());
     return (await deliver(a).catch(() => false)) ? "sent" : "failed";
   }
-  return deliverOrRelease(
-    repeats > 0
-      ? {
-          ...a,
-          text: `${a.text}\n\n(${repeats} more like this since the last email.)`,
-        }
-      : a,
-  );
+  return deliverOrRelease(withRepeats(a, repeats));
+}
+
+/** The alert, with how many were held back since the last email. */
+function withRepeats(a: Alert, repeats: number): Alert {
+  return repeats > 0
+    ? {
+        ...a,
+        text: `${a.text}\n\n(${repeats} more like this since the last email.)`,
+      }
+    : a;
 }
 
 /** Deliver; if it didn't go out, free the slot so the next one can try. */
@@ -139,14 +149,16 @@ async function deliverOrRelease(a: Alert): Promise<AlertOutcome> {
   return "failed";
 }
 
-/** True if Resend took it (or there's no key: log-only, nothing to retry). */
+/** True if Resend took it (or there's no key: log-only, nothing to retry, but never for a priority alert). */
 async function deliver(a: Alert): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   const to = alertEmail();
   const text = `${a.text}\n\nAdmin: ${SITE_URL}/admin\n(Park Roulette alert: ${a.key})`;
   if (!key) {
     console.warn(`[alert] ${a.subject} (no RESEND_API_KEY, not emailed)`);
-    return true;
+    // Log-only counts as delivered, except an email James must get (a
+    // priority alert): that one never counts as sent without Resend.
+    return !a.priority;
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

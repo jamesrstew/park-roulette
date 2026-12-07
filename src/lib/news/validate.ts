@@ -117,6 +117,15 @@ export type FetchResult = {
    * (lib/events/structured.ts). Events evidence may quote it.
    */
   data?: string;
+  /**
+   * The page's raw HTML, only from fetchPageHtml (Bend family news reads
+   * its main content and publish date from it). Never stored.
+   */
+  html?: string;
+  /** A redirect sent it to a host off its allowlist (another site). */
+  movedOff?: boolean;
+  /** Over the size cap: its text is empty because it was too big to read. */
+  tooBig?: boolean;
 };
 
 /** How a host kept us out (the retro's blocked_hosts kinds, minus allowlist). */

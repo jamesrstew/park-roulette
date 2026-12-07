@@ -116,6 +116,7 @@ import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
+import type { NewsPage } from "./bend-news";
 import {
   DRAW_METHOD,
   fbCaptionFor,
@@ -1804,6 +1805,31 @@ async function setPost(
   if (patch.status) expireSocial();
 }
 
+/**
+ * Move a post on only from the status it's in (and never with a story
+ * James refused at its head): false when it isn't, because a veto or a
+ * skip landed since this run read it. Then it never goes further.
+ */
+async function movePost(
+  id: number,
+  from: string,
+  patch: Partial<typeof socialPosts.$inferInsert>,
+): Promise<boolean> {
+  const done = await db
+    .update(socialPosts)
+    .set({ ...patch, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(socialPosts.id, id),
+        eq(socialPosts.status, from),
+        sql`coalesce(${socialPosts.spec} #>> '{facts,news,items,0,refused}', 'false') <> 'true'`,
+      ),
+    )
+    .returning({ id: socialPosts.id });
+  if (done.length && patch.status) expireSocial();
+  return done.length > 0;
+}
+
 function tell(
   post: PostRow,
   what: string,
@@ -1880,11 +1906,14 @@ export async function runSocial(
     placesFetch,
     placesBackoffMs,
     forecastFetch,
+    newsFetch,
   }: {
     fetchImpl?: typeof fetch;
     placesFetch?: typeof fetch;
     placesBackoffMs?: number;
     forecastFetch?: typeof fetch;
+    /** Bend family news's page reader (tests stub it). */
+    newsFetch?: (url: string) => Promise<NewsPage>;
   } = {},
 ): Promise<RunResult> {
   const settings = await getSocialSettings();
@@ -1918,6 +1947,28 @@ export async function runSocial(
           everyMinutes: 6 * 60,
         });
       }
+    // This week's pinned news story, re-read once a day: unpinned when it
+    // stops holding.
+    await import("./bend-news-store")
+      .then((m) => m.bendNewsPinCheck(now, newsFetch))
+      .then((r) => r.forEach((x) => notes.push(`bend_news ${x}`)))
+      .catch((e) =>
+        notes.push(`bend_news pin check failed (${(e as Error).message})`),
+      );
+    if (wd === 0 || wd === 1)
+      // Bend family news is handed in by the Sunday news routine: nothing
+      // queued by Sunday 9 pm, or nothing at Monday's slot, and James hears.
+      // And James's preview of a queued one goes out again until it does.
+      await import("./bend-news-store")
+        .then(async (m) => {
+          for (const p of await m.bendNewsPreviews(now))
+            notes.push(`bend_news ${p}`);
+          return wd === 0 ? m.bendNewsTomorrow(now) : m.bendNewsMissing(now);
+        })
+        .then((r) => notes.push(`bend_news: ${r}`))
+        .catch((e) =>
+          notes.push(`bend_news: failed (${(e as Error).message})`),
+        );
     if (wd === SLOTS.mashup.weekday)
       try {
         notes.push(
@@ -2084,6 +2135,24 @@ export async function runSocial(
             continue;
           }
         }
+        if (post.kind === "bend_news") {
+          // Bend family news: its switch, then every item's page again.
+          const held = await import("./bend-news-store")
+            .then((m) => m.bendNewsGate(post, now, newsFetch))
+            .catch((e) => {
+              tell(
+                post,
+                "news re-check failed",
+                `Re-checking its sources before it goes out failed (${(e as Error).message}). The next run tries again until it's 2 hours late.`,
+                6 * 60,
+              );
+              return `news re-check failed (${(e as Error).message})`;
+            });
+          if (held) {
+            notes.push(`${post.id}: ${held}`);
+            continue;
+          }
+        }
         const broken = await factsHold(post, now);
         if (broken && post.kind === "events_week") {
           // One event changed: redraw the roundup without it (the next run
@@ -2101,12 +2170,16 @@ export async function runSocial(
           continue;
         }
         if (!live) {
-          await setPost(post.id, {
+          const moved = await movePost(post.id, "queued", {
             status: "dry_run",
             reason: settings.dryRun
               ? "Dry run."
               : "Not live (no production token).",
           });
+          if (!moved) {
+            notes.push(`${post.id}: no longer queued`);
+            continue;
+          }
           const n = (post.spec as PostSpec).slides.length;
           tell(
             post,
@@ -2227,6 +2300,36 @@ async function createStep(
   notes: string[],
   now: Date,
 ) {
+  // Claim it first (queued to creating, only from queued): a veto or a
+  // skip that landed since this run read it wins, and nothing is made.
+  if (
+    post.status === "queued" &&
+    !(await movePost(post.id, "queued", { status: "creating" }))
+  ) {
+    notes.push(`${post.id}: no longer queued`);
+    return;
+  }
+  // It moved on, or James refused its story while it was being made: a
+  // refused one is skipped here (nothing of it is public before publish).
+  const stop = async () => {
+    const done = await db
+      .update(socialPosts)
+      .set({
+        status: "skipped",
+        reason: "James said don't post this one (stopped before it went up).",
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(socialPosts.id, post.id),
+          eq(socialPosts.status, "creating"),
+          sql`${socialPosts.spec} #>> '{facts,news,items,0,refused}' = 'true'`,
+        ),
+      )
+      .returning({ id: socialPosts.id });
+    if (done.length) expireSocial();
+    notes.push(`${post.id}: no longer creating`);
+  };
   const final = await publishCaption(post, {
     // Fresh answers (each post publishes once), within a small budget.
     discover: (h) => businessDiscovery(h, o),
@@ -2254,15 +2357,26 @@ async function createStep(
             o,
           ),
         );
-      await setPost(post.id, { status: "creating", childIds });
+      if (!(await movePost(post.id, "creating", { childIds }))) return stop();
     }
+    // Read its status again right before the container that can publish,
+    // and its story: James's veto works until this moment.
+    const [still] = await db
+      .select({
+        status: socialPosts.status,
+        refused: sql<boolean>`coalesce(${socialPosts.spec} #>> '{facts,news,items,0,refused}', 'false') = 'true'`,
+      })
+      .from(socialPosts)
+      .where(eq(socialPosts.id, post.id));
+    if (still?.status !== "creating" || still.refused) return stop();
     const containerId = await createContainer(
       plan.parent.kind === "carousel"
         ? { kind: "carousel", children: childIds, caption: plan.parent.caption }
         : plan.parent,
       o,
     );
-    await setPost(post.id, { status: "creating", containerId, reason: null });
+    if (!(await movePost(post.id, "creating", { containerId, reason: null })))
+      return stop();
     notes.push(`${post.id}: container ${containerId}`);
   } catch (e) {
     const err = e as GraphError;

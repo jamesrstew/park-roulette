@@ -15,7 +15,11 @@ export type SocialSettings = {
 };
 
 export async function getSocialSettings(): Promise<SocialSettings> {
-  await db.insert(newsSettings).values({ id: 1 }).onConflictDoNothing();
+  // Only the id: an insert through the schema names every column, so code
+  // deployed before a column's migration would fail here (raw SQL doesn't).
+  await db.execute(
+    sql`insert into news_settings (id) values (1) on conflict do nothing`,
+  );
   const [s] = await db
     .select({
       enabled: newsSettings.socialEnabled,
@@ -110,6 +114,40 @@ export async function reelsState(dryRun?: boolean): Promise<ReelsState> {
   };
 }
 
+/**
+ * Bend family news (lib/social/bend-news.ts) has its own switch on /admin,
+ * off until James turns it on. Off: the routine's drafts are refused and a
+ * queued news post is skipped. "unknown" when it can't be read (a database
+ * hiccup, or code running before migration 0041): callers fail closed for
+ * that run only (nothing stored, nothing posted, nothing marked skipped)
+ * and the next run reads it again.
+ */
+export async function bendNewsState(): Promise<"on" | "off" | "unknown"> {
+  try {
+    await getSocialSettings();
+    const [s] = await db
+      .select({ on: newsSettings.bendNewsOn })
+      .from(newsSettings)
+      .where(eq(newsSettings.id, 1));
+    return s?.on === true ? "on" : "off";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Is Bend family news on right now? (Unknown counts as no.) */
+export async function getBendNewsOn(): Promise<boolean> {
+  return (await bendNewsState()) === "on";
+}
+
+export async function setBendNewsOn(on: boolean): Promise<void> {
+  await getSocialSettings();
+  await db
+    .update(newsSettings)
+    .set({ bendNewsOn: on, updatedAt: sql`now()` })
+    .where(eq(newsSettings.id, 1));
+}
+
 /** The mode the publisher uses now. */
 export async function getReelsMode(dryRun?: boolean): Promise<ReelsMode> {
   return (await reelsState(dryRun)).effective;
@@ -175,9 +213,10 @@ export { socialOk } from "@/lib/news/http";
 
 /** /admin: the switches, recent posts and the week's signups from Instagram. */
 export async function socialAdmin() {
-  const [settings, reels, posts, signups] = await Promise.all([
+  const [settings, reels, bendNews, posts, signups] = await Promise.all([
     getSocialSettings(),
     reelsState(),
+    getBendNewsOn(),
     db
       .select({
         id: socialPosts.id,
@@ -190,6 +229,10 @@ export async function socialAdmin() {
         report: socialPosts.report,
         // A reel's own kind (list or pairing), for its chip.
         reelKind: sql<string | null>`${socialPosts.spec} ->> 'kind'`,
+        // A news post's candidates, for James's veto on each.
+        newsItems: sql<
+          { key: string | null; headline: string; refused: boolean }[] | null
+        >`(select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'headline', x ->> 'headline', 'refused', coalesce((x ->> 'refused')::boolean, false))) from jsonb_array_elements(case when jsonb_typeof(${socialPosts.spec} -> 'facts' -> 'news' -> 'items') = 'array' then ${socialPosts.spec} -> 'facts' -> 'news' -> 'items' else '[]'::jsonb end) as x)`,
       })
       .from(socialPosts)
       .where(sql`${socialPosts.status} <> 'replaced'`)
@@ -211,6 +254,7 @@ export async function socialAdmin() {
     ...settings,
     envOff: envKilled(),
     reels,
+    bendNews,
     canPreflight: !!graphOpts(),
     posts,
     signups: Object.fromEntries(

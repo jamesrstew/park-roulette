@@ -353,13 +353,15 @@ describe("the calendar", () => {
   });
   it("has no Monday park post: one park a week, the teaser and the Story", () => {
     expect(Object.keys(SLOTS)).not.toContain("park_post");
-    // Monday 7:45 pm is the park pairings' now (every other week; a
+    // Monday: Bend family news at 7:30 am (one story, never a park
+    // feature) and the park pairings at 7:45 pm every other week (a
     // place paired with a park, never a park post).
     expect(
       Object.entries(SLOTS)
         .filter(([, s]) => s.weekday === 1)
-        .map(([k]) => k),
-    ).toEqual(["mashup"]);
+        .map(([k]) => k)
+        .sort(),
+    ).toEqual(["bend_news", "mashup"]);
   });
   it("finds the Monday", () => {
     expect(mondayOf("2026-11-26")).toBe(WEEK);

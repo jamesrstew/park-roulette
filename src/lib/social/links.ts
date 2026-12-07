@@ -20,6 +20,7 @@ import {
  *   unpack       /social/<id>
  *   at_home      /social/<id>
  *   mashup       /social/<id>
+ *   bend_news    /social/<id> (the story, the date and the source link)
  *
  * Stories aren't on the grid (they're gone in a day, and they echo a post).
  */
@@ -32,6 +33,7 @@ export const GRID_KINDS = [
   "teaser",
   "at_home",
   "mashup",
+  "bend_news",
 ] as const satisfies readonly PostKind[];
 export type GridKind = (typeof GRID_KINDS)[number];
 export const isGridKind = (k: string): k is GridKind =>
@@ -42,6 +44,7 @@ export const PAGE_KINDS = [
   "unpack",
   "at_home",
   "mashup",
+  "bend_news",
 ] as const satisfies GridKind[];
 export const hasPostPage = (k: string) =>
   (PAGE_KINDS as readonly string[]).includes(k);
@@ -58,6 +61,7 @@ export const KIND_LABEL: Record<GridKind, string> = {
   teaser: "Weekend email",
   at_home: "At home",
   mashup: "Park combos",
+  bend_news: "Bend news",
 };
 
 const SLUG = /^[a-z0-9-]+$/;
@@ -97,6 +101,7 @@ export function destinationOf(p: {
     case "unpack":
     case "at_home":
     case "mashup":
+    case "bend_news":
       return { href: postPath(p.id), to: "post" };
     default:
       return null;
@@ -380,6 +385,8 @@ export type GridTile = {
   src?: string;
   /** The tile leaves our site (press): a new tab, and no ?from= on it. */
   external?: boolean;
+  /** A news story the daily re-check found no longer holds: not pinned. */
+  unpinned?: boolean;
 };
 
 /** The day a post went out, in Pacific time (its slot day if unknown). */
@@ -425,6 +432,10 @@ export function gridTiles(
           href: dest.href,
           to: dest.to,
           cover: media[0],
+          // A news story whose page stopped holding it is never pinned.
+          ...((r.spec as PostSpec).facts?.news?.unpinned
+            ? { unpinned: true }
+            : {}),
         },
       ];
     });
@@ -433,3 +444,22 @@ export function gridTiles(
 /** A stored slide's public address (the route checks the post is live). */
 export const mediaSrc = (m: Pick<StoredMedia, "sha" | "ext">) =>
   `/social/m/${m.sha}.${m.ext}`;
+
+/** Days the week's Bend family news stays pinned atop the grid. */
+export const NEWS_PIN_DAYS = 7;
+
+/**
+ * The link in bio's grid: this week's Bend family news first (its "link
+ * in bio" points here), for 7 days from its Monday; the rest as they are.
+ */
+export function pinNews(tiles: readonly GridTile[], today: string): GridTile[] {
+  const at = tiles.findIndex((t) => {
+    if (t.kind !== "bend_news" || t.unpinned) return false;
+    const age =
+      (Date.parse(`${today}T12:00:00Z`) - Date.parse(`${t.day}T12:00:00Z`)) /
+      86_400_000;
+    return age >= 0 && age < NEWS_PIN_DAYS;
+  });
+  if (at <= 0) return [...tiles];
+  return [tiles[at], ...tiles.slice(0, at), ...tiles.slice(at + 1)];
+}

@@ -74,6 +74,7 @@ export const POST_KINDS: Record<string, string> = {
   events_week: "events-this-week post",
   at_home: "at-home idea",
   mashup: "mashup",
+  bend_news: "Bend family news carousel",
 };
 
 /** news_clicks slugs, in words (unknown slugs show as they are). */

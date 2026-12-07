@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addDays, pacificInstant, weekdayOf } from "@/lib/news/time";
+import type { NewsFacts, NewsSlideSpec } from "./bend-news-types";
 import type { Tag } from "./handles";
 
 /**
@@ -10,6 +11,8 @@ import type { Tag } from "./handles";
  * review, no per-post veto, no outreach, Facebook off until
  * pages_manage_posts, no Reels, keyword DMs off until tested).
  *
+ *   Mon  7:30 am  bend_news    Bend family news: one verified story a week (the
+ *                              Sunday news routine; lib/social/bend-news.ts)
  *   Tue  7:30 am  events_week  family events this week (code only, from kid_events)
  *   Wed  7:45 pm  unpack       the Unpack carousel (@nowbam pattern), every other week
  *   Mon  7:45 pm  mashup       park pairings (code only, lib/social/mashup.ts), the other weeks:
@@ -36,6 +39,8 @@ export const POST_KINDS = [
   "events_week",
   "at_home",
   "mashup",
+  // Bend family news (lib/social/bend-news.ts): Monday 7:30 am.
+  "bend_news",
 ] as const;
 export type PostKind = (typeof POST_KINDS)[number];
 
@@ -95,6 +100,8 @@ export const SLOTS: Record<
   // Every other week, in place of that week's Unpack (mashup.ts
   // mashupParity); Monday since December 6, 2026.
   mashup: { weekday: 1, hh: 19, mm: 45 },
+  // Bend family news, the week's verified family news (bend-news.ts).
+  bend_news: { weekday: 1, hh: 7, mm: 30 },
 };
 /** The school-break carousel: Sunday 7:45 pm, the day before week_of. */
 export const HOLIDAY_UNPACK = { weekday: 0, hh: 19, mm: 45 } as const;
@@ -589,6 +596,7 @@ export const PhotoCheckInput = z.strictObject({
 export type PhotoRef = { src: string; sha256: string; credit: string | null };
 
 export type SlideSpec =
+  | NewsSlideSpec
   | {
       t: "headline";
       /** The headline as written; `highlight` is one of its words. */
@@ -795,6 +803,8 @@ export type SlideSpec =
 
 /** The facts a post leans on: re-checked just before it goes out. */
 export type PostFacts = {
+  /** Bend family news: each item's source, quotes and date (bend-news.ts). */
+  news?: NewsFacts;
   parks: string[];
   /**
    * start: the time the post printed; ages and cost: the chips it printed

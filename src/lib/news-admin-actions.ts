@@ -9,6 +9,7 @@ import { pingIndexNow } from "./indexnow";
 import { SITE_URL } from "./site";
 import {
   REELS_MODES,
+  setBendNewsOn,
   setReelsMode,
   setSocialSettings,
 } from "./social/settings";
@@ -19,7 +20,8 @@ export type NewsSwitch =
   | "textsPaused"
   | "textsDryRun"
   | "socialPaused"
-  | "socialDryRun";
+  | "socialDryRun"
+  | "bendNews";
 
 /**
  * /admin's two switches for Bend Playground Passport: the kill switch
@@ -40,12 +42,15 @@ export async function setNewsSwitch(
         "textsDryRun",
         "socialPaused",
         "socialDryRun",
+        "bendNews",
       ])
       .parse(which);
     const value = z.boolean().parse(on);
     // Instagram (lib/social): the kill switch is "enabled" in the database.
     if (key === "socialPaused") await setSocialSettings({ enabled: !value });
     else if (key === "socialDryRun") await setSocialSettings({ dryRun: value });
+    // Bend family news: its own switch, on means it runs.
+    else if (key === "bendNews") await setBendNewsOn(value);
     else await setNewsSettings({ [key]: value });
     refresh();
     return { ok: true };
@@ -66,6 +71,33 @@ export async function setReelsModeAction(mode: string): Promise<ActionResult> {
     return { ok: true };
   } catch (e) {
     return fail("setReelsMode", e);
+  }
+}
+
+/**
+ * /admin's "Don't post this one" on a queued Bend family news post (the
+ * Sunday preview email's veto): one candidate (its key), or the whole
+ * post. Refused once it has left the queue, with why.
+ */
+export async function stopNewsPostAction(
+  id: number,
+  key?: string,
+): Promise<ActionResult & { note?: string }> {
+  try {
+    await requireAdmin();
+    const n = z.number().int().positive().parse(id);
+    const k = z
+      .string()
+      .regex(/^[0-9a-f]{12}$/)
+      .optional()
+      .parse(key);
+    const { refuseNewsItem } = await import("./social/bend-news-store");
+    const r = await refuseNewsItem(n, k ?? null);
+    if (!r.ok) return { ok: false, error: r.error };
+    refresh();
+    return { ok: true, ...(r.note ? { note: r.note } : {}) };
+  } catch (e) {
+    return fail("stopNewsPost", e);
   }
 }
 

@@ -4,5 +4,6 @@ data/raw
 .next
 src/lib/events/fixtures/*.html
 src/lib/inbox/__fixtures__
+src/lib/social/__fixtures__
 .claude/worktrees
 .reels
