@@ -640,18 +640,25 @@ describe("round 6: ranges, both ends checked", () => {
   });
   it("a time range in our words needs both ends with their a.m./p.m.", () => {
     const am = w("Open Dec. 8, 2026, from 6 a.m. to 8 p.m. for open swim.");
+    // Round 9: every hour we write carries its own a.m. or p.m.
     expect(claimProblems("Open Dec 8 from 6-8 pm.", am).join(" ")).toMatch(
-      /"6-8 pm" isn't printed/,
+      /"6" in .*: say a\.m\. or p\.m\./,
     );
     const pm = w("Open Dec. 8, 2026, from 6:00-8:00 p.m. for open swim.");
-    expect(claimProblems("Open Dec 8 from 6:00-8:00 pm.", pm)).toEqual([]);
-    expect(claimProblems("Open Dec 8 from 6-8 pm.", pm)).toEqual([]);
+    expect(claimProblems("Open Dec 8 from 6-8 pm.", pm).join(" ")).toMatch(
+      /say a\.m\. or p\.m\./,
+    );
+    expect(claimProblems("Open Dec 8 from 6 pm to 8 pm.", pm)).toEqual([]);
+    expect(
+      claimProblems("Open Dec 8 from 6 pm to 8 pm.", am).join(" "),
+    ).toMatch(/"6 pm" isn't printed/);
   });
   it("never guesses a range that crosses noon, and 12 at night is midnight", () => {
     const q = w("Open Dec. 8, 2026, 11 a.m. to 1 p.m.");
     expect(claimProblems("Open Dec 8, 11-1 pm.", q).join(" ")).toMatch(
-      /"11-1 pm": give each end its own a\.m\. or p\.m\./,
+      /"11" in .*: say a\.m\. or p\.m\./,
     );
+    expect(claimProblems("Open Dec 8, 11 am to 1 pm.", q)).toEqual([]);
     expect(timesIn("open 11-1 p.m.")).toEqual([]);
     expect(timesIn("until 12 at night")).toEqual([0]);
   });
@@ -736,12 +743,12 @@ describe("round 7: the final review's cases", () => {
       "Open Dec. 8, 2026, from 6 to 8 in the evening.",
     ])
       expect(
-        claimProblems("Open Dec 8 from 6-8 pm.", { ...w, quotes: [q] }),
+        claimProblems("Open Dec 8 from 6 pm to 8 pm.", { ...w, quotes: [q] }),
         q,
       ).toEqual([]);
     expect(
       claimProblems("Open Dec 8, 2 sessions at 8 pm.", w).join(" "),
-    ).not.toMatch(/time range/);
+    ).not.toMatch(/say a\.m\./);
   });
   it("kids' ages for a price come from that price's own words", () => {
     const q = asOf("Kids ages 3-12 pay $5. Children under 3 skate free.");
@@ -786,10 +793,16 @@ describe("round 8: the final review's cases", () => {
     expect(
       claimProblems("Swim Dec 8 at 6, 7 and 8 pm.", list).length,
     ).toBeGreaterThan(0);
-    expect(claimProblems("Swim Dec 8 at 7 and 8 pm.", list)).toEqual([]);
-    // "to noon" starts in the morning.
+    expect(claimProblems("Swim Dec 8 at 7 and 8 pm.", list).join(" ")).toMatch(
+      /say a\.m\./,
+    );
+    expect(claimProblems("Swim Dec 8 at 7 pm and 8 pm.", list)).toEqual([]);
+    // "10 to noon" is a bare hour; "10 a.m. to noon" says it.
     const noon = on("Open Dec. 8, 2026, from 10 a.m. to noon.");
-    expect(claimProblems("Open Dec 8 from 10 to noon.", noon)).toEqual([]);
+    expect(
+      claimProblems("Open Dec 8 from 10 to noon.", noon).join(" "),
+    ).toMatch(/say a\.m\./);
+    expect(claimProblems("Open Dec 8 from 10 am to noon.", noon)).toEqual([]);
     // Grades and dates aren't hours.
     expect(
       claimProblems(
@@ -863,5 +876,186 @@ describe("round 8: the final review's cases", () => {
         asOf("Admission is $5 for kids and adults get in by donation."),
       ).join(" "),
     ).toMatch(/for adults/);
+  });
+});
+
+describe("round 9: the final review's cases", () => {
+  const asOf = (q: string) => ({
+    when: { kind: "as_of" as const },
+    quotes: [q],
+  });
+  const on = (from: string, q: string) => ({
+    when: { kind: "on" as const, from },
+    quotes: [q],
+  });
+  it("the group before the next price is that price's label", () => {
+    for (const [q, ours, who] of [
+      ["Tickets: kids $5, adults $10.", "Adults pay $5.", "adults"],
+      ["Tickets: adults $10, kids $5.", "Kids pay $10.", "kids"],
+      [
+        "Admission is $5 for kids, adults $10.",
+        "Adults get in for $5.",
+        "adults",
+      ],
+      ["Drop-in: youth $6, adults $9, seniors $7.", "Adults pay $6.", "adults"],
+      ["Kids $5; adults $10.", "Adults pay $5.", "adults"],
+      ["Kids $5, families $20.", "Families pay $5.", "families"],
+      ["Kids swim for $3 or adults $6.", "Adults swim for $3.", "adults"],
+      ["Skating is $5 for kids, $10 for adults.", "Kids pay $10.", "kids"],
+    ])
+      expect(claimProblems(ours, asOf(q)).join(" "), q).toMatch(
+        new RegExp(`isn't in your quotes for ${who}`),
+      );
+    expect(
+      claimProblems(
+        "It's $5 for kids and adults.",
+        asOf("Admission is $5 for kids and adults."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems("Seniors pay $8.", asOf("It's $8 for adults or seniors.")),
+    ).toEqual([]);
+    expect(
+      claimProblems("Adults pay $45.", asOf("Lessons cost $45 for adults.")),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Kids 12 and under pay $6.",
+        asOf("It's $6 for kids 12 and under."),
+      ),
+    ).toEqual([]);
+  });
+  it("a number that could be a day or an hour is an hour", () => {
+    for (const [from, q, ours] of [
+      [
+        "2026-12-24",
+        "Open Dec. 24, 2026, 6 a.m. until 2 p.m.",
+        "Open Dec 24, 9 in the morning until 2 pm.",
+      ],
+      [
+        "2026-12-24",
+        "Skate Dec. 24, 2026, 7 p.m. to 8 p.m.",
+        "Skate Dec 24, 6 to 8 in the evening.",
+      ],
+      [
+        "2026-12-12",
+        "Doors open Dec. 12, 2026, at 6 o'clock.",
+        "Doors open Dec 12, 5 o'clock.",
+      ],
+      [
+        "2026-12-12",
+        "Santa visits Saturday, Dec. 12, 2026, at 11 a.m.",
+        "Santa visits Saturday, Dec 12, 10 in the morning.",
+      ],
+      [
+        "2026-12-24",
+        "Open Dec. 24, 2026, 9 a.m. until 2 p.m.",
+        "Open Dec 24, 9 until 2 in the afternoon.",
+      ],
+    ])
+      expect(claimProblems(ours, on(from, q)).length, ours).toBeGreaterThan(0);
+  });
+  it("every hour we write carries its own a.m. or p.m.", () => {
+    const w = on(
+      "2026-12-24",
+      "Open Dec. 24, 2026, 9 a.m. to 2 p.m.; skate 6 p.m. to 10 p.m.",
+    );
+    for (const ours of [
+      "Open Dec 24 from 9 to 2.",
+      "Open Dec 24 from noon to 4.",
+      "Skate Dec 24, 6 pm to 10.",
+      "Skate Dec 24 from 6 until about 8 pm.",
+      "Skate Dec 24 from 6 at The Pavilion to 8 pm.",
+      "Open Dec 24, 9 until close at 2 pm.",
+    ])
+      expect(claimProblems(ours, w).join(" "), ours).toMatch(
+        /say a\.m\. or p\.m\./,
+      );
+    expect(claimProblems("Open Dec 24, 9 a.m. to 2 p.m.", w)).toEqual([]);
+    expect(
+      claimProblems(
+        "Open Dec 24, noon to 3 p.m.",
+        on("2026-12-24", "Open Dec. 24, 2026, noon to 3 p.m."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Open Dec 24, 10 a.m. to noon.",
+        on("2026-12-24", "Open Dec. 24, 2026, 10 a.m. to noon."),
+      ),
+    ).toEqual([]);
+    // "6:10" is one time, not a 10.
+    expect(
+      claimProblems(
+        "Doors Dec 24 at 6:10 pm.",
+        on("2026-12-24", "Doors open Dec. 24, 2026, at 6:10 p.m."),
+      ),
+    ).toEqual([]);
+    expect(
+      claimProblems(
+        "Open Dec 24, 9 pm to midnight.",
+        on("2026-12-24", "Open Dec. 24, 2026, 9 p.m. to midnight."),
+      ),
+    ).toEqual([]);
+  });
+  it("a day range before a time keeps its days", () => {
+    expect(
+      claimProblems("Open Dec 6-8, 10 am to 2 pm.", {
+        when: { kind: "range" as const, from: "2026-12-06", to: "2026-12-08" },
+        quotes: ["Open Dec. 6-8, 2026, 10 a.m. to 2 p.m."],
+      }),
+    ).toEqual([]);
+  });
+  it("open on a day the page says it's closed, or closed when it's open", () => {
+    expect(
+      claimProblems(
+        "The rink opens Dec 24.",
+        on("2026-12-24", "The rink is closed Dec. 24, 2026."),
+      ).join(" "),
+    ).toMatch(/says open on Dec 24, and the page says closed/);
+    expect(
+      claimProblems(
+        "The rink is closed Dec 24.",
+        on("2026-12-24", "Open Dec. 24, 2026, until 2 p.m."),
+      ).join(" "),
+    ).toMatch(/says closed on Dec 24, and the page says open/);
+    expect(
+      claimProblems(
+        "It closes at 2 pm on Dec 24.",
+        on("2026-12-24", "Open Dec. 24, 2026, until 2 p.m."),
+      ),
+    ).toEqual([]);
+    // "after Dec 18" is the other side of the day.
+    expect(
+      claimProblems(
+        "It opens again after Dec 18.",
+        on(
+          "2026-12-18",
+          "The playground will be closed through Dec. 18, 2026.",
+        ),
+      ),
+    ).toEqual([]);
+  });
+  it("a closure's start and end are printed together", () => {
+    const item = (q: string[]): FactsInput => ({
+      topic: "closure",
+      town: "Bend",
+      when: { kind: "range", from: "2026-12-14", to: "2026-12-18" },
+      quotes: q,
+      anyTown: false,
+    });
+    const apart = [
+      "The parking lot will be closed starting Dec. 14, 2026, for paving.",
+      "Crews expect paving to wrap up by Dec. 18, 2026, weather permitting.",
+    ];
+    expect(factsProblem(item(apart), page(apart.join(" ")), SLOT)).toMatch(
+      /isn't printed in one quote sentence/,
+    );
+    const together = [
+      "The parking lot will be closed Dec. 14 through Dec. 18, 2026, for paving.",
+    ];
+    expect(
+      factsProblem(item(together), page(together.join(" ")), SLOT),
+    ).toBeNull();
   });
 });
