@@ -81,6 +81,69 @@ describe("loadPhoto", () => {
       small.got.height,
     ]);
   });
+
+  it("gives every photo the pop+ look: more contrast and color, same size", async () => {
+    // A flat, overcast-looking photo: a dull green field under a gray sky.
+    const flat = new Uint8Array(
+      await sharp({
+        create: {
+          width: 1200,
+          height: 800,
+          channels: 3,
+          background: "#8a9a86",
+        },
+      })
+        .composite([
+          {
+            input: await sharp({
+              create: {
+                width: 1200,
+                height: 300,
+                channels: 3,
+                background: "#c8cbcc",
+              },
+            })
+              .png()
+              .toBuffer(),
+            top: 0,
+            left: 0,
+          },
+        ])
+        .jpeg()
+        .toBuffer(),
+    );
+    const plain = await sharp(flat)
+      .resize({ width: 890, height: 560, fit: "cover" })
+      .raw()
+      .toBuffer();
+    const got = await loadPhoto(
+      { src: "https://x.test/p.jpg", sha256: sha256(flat), credit: null },
+      BOX,
+      async () => ({ bytes: flat, type: "image/jpeg" }),
+    );
+    const graded = await sharp(Buffer.from(got!.src.split(",")[1], "base64"))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([graded.info.width, graded.info.height]).toEqual([890, 560]);
+    // Spread of tones (contrast) and of channels (color) both grow.
+    const stats = (px: Buffer) => {
+      let lo = 255,
+        hi = 0,
+        chroma = 0;
+      for (let i = 0; i < px.length; i += 3) {
+        const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+        const l = (r + g + b) / 3;
+        lo = Math.min(lo, l);
+        hi = Math.max(hi, l);
+        chroma += Math.max(r, g, b) - Math.min(r, g, b);
+      }
+      return { range: hi - lo, chroma: chroma / (px.length / 3) };
+    };
+    const before = stats(plain);
+    const after = stats(graded.data);
+    expect(after.range).toBeGreaterThan(before.range * 1.2);
+    expect(after.chroma).toBeGreaterThan(before.chroma * 1.3);
+  });
 });
 
 describe("photoFit", () => {

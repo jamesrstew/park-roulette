@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { put } from "@vercel/blob";
 import { ImageResponse } from "next/og";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { handFont } from "@/components/me/og-card";
 import { type Box, photoFit } from "@/components/social/fit";
 import {
@@ -54,6 +54,33 @@ type PhotoFetcher = (
 const fetchPhoto: PhotoFetcher = (url) => fetchImage(url, PHOTO_DOMAINS, "*/*");
 
 /**
+ * The look every park photo gets on a slide ("pop+", James, 2026-12-07):
+ * BPRD's photos are mostly overcast and flat, so stretch the tones, lift
+ * local contrast, add color and a little warmth. Color and light only;
+ * nothing in the picture changes. It runs after the hash check, on the cut
+ * the slide draws, so the checked file itself is never altered.
+ */
+export function gradePhoto(
+  img: Sharp,
+  size: { width: number; height: number },
+): Sharp {
+  // The local-contrast window, never wider than a third of a small print.
+  const win = Math.min(64, Math.floor(Math.min(size.width, size.height) / 3));
+  const lifted = img.normalise({ lower: 2, upper: 98 });
+  return (
+    win >= 8 ? lifted.clahe({ width: win, height: win, maxSlope: 2 }) : lifted
+  )
+    .linear(1.16, -18)
+    .modulate({ saturation: 1.5, brightness: 1.07 })
+    .recomb([
+      [1.05, 0.02, 0],
+      [0, 1.02, 0],
+      [0, 0, 0.93],
+    ])
+    .sharpen({ sigma: 0.9 });
+}
+
+/**
  * A checked photo cut for the box it fills on the slide, as a data: URL
  * with its size, or null. The bytes must hash to what the vision check
  * looked at; anything else (a swapped file, a failed fetch, bytes sharp
@@ -84,9 +111,12 @@ export async function loadPhoto(
         : { width: meta.width, height: meta.height },
       box,
     );
-    const jpg = await sharp(got.bytes)
-      .rotate()
-      .resize({ width: fit.width, height: fit.height, fit: "cover" })
+    const jpg = await gradePhoto(
+      sharp(got.bytes)
+        .rotate()
+        .resize({ width: fit.width, height: fit.height, fit: "cover" }),
+      fit,
+    )
       .jpeg({ quality: 86 })
       .toBuffer();
     return {
