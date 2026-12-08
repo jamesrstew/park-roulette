@@ -8,6 +8,7 @@ import {
   venueKey,
   whenLine,
 } from "@/lib/events/model";
+import { grade } from "@/lib/events/curate";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
 import { LIST, LIST_MEANING, listDates } from "./list-format";
@@ -272,9 +273,11 @@ const isBend = (town: string) => town.trim().toLowerCase() === "bend";
 /**
  * The weekend's events, best first, as the weekend and list reels rank
  * them. The pool is the newsletter's (planEvents, from today), with a
- * date this weekend. Bend comes first, then one-offs and annual events
- * before a weekly regular, then one with a real place (not just its
- * town), then a printed start time, then the soonest. An event whose
+ * date this weekend. English first, then Bend, then its good events
+ * (lib/events/curate.ts grade: holidays, shows and one-offs over weekly
+ * regulars and library programs), best grade first, then one-offs and
+ * annual events before a series, then one with a real place (not just
+ * its town), then a printed start time, then the soonest. An event whose
  * name, time, place or listed title looks like a link, an address or a
  * handle can't go in a reel (render and publish refuse it, and nobody
  * may retype it): it's left out, and `left` says why.
@@ -311,9 +314,28 @@ export function rankedWeekend(
       { name: e.venue, town: e.town },
       e.park ? (o.parkNames?.get(e.park) ?? null) : null,
     ) === e.town;
+  const rowOf = new Map(rows.map((r) => [r.slug, r]));
+  const graded = new Map(
+    pool.map((e) => [
+      e.slug,
+      grade({
+        title: e.title,
+        venue: e.venue,
+        town: e.town,
+        organizer: rowOf.get(e.slug)?.data.organizer?.name,
+        kind: e.kind,
+        day: e.firstAt.slice(0, 10),
+        at: e.firstAt,
+      }),
+    ]),
+  );
+  const g = (e: Cand) => graded.get(e.slug)!;
   const order = [...pool].sort(
     (a, b) =>
+      Number(!g(a).english) - Number(!g(b).english) ||
       Number(!isBend(a.town)) - Number(!isBend(b.town)) ||
+      Number(!g(a).good) - Number(!g(b).good) ||
+      g(b).score - g(a).score ||
       Number(a.kind === "series") - Number(b.kind === "series") ||
       Number(townOnly(a)) - Number(townOnly(b)) ||
       Number(a.firstAt.length <= 10) - Number(b.firstAt.length <= 10) ||

@@ -1,0 +1,226 @@
+import { townArea } from "@/lib/news/rings";
+import { titleStem } from "./model";
+
+/**
+ * Which kids' events make a short list worth posting (James, 2026-12-08:
+ * "too many library events", "Bend first", "prioritize English"). One rule
+ * for every code-made list: Tuesday's roundup (lib/social/roundup.ts), and
+ * the weekend and list reels (lib/reels/events.ts, lib/reels/list.ts).
+ * Pure.
+ *
+ *  - **English first.** A Spanish-language program goes only when the
+ *    list would otherwise fall short of its minimum.
+ *  - **Bend first.** Bend's good events fill the list. The towns next
+ *    door (then the far ones) come in only while it's short of its
+ *    target, so a week with enough in Bend is all Bend.
+ *  - **The real thing over the regular.** An event is graded from its
+ *    own data: a holiday, show, museum or festival (`special`), an annual
+ *    or one-off date, over a weekly regular (a series that isn't
+ *    special), and a library program is marked down. "Good" is a grade
+ *    above zero: a library story time never is.
+ *  - **No pile-ups.** At most 2 library events, at most 2 at one venue,
+ *    and one per program (a title stem: Family Story Time at four
+ *    branches is one program). These give way only to reach the minimum.
+ */
+
+export type Curatable = {
+  title: string;
+  /** The venue's name. */
+  venue: string;
+  town: string;
+  /** The organizer's name, when stored. */
+  organizer?: string | null;
+  kind: "one_off" | "series" | "annual";
+  /** Its first date in the window ("2026-12-12"), for spreading days. */
+  day: string;
+  /** A sortable start ("2026-12-1210:30"), the earlier first among equals. */
+  at: string;
+  /**
+   * A caller's own reason to hold it back (the list reel's store
+   * promotions and Friday classes before 3 pm): never good.
+   */
+  demoted?: boolean;
+};
+
+/** Words that make a date worth crossing town for. */
+const SPECIAL =
+  /\b(santa(land)?|christmas|holidays?|hanukkah|menorah|kwanzaa|solstice|winter|snow|lights?|lighting|lantern|parade|festival|fest|carol(s|ers|ing)?|nutcracker|scrooge|grinch|gingerbread|ornaments?|new year'?s?|halloween|pumpkins?|easter|egg hunt|thanksgiving|valentine'?s?|fireworks|show|concert|musical|theat(er|re)|broadway|circus|movie|film|museum|zoo|open house|fair|market|celebration|birthday|sleigh|rodeo)\b/i;
+
+const LIBRARY = /\blibrar(y|ies)\b/i;
+
+/** Spanish-language markers ("en español", "(Spanish)", "in Spanish"). */
+const SPANISH_MARK =
+  /\ben espa[nñ]ol\b|\(spanish\)|\bin spanish\b|\bspanish[- ]language\b/i;
+/** Spanish words that don't occur in English titles. */
+const SPANISH_WORDS = new Set([
+  "y",
+  "de",
+  "en",
+  "para",
+  "tu",
+  "los",
+  "las",
+  "el",
+  "con",
+  "del",
+  "familiares",
+  "familia",
+  "cuentos",
+  "cuentacuentos",
+  "cuentitos",
+  "niños",
+  "ninos",
+  "hora",
+  "español",
+  "espanol",
+]);
+
+/**
+ * A program held in Spanish: a marker, or two Spanish words in its title
+ * ("Cuentitos familiares", "Modela y pinta tu gatito"). A bilingual
+ * program is in English too, so it isn't one.
+ */
+export function inSpanish(title: string): boolean {
+  if (/\bbilingual\b/i.test(title)) return false;
+  if (SPANISH_MARK.test(title) || /\bspanish\b/i.test(title)) return true;
+  const words = new Set(
+    title
+      .toLowerCase()
+      .split(/[^a-zà-ÿñ]+/)
+      .filter((w) => SPANISH_WORDS.has(w)),
+  );
+  return words.size >= 2;
+}
+
+export const atLibrary = (e: Pick<Curatable, "venue" | "organizer">) =>
+  LIBRARY.test(e.venue) || LIBRARY.test(e.organizer ?? "");
+
+export type Grade = {
+  area: "bend" | "nearby" | "farther";
+  english: boolean;
+  library: boolean;
+  special: boolean;
+  /** A weekly regular: a series that isn't special. */
+  regular: boolean;
+  score: number;
+  good: boolean;
+};
+
+export function grade(e: Curatable): Grade {
+  const special = SPECIAL.test(`${e.title} ${e.venue}`);
+  const library = atLibrary(e);
+  const regular = e.kind === "series" && !special;
+  const score =
+    (special ? 3 : 0) +
+    (e.kind === "annual" ? 2 : e.kind === "one_off" ? 1 : 0) -
+    (regular ? 2 : 0) -
+    (library ? 2 : 0) -
+    (e.demoted ? 3 : 0);
+  const english = !inSpanish(e.title);
+  return {
+    area: townArea(e.town),
+    english,
+    library,
+    special,
+    regular,
+    score,
+    good: english && score > 0 && !e.demoted,
+  };
+}
+
+/** Why an event isn't good: "a library weekly regular". */
+const lowWhy = (g: Grade) =>
+  [
+    "a",
+    g.library ? "library" : null,
+    g.regular ? "weekly regular" : g.library ? "program" : "listing",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+export const CURATE = {
+  libraryCap: 2,
+  venueCap: 2,
+};
+
+/**
+ * The list, best first by the rules above: up to `max`, other towns only
+ * while short of `target`, and the caps and Spanish-language programs
+ * given up only while short of `min`. `left` says why each one that's
+ * out is out. The picks come best first; callers put them in date order.
+ */
+export function curate<T>(
+  items: readonly T[],
+  view: (t: T) => Curatable,
+  o: { max: number; target: number; min: number },
+): { picks: T[]; left: { item: T; why: string }[] } {
+  const all = items.map((item, i) => {
+    const v = view(item);
+    return { item, i, v, g: grade(v), venue: v.venue.toLowerCase() };
+  });
+  type C = (typeof all)[number];
+  const picks: C[] = [];
+  const has = (c: C) => picks.includes(c);
+  const count = (f: (p: C) => boolean) => picks.filter(f).length;
+  const stems = () => new Set(picks.map((p) => titleStem(p.v.title)));
+  const capped = (c: C) =>
+    (c.g.library && count((p) => p.g.library) >= CURATE.libraryCap) ||
+    count((p) => p.venue === c.venue) >= CURATE.venueCap;
+  // Best first: a higher grade, then the day with fewer picks so far
+  // (spread), then the earlier start, then the order given.
+  const best = (pool: C[]) =>
+    [...pool].sort(
+      (a, b) =>
+        b.g.score - a.g.score ||
+        count((p) => p.v.day === a.v.day) - count((p) => p.v.day === b.v.day) ||
+        a.v.at.localeCompare(b.v.at) ||
+        a.i - b.i,
+    )[0];
+  const fill = (until: number, ok: (c: C) => boolean, caps: boolean = true) => {
+    for (;;) {
+      if (picks.length >= Math.min(until, o.max)) return;
+      const s = stems();
+      const pool = all.filter(
+        (c) =>
+          !has(c) &&
+          ok(c) &&
+          !s.has(titleStem(c.v.title)) &&
+          (!caps || !capped(c)),
+      );
+      if (!pool.length) return;
+      picks.push(best(pool));
+    }
+  };
+  const english = (c: C) => c.g.english;
+  // Bend's good events, then the towns next door's, then the far ones'.
+  fill(o.max, (c) => c.g.good && c.g.area === "bend");
+  for (const area of ["nearby", "farther"] as const)
+    fill(o.target, (c) => c.g.good && c.g.area === area);
+  // Still short: Bend's regulars, then anyone's, in town order.
+  fill(o.target, (c) => english(c) && c.g.area === "bend");
+  fill(o.target, (c) => english(c) && c.g.area !== "farther");
+  fill(o.target, english);
+  // Short of the minimum: the caps go, then Spanish-language programs.
+  fill(o.min, english, false);
+  fill(o.min, () => true, false);
+
+  const left = all
+    .filter((c) => !has(c))
+    .map((c) => ({
+      item: c.item,
+      why: !c.g.english
+        ? "in Spanish (English first)"
+        : stems().has(titleStem(c.v.title))
+          ? "same program as another pick"
+          : c.g.area !== "bend" && c.g.good
+            ? `${c.v.town} (Bend first; Bend had enough)`
+            : capped(c)
+              ? c.g.library && count((p) => p.g.library) >= CURATE.libraryCap
+                ? `library cap (${CURATE.libraryCap})`
+                : `venue cap (${CURATE.venueCap})`
+              : c.g.good
+                ? `over ${o.max}`
+                : `${c.g.area === "bend" ? "" : `${c.v.town}, `}${lowWhy(c.g)} (grade ${c.g.score})`,
+    }));
+  return { picks: picks.map((c) => c.item), left };
+}

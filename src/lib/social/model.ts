@@ -134,6 +134,8 @@ export const IDEA_TEXT_SIMILAR = 0.4;
 /** The events roundup: at least this many events, or the week is skipped. */
 export const EVENTS_MIN = 4;
 export const EVENTS_MAX = 8;
+/** Other towns fill the roundup only while it's short of this (Bend first). */
+export const EVENTS_TARGET = 6;
 /** The roundup is made from kid_events this long before its slot (fresh data). */
 export const EVENTS_MAKE_LEAD_MIN = 60;
 /**
@@ -220,7 +222,9 @@ export const COPY = {
   coverWeekendAndBeyond: "This weekend and beyond",
   coverWeekAndBeyond: "This week and beyond",
   coverPlaces: "Places to go with kids",
-  eventsHeadline: "Family events this week in Central Oregon",
+  /** Lead with Bend, truthfully: "in Bend" only when every event is. */
+  eventsHeadline: "Family events this week in Bend",
+  eventsHeadlineAround: "Family events this week in and around Bend",
   eventsHighlight: "week",
   eventsDetails: "Details and more at parkroulette.quest/events",
   eventsDetailsLine: "Details and more at",

@@ -701,7 +701,9 @@ function agesClause(events: Pick<WeekEvent, "ages">[]): string {
   let lo = Infinity;
   let hi = -Infinity;
   let open = false;
-  for (const e of events)
+  for (const e of events) {
+    // An event with no printed ages: no range can speak for the list.
+    if (!e.ages.length) return "";
     for (const chip of e.ages) {
       const m = /^Ages? (\d+)(?: to (\d+)| (and up))?$/.exec(chip);
       if (!m) return "";
@@ -709,6 +711,7 @@ function agesClause(events: Pick<WeekEvent, "ages">[]): string {
       if (m[3]) open = true;
       else hi = Math.max(hi, Number(m[2] ?? m[1]));
     }
+  }
   if (!Number.isFinite(lo)) return "";
   if (open) return `, for ages ${lo} and up`;
   return lo === hi ? `, for age ${lo}` : `, for ages ${lo} to ${hi}`;
@@ -775,7 +778,9 @@ export function eventsByDay(events: WeekEvent[]): string[] {
       [
         `${e.title}, ${e.time.replace(/^Starts /, "starts ")}${where}.`,
         ...(e.desc ? [`${e.desc}.`] : []),
-        `${e.ages.join(", ")}.${e.cost ? ` ${e.cost}.` : ""}`,
+        // Only what the page prints: no ages or cost, no words for them.
+        ...(e.ages.length ? [`${e.ages.join(", ")}.`] : []),
+        ...(e.cost ? [`${e.cost}.`] : []),
         ...(e.host ? [`Hosted by ${e.host}.`] : []),
         ...(e.also ? [`${e.also}.`] : []),
       ].join(" "),
@@ -805,7 +810,8 @@ export function composeEventsWeek(
   const tags = events.map((e) => e.tag ?? null).filter((t): t is Tag => !!t);
   const mentions = mentionLines("events_week", tags);
   const cta = ctaLine(dms, "events_week");
-  const headline = COPY.eventsHeadline;
+  const allBend = events.every((e) => e.town === "Bend");
+  const headline = allBend ? COPY.eventsHeadline : COPY.eventsHeadlineAround;
   // One body and one title size for the whole carousel, so its slides
   // read as a set: the largest that fit every slide.
   const copies = events.map((e) => ({
@@ -832,7 +838,8 @@ export function composeEventsWeek(
       kicker: range.label,
       swipe: true,
       icon: "calendar",
-      sub: towns,
+      // "Bend" under "in Bend" says nothing twice.
+      sub: allBend ? [] : towns,
     },
     ...events.map((e, i): SlideSpec => ({
       t: "event",
@@ -1425,7 +1432,7 @@ export function slideAlt(s: SlideSpec): string {
     case "idea":
       return `${s.n} of ${s.of}: ${s.title}. ${s.ages}. You need: ${s.need}. ${s.steps.map((x, i) => `${i + 1}. ${x}`).join(" ")}${s.payoff ? ` ${COPY.payoffLabel}: ${s.payoff}` : ""}${s.safety ? ` ${s.safety}` : ""}`;
     case "event":
-      return `${s.n} of ${s.of}: ${s.title}.${s.desc ? ` ${s.desc}.` : ""} ${s.weekday}, ${s.date}, ${s.time}. At ${s.venue}, ${s.town}. ${s.ages.join(", ")}.${s.cost ? ` ${s.cost}.` : ""}${s.host ? ` Hosted by ${s.host}.` : ""}${s.also ? ` ${s.also}.` : ""}`;
+      return `${s.n} of ${s.of}: ${s.title}.${s.desc ? ` ${s.desc}.` : ""} ${s.weekday}, ${s.date}, ${s.time}. At ${s.venue}, ${s.town}.${s.ages.length ? ` ${s.ages.join(", ")}.` : ""}${s.cost ? ` ${s.cost}.` : ""}${s.host ? ` Hosted by ${s.host}.` : ""}${s.also ? ` ${s.also}.` : ""}`;
     case "pair":
       return `${s.n} of ${s.of}: ${s.place} plus ${s.park}, ${s.town}. ${s.walk ? `A ${s.apart.toLowerCase()}` : "A short drive"} apart. ${s.label ?? "At the park"}: ${strip(s.trait)}.`;
     case "cta":

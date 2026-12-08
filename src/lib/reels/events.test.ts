@@ -427,9 +427,9 @@ describe("weekendPicks", () => {
         at: "Old Mill District Center Plaza Event Lawn",
         dates: [{ day: "2026-12-05", start: "09:00" }],
       }),
-      ev("library-thing", { dates: [{ day: "2026-12-05", start: "15:00" }] }),
+      ev("hall-thing", { dates: [{ day: "2026-12-05", start: "15:00" }] }),
     ];
-    expect(pick(rows, 1).map((p) => p.slug)).toEqual(["library-thing"]);
+    expect(pick(rows, 1).map((p) => p.slug)).toEqual(["hall-thing"]);
   });
 });
 

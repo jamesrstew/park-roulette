@@ -333,17 +333,20 @@ templated from data (`src/lib/reels/list-format.ts`), and the renderer
 refuses a spec that differs from what its events make.
 
 - **The events:** the Thursday newsletter's pool for Friday through Sunday,
-  ranked like the weekend reel (Bend first, one-offs and annual events
-  before weekly regulars, a real place before a town, a printed time
-  before none; then a store's own promotion, like one at Anthropologie,
-  and a Friday class before 3 pm after the rest), less events whose
-  youngest age is 13 or more, one per
-  program (a title stem) and one per venue on each page's day. 6 to 15
-  go. Under 6, no reel (the drafter's exit 3). Over 15: at most 5 weekly
-  regulars and 6 a day, a place kept for Redmond, Sisters and Sunriver or
-  La Pine when they have one, the rest by rank. This is the wider pool,
-  not the weekend reel's 3 or 4 picks: it never drops an event for
-  sharing a venue with another day's.
+  ranked like the weekend reel (English first, Bend first, then by
+  grade: holidays, shows, museums and festivals, annual and one-off
+  dates over weekly regulars and library programs; then a real place
+  before a town, a printed time before none; a store's own promotion,
+  like one at Anthropologie, and a Friday class before 3 pm after the
+  rest), less events whose youngest age is 13 or more, one per program
+  (a title stem) and one per venue on each page's day. Then the curation
+  every code-made list shares (`src/lib/events/curate.ts`, James,
+  2026-12-08): Bend's good events fill it, up to 15; other towns (next
+  door first) and weekly regulars come in only while it's under 8; at
+  most 2 library events and 2 at one venue; Spanish-language programs
+  only to reach the minimum. 6 to 15 go. Under 6, no reel (the drafter's
+  exit 3). This is the wider pool, not the weekend reel's 3 or 4 picks:
+  it never drops an event for sharing a venue with another day's.
 - **Pages:** one or more per day, in day order, at most 5 events, filled
   by measured height (1,132 px of the panel) and split evenly (6 is 3 +
   3). An all-weekend event sits on Friday's page (its line says "All
@@ -393,8 +396,8 @@ refuses a spec that differs from what its events make.
 - **Timing:** each page 1.6 s plus 1.5 s an event (5 s to 9.1 s), at
   most 45 s in all (past that, the lowest-ranked event goes and the pages
   are made again; the hook's 3 s counts). December 4 to 6, 2026: 15
-  events on 3 pages of 5, 33.8 s as posted with a 2 s hook; the same
-  week drafted now runs 34.8 s.
+  events on 3 pages of 5, 33.8 s as posted with a 2 s hook (drafted now,
+  the Bend-first curation makes it 8 events).
 - **B-roll:** clips from `REELS_BROLL_DIR` (default
   `~/park-roulette-data/broll`), only those `approved: true` in its
   `manifest.json`. One clip for the whole reel (the hook, every page and
