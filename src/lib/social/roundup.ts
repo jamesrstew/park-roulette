@@ -183,6 +183,27 @@ export function roundupAges(
   return { chips: ageChips(ages.tags, ages.range) ?? [] };
 }
 
+/** Words that say an event is for teens or grown-ups, not little kids. */
+const OLDER =
+  /\b(teens?|tweens?|adults?( only)?|high school(ers)?|middle school(ers)?|grown-?ups only|21\+|18\+)\b/i;
+
+/**
+ * An event no ages chip can save: printed ages we couldn't read ("Teens",
+ * "Middle schoolers" read as no range), or a title or age line for teens
+ * or grown-ups. With no ages printed at all, it may go (no chip).
+ */
+export function olderCrowd(
+  e: Pick<EventRow["data"], "title" | "ages" | "ages_text">,
+): string | null {
+  if (OLDER.test(e.title)) return `"${e.title}" is for teens or grown-ups`;
+  const printed = e.ages_text?.trim();
+  if (printed && OLDER.test(printed) && !/\b(all ages|famil)/i.test(printed))
+    return `printed ages "${printed}" are for teens or grown-ups`;
+  if (printed && !e.ages?.tags.length)
+    return `printed ages we can't read ("${printed}")`;
+  return null;
+}
+
 /** The window: from the slot plus 12 hours to the end of the 7th day (Monday). */
 export function roundupWindow(slotDay: string, publishAt: Date) {
   const lastDay = addDays(slotDay, 6);
@@ -241,10 +262,15 @@ export function pickWeekEvents(
   const candidates: (WeekEvent & { at: number })[] = [];
   const meta = new Map<
     string,
-    Pick<Curatable, "kind" | "organizer" | "price">
+    Pick<Curatable, "kind" | "organizer" | "about" | "price">
   >();
   for (const e of rows) {
     if (!listed(e, now)) continue;
+    const older = olderCrowd(e.data);
+    if (older) {
+      left.push(`${e.slug}: ${older}`);
+      continue;
+    }
     const ages = roundupAges(e.data.ages);
     if ("why" in ages) {
       left.push(`${e.slug}: ${ages.why}`);
@@ -323,6 +349,7 @@ export function pickWeekEvents(
     meta.set(c.slug, {
       kind: e.kind,
       organizer: e.data.organizer?.name,
+      about: `${e.data.what} ${e.data.ages_text ?? ""}`,
       price: priceOf(e.data.cost),
     });
   }
@@ -348,6 +375,13 @@ export function pickWeekEvents(
   );
   for (const { item, why } of cur.left) left.push(`${item.slug}: ${why}`);
   const chosen = cur.picks;
+  // Curation keeps one per program, so it can come up short of 4.
+  if (chosen.length < EVENTS_MIN)
+    return {
+      events: [],
+      left,
+      skip: `Only ${chosen.length} different kids' programs with printed times this week (${EVENTS_MIN} needed).`,
+    };
   chosen.sort((a, b) => a.at - b.at || a.slug.localeCompare(b.slug));
   return {
     events: chosen.map((c) => {

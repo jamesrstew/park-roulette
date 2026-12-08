@@ -168,6 +168,7 @@ export function listPicks(
       at: e.firstAt,
       demoted: later(e) > 0,
       price: priceOf(bySlug.get(e.slug)!.data.cost),
+      about: `${bySlug.get(e.slug)!.data.what} ${bySlug.get(e.slug)!.data.ages_text ?? ""}`,
     }),
     { max: LIST.maxEvents, target: LIST.target, min: LIST.minEvents },
   );

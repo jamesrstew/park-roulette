@@ -268,14 +268,13 @@ export type RankedEvent = PlanEvent & {
 };
 type Cand = RankedEvent;
 
-const isBend = (town: string) => town.trim().toLowerCase() === "bend";
-
 /**
  * The weekend's events, best first, as the weekend and list reels rank
  * them. The pool is the newsletter's (planEvents, from today), with a
- * date this weekend. English first, then Bend, then its good events
- * (lib/events/curate.ts grade: holidays, shows and one-offs over weekly
- * regulars and library programs), best grade first, then one-offs and
+ * date this weekend. English first, then curate()'s order (lib/events/
+ * curate.ts): Bend's good events (holidays, shows and one-offs over
+ * weekly regulars and library programs), good ones next door and
+ * farther, then Bend's regulars, the rest after; best grade first, then one-offs and
  * annual events before a series, then one with a real place (not just
  * its town), then a printed start time, then the soonest. An event whose
  * name, time, place or listed title looks like a link, an address or a
@@ -324,6 +323,7 @@ export function rankedWeekend(
         town: e.town,
         organizer: rowOf.get(e.slug)?.data.organizer?.name,
         price: priceOf(rowOf.get(e.slug)?.data.cost),
+        about: `${rowOf.get(e.slug)?.data.what ?? ""} ${e.ages_text ?? ""}`,
         kind: e.kind,
         day: e.firstAt.slice(0, 10),
         at: e.firstAt,
@@ -331,11 +331,17 @@ export function rankedWeekend(
     ]),
   );
   const g = (e: Cand) => graded.get(e.slug)!;
+  // curate()'s fill order: Bend's good events, then good ones next door
+  // and farther, then Bend's regulars, then the rest.
+  const tier = (e: Cand) => {
+    const x = g(e);
+    const ring = x.area === "bend" ? 0 : x.area === "nearby" ? 1 : 2;
+    return x.good ? ring : 3 + ring;
+  };
   const order = [...pool].sort(
     (a, b) =>
       Number(!g(a).english) - Number(!g(b).english) ||
-      Number(!isBend(a.town)) - Number(!isBend(b.town)) ||
-      Number(!g(a).good) - Number(!g(b).good) ||
+      tier(a) - tier(b) ||
       g(b).score - g(a).score ||
       Number(a.kind === "series") - Number(b.kind === "series") ||
       Number(townOnly(a)) - Number(townOnly(b)) ||

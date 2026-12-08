@@ -1265,8 +1265,9 @@ export async function ensureCodePost(
 /**
  * Tuesday's "Family events this week", made by code from kid_events on
  * its morning (from 60 minutes before its slot, so the listing is that
- * morning's): 4 to 8 confirmed kids' events with printed ages, times and
- * cost, spread across towns and days, in date order. Fewer than 4: the
+ * morning's): 4 to 8 confirmed kids' events with printed times, picked
+ * by lib/events/curate.ts (Bend first, English first, few library
+ * regulars), in date order. Fewer than 4: the
  * slot is skipped and James hears. `rebuild` redraws a queued roundup
  * whose events changed (a canceled date drops out; below 4, it's skipped).
  */

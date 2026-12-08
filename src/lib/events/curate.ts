@@ -1,5 +1,5 @@
 import { townArea } from "@/lib/news/rings";
-import { titleStem } from "./model";
+import { titleStem, venueKey } from "./model";
 
 /**
  * Which kids' events make a short list worth posting (James, 2026-12-08:
@@ -41,6 +41,8 @@ export type Curatable = {
   day: string;
   /** A sortable start ("2026-12-1210:30"), the earlier first among equals. */
   at: string;
+  /** Our summary and the printed ages, read for "en español". */
+  about?: string;
   /** What the page prints: known free, and the lowest price over $0. */
   price?: { free: boolean; min: number | null } | null;
   /**
@@ -50,9 +52,23 @@ export type Curatable = {
   demoted?: boolean;
 };
 
-/** Words that make a date worth crossing town for. */
+/**
+ * A title that names a date worth crossing town for. The title only: a
+ * venue called "Market of Choice" or "Snow Creek Studio" says nothing
+ * about the event.
+ */
 const SPECIAL =
-  /\b(santa(land)?|christmas|holidays?|hanukkah|menorah|kwanzaa|solstice|winter|snow|lights?|lighting|lantern|parade|festival|fest|carol(s|ers|ing)?|nutcracker|scrooge|grinch|gingerbread|ornaments?|new year'?s?|halloween|pumpkins?|easter|egg hunt|thanksgiving|valentine'?s?|fireworks|show|concert|musical|theat(er|re)|broadway|circus|movie|film|museum|zoo|open house|fair|market|celebration|birthday|sleigh|rodeo)\b/i;
+  /\b(santa(land)?|christmas|holidays?|hanukkah|menorah|kwanzaa|solstice|winter|snow|lights|lighting|lantern|parade|festival|fest|carol(s|ers|ing)?|nutcracker|scrooge|grinch|gingerbread|ornaments?|new year'?s?|halloween|pumpkins?|easter|egg hunt|thanksgiving|valentine'?s?|fireworks|show|concert|musical|broadway|circus|movie|film|open house|fair|market|celebration|birthday|sleigh|rodeo)\b/i;
+/** Venues that are the outing themselves. */
+const SPECIAL_VENUE = /\b(theat(er|re)|museum|zoo)\b/i;
+/**
+ * What makes a library series more than its weekly program: a real event
+ * word, not a season ("Winter Story Time" is still story time).
+ */
+const EVENT_WORDS =
+  /\b(concert|show|festival|fest|parade|celebration|party|fair|market|menorah|tree lighting|open house)\b/i;
+/** "Show and Tell" is no show. */
+const NOT_SPECIAL = /\bshow (and|&|n) tell\b/gi;
 
 const LIBRARY = /\blibrar(y|ies)\b/i;
 
@@ -112,18 +128,36 @@ const SPANISH_WORDS = new Set([
   "hora",
   "español",
   "espanol",
+  "taller",
+  "lectura",
+  "juegos",
+  "bebés",
+  "bebes",
+  "libros",
+  "arte",
+  "manualidades",
+  "navideñas",
+  "noche",
+  "lotería",
+  "loteria",
+  "mesa",
 ]);
+/** Spanish names English speakers use too. */
+const SPANISH_NAMES = /\bd[ií]a de (los )?muertos\b|\bpi[ñn]ata\b|\bfiesta\b/gi;
 
 /**
  * A program held in Spanish: a marker, or two Spanish words in its title
  * ("Cuentitos familiares", "Modela y pinta tu gatito"). A bilingual
  * program is in English too, so it isn't one.
  */
-export function inSpanish(title: string): boolean {
-  if (/\bbilingual\b/i.test(title)) return false;
-  if (SPANISH_MARK.test(title) || /\bspanish\b/i.test(title)) return true;
+export function inSpanish(title: string, about = ""): boolean {
+  if (/\bbilingual\b/i.test(`${title} ${about}`)) return false;
+  // Our own summary or the printed ages may say it too ("en español").
+  if (SPANISH_MARK.test(`${title} ${about}`) || /\bspanish\b/i.test(title))
+    return true;
   const words = new Set(
     title
+      .replace(SPANISH_NAMES, " ")
       .toLowerCase()
       .split(/[^a-zà-ÿñ]+/)
       .filter((w) => SPANISH_WORDS.has(w)),
@@ -148,9 +182,11 @@ export type Grade = {
 };
 
 export function grade(e: Curatable): Grade {
-  const special = SPECIAL.test(`${e.title} ${e.venue}`);
+  const title = e.title.replace(NOT_SPECIAL, " ");
+  const special = SPECIAL.test(title) || SPECIAL_VENUE.test(e.venue);
   const library = atLibrary(e);
-  const regular = e.kind === "series" && !special;
+  const regular =
+    e.kind === "series" && (!special || (library && !EVENT_WORDS.test(title)));
   const start = e.at.slice(10);
   // Sunday (0) to Thursday (4): a school night.
   const wd = new Date(`${e.day}T12:00:00Z`).getUTCDay();
@@ -167,7 +203,7 @@ export function grade(e: Curatable): Grade {
     (pricey ? 2 : 0) -
     (paidClass ? 2 : 0) -
     (e.demoted ? 3 : 0);
-  const english = !inSpanish(e.title);
+  const english = !inSpanish(e.title, e.about);
   return {
     area: townArea(e.town),
     english,
@@ -217,7 +253,8 @@ export function curate<T>(
       i,
       v,
       g: grade(v),
-      venue: v.venue.toLowerCase(),
+      // "Downtown Bend Library" is "Bend Downtown Library".
+      venue: venueKey({ name: v.venue, town: v.town }),
       host: (v.organizer ?? "").toLowerCase(),
     };
   });
@@ -276,6 +313,7 @@ export function curate<T>(
   fill(o.min, english, false);
   fill(o.min, () => true, false);
 
+  const bendPicks = count((p) => p.g.area === "bend");
   const left = all
     .filter((c) => !has(c))
     .map((c) => ({
@@ -284,13 +322,15 @@ export function curate<T>(
         ? "in Spanish (English first)"
         : stems().has(titleStem(c.v.title))
           ? "same program as another pick"
-          : c.g.area !== "bend" && c.g.good
-            ? `${c.v.town} (Bend first; Bend had enough)`
-            : capped(c)
-              ? capOf(c)!
-              : c.g.good
-                ? `over ${o.max}`
-                : `${c.g.area === "bend" ? "" : `${c.v.town}, `}${lowWhy(c.g)} (grade ${c.g.score})`,
+          : capped(c)
+            ? capOf(c)!
+            : c.v.demoted
+              ? "held back (a store's promotion or a Friday daytime class)"
+              : c.g.good && c.g.area !== "bend"
+                ? `${c.v.town} (Bend first: ${bendPicks} from Bend, ${picks.length} in all)`
+                : c.g.good
+                  ? `over ${o.max}`
+                  : `${c.g.area === "bend" ? "" : `${c.v.town}, `}${lowWhy(c.g)} (grade ${c.g.score})`,
     }));
   return { picks: picks.map((c) => c.item), left };
 }

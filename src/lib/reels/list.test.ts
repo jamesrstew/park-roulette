@@ -126,9 +126,10 @@ describe("the list's events", () => {
     const got = picks(weekend());
     expect(got).toHaveLength(8);
     expect(got.map((e) => e.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    // Bend first, one-offs and annual events before a weekly regular.
-    expect(got.at(-1)!.town).toBe("Redmond");
-    expect(got.findIndex((e) => e.slug === "story-time")).toBe(6);
+    // Bend's good events, a good one next door, then a Bend regular.
+    expect(got.at(-2)!.town).toBe("Redmond");
+    expect(got.at(-1)!.slug).toBe("story-time");
+
     const lights = got.find((e) => e.slug === "lights-walk")!;
     expect(lights.when).toBe("ALL WEEKEND · 4PM–8PM");
     expect(lights.days).toEqual([FRI, SAT, SUN]);

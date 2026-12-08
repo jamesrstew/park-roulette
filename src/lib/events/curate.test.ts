@@ -137,7 +137,7 @@ describe("curate", () => {
     );
     expect(r.picks.map((x) => x.title)).toEqual(["Lights Parade"]);
     expect(r.left.map((x) => x.why)).toEqual([
-      "Sisters (Bend first; Bend had enough)",
+      "Sisters (Bend first: 1 from Bend, 1 in all)",
       "in Spanish (English first)",
       "a library weekly regular (grade -4)",
     ]);
@@ -218,5 +218,60 @@ describe("a parent's list, not a ticket office", () => {
       got.picks.filter((x) => x.organizer === "Old Mill").length,
     ).toBeLessThanOrEqual(2);
     expect(got.left.map((x) => x.why)).toContain("one Santa visit a list");
+  });
+});
+
+describe("the review's edge cases", () => {
+  it("a season doesn't make a library series an event; a venue's name says nothing", () => {
+    for (const title of ["Winter Story Time", "Holiday Storytime"])
+      expect(
+        grade(e({ title, venue: "Central Library", kind: "series" })),
+      ).toMatchObject({ regular: true, good: false });
+    expect(
+      grade(
+        e({
+          title: "Menorah Lighting",
+          venue: "Central Library",
+          kind: "series",
+        }),
+      ).regular,
+    ).toBe(false);
+    expect(
+      grade(
+        e({ title: "Kids Yoga", venue: "Market of Choice", kind: "series" }),
+      ).special,
+    ).toBe(false);
+    expect(
+      grade(
+        e({ title: "Kids Yoga", venue: "Snow Creek Studio", kind: "series" }),
+      ).special,
+    ).toBe(false);
+    expect(grade(e({ title: "Show and Tell" })).special).toBe(false);
+    expect(
+      grade(e({ title: "Kids Day", venue: "High Desert Museum" })).special,
+    ).toBe(true);
+  });
+
+  it("Spanish: names everyone uses aren't, more titles and the summary are", () => {
+    expect(inSpanish("Día de los Muertos Celebration")).toBe(false);
+    expect(inSpanish("Taller de arte")).toBe(true);
+    expect(inSpanish("Club de lectura")).toBe(true);
+    expect(inSpanish("Bebés y libros")).toBe(true);
+    expect(inSpanish("Story Time", "Stories and songs en español.")).toBe(true);
+    expect(
+      inSpanish("Story Time", "Bilingual stories, en español and English."),
+    ).toBe(false);
+  });
+
+  it("one venue under two spellings is one venue", () => {
+    const got = curate(
+      [
+        e({ title: "Holiday Fair", venue: "Downtown Bend Library" }),
+        e({ title: "Lights Parade", venue: "Bend Downtown Library" }),
+      ],
+      (x) => x,
+      { max: 8, target: 6, min: 1, venueCap: 1 },
+    );
+    expect(got.picks).toHaveLength(1);
   });
 });
