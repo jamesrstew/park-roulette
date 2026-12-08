@@ -874,7 +874,7 @@ export function composeEventsWeek(
   const caption = withOpener(opener, [
     `${headline} (${range.caption})`,
     "",
-    eventsIntro(events),
+    `${eventsIntro(events)} ${COPY.saveWeek}`,
     "",
     ...eventsByDay(events),
     COPY.eventsFineCaption,

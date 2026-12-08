@@ -235,6 +235,8 @@ export const COPY = {
   payoffLabel: "The best part",
   /** The "at home" caption's save prompt (saves drive reach on idea posts). */
   save: "Save this for the next slow morning at home.",
+  /** The roundup caption's save prompt, at the end of the intro line near the top. */
+  saveWeek: "Save this for the week.",
   /** The roundup caption's host line (the slide keeps `eventsFine`). */
   eventsFineCaption:
     "Hosts run these events, so check times and prices before you go. More at parkroulette.quest/events",
