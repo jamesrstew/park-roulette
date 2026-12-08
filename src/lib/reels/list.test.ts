@@ -2,13 +2,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EventRow, StoredEvent } from "@/lib/events/model";
-import { weekendDataProblems } from "./events";
+import { listEligible, weekendDataProblems } from "./events";
 import { feedbackAllowed, flagged, reelEmail } from "./package";
 import {
   listIcons,
   type ListMeasure,
   draftList,
   layout,
+  listEvents,
   listPicks,
   packDay,
 } from "./list";
@@ -125,9 +126,10 @@ describe("the list's events", () => {
     const got = picks(weekend());
     expect(got).toHaveLength(8);
     expect(got.map((e) => e.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    // Bend first, one-offs and annual events before a weekly regular.
-    expect(got.at(-1)!.town).toBe("Redmond");
-    expect(got.findIndex((e) => e.slug === "story-time")).toBe(6);
+    // Bend's good events, a good one next door, then a Bend regular.
+    expect(got.at(-2)!.town).toBe("Redmond");
+    expect(got.at(-1)!.slug).toBe("story-time");
+
     const lights = got.find((e) => e.slug === "lights-walk")!;
     expect(lights.when).toBe("ALL WEEKEND · 4PM–8PM");
     expect(lights.days).toEqual([FRI, SAT, SUN]);
@@ -140,11 +142,12 @@ describe("the list's events", () => {
       ev("puppet-show", { day: SAT, start: "13:00" }),
       ev("bike-parade", { day: SUN, start: "11:00", kind: "series" }),
     ]).map((e) => e.slug);
+    // The two good ones by grade, then the two pushed back, by grade.
     expect(got).toEqual([
       "puppet-show",
       "bike-parade",
-      "morning-art",
       "sugar-plum",
+      "morning-art",
     ]);
   });
 
@@ -166,18 +169,21 @@ describe("the list's events", () => {
         day: SUN,
         kind: "series",
       }),
-      ev("lego-club", { at: "Central Library", day: SAT }),
-      ev("chess-club", { at: "Central Library", day: SAT, start: "14:00" }),
-      ev("paint-club", { at: "Central Library", day: SUN }),
+      ev("lego-club", { at: "Art Station", day: SAT }),
+      ev("chess-club", { at: "Art Station", day: SAT, start: "14:00" }),
+      ev("paint-club", { at: "Art Station", day: SUN }),
     ]).map((e) => e.slug);
-    expect(got).not.toContain("story-time-again");
+    // The snow day outranks the plain story time; one of them goes.
+    expect(got.filter((s) => /story-time/.test(s))).toEqual([
+      "story-time-again",
+    ]);
     expect(got.filter((s) => /club/.test(s))).toEqual([
       "lego-club",
       "paint-club",
     ]);
   });
 
-  it("over 15: caps regulars and days, and keeps a place for each town", () => {
+  it("Bend's good events fill it, up to 15; other towns and regulars stay out", () => {
     const rows: EventRow[] = [];
     for (let i = 0; i < 8; i++)
       rows.push(ev(`sat-${i}`, { day: SAT, start: `1${i}:00` }));
@@ -185,20 +191,66 @@ describe("the list's events", () => {
       rows.push(
         ev(`regular-${i}`, { kind: "series", day: SUN, start: `0${i + 1}:00` }),
       );
-    for (let i = 0; i < 4; i++)
-      rows.push(ev(`fri-${i}`, { day: FRI, start: `1${i}:00` }));
+    // 3 pm: a Friday class before then is held back, 7 pm is late.
+    for (let i = 0; i < 9; i++)
+      rows.push(ev(`fri-${i}`, { day: FRI, start: `15:0${i}` }));
     rows.push(ev("sisters-fair", { town: "Sisters", day: SAT }));
     rows.push(ev("la-pine-sled", { town: "La Pine", day: SUN }));
     const got = picks(rows);
     expect(got).toHaveLength(15);
-    const slugs = got.map((e) => e.slug);
-    expect(slugs).toContain("sisters-fair");
-    expect(slugs).toContain("la-pine-sled");
-    expect(got.filter((e) => e.kind === "series").length).toBeLessThanOrEqual(
-      5,
-    );
-    for (const d of [FRI, SAT, SUN])
-      expect(got.filter((e) => e.days[0] === d).length).toBeLessThanOrEqual(6);
+    expect(got.every((e) => e.town === "Bend")).toBe(true);
+    expect(got.filter((e) => e.kind === "series")).toEqual([]);
+  });
+
+  it("short in Bend: the towns next door, then Bend's regulars, up to 8", () => {
+    const got = picks([
+      ev("tree-lighting", { kind: "annual", day: FRI, start: "17:00" }),
+      ev("puppet-show", { day: SAT, start: "13:00" }),
+      ev("pancake-breakfast", { day: SAT, start: "08:00" }),
+      ev("menorah-lighting", { kind: "annual", day: SUN, start: "16:00" }),
+      ev("sisters-fair", { town: "Sisters", day: SAT }),
+      ev("madras-parade", { town: "Madras", day: SUN }),
+      ev("story-time", { kind: "series", day: SAT, start: "10:30" }),
+      ev("art-class", { kind: "series", day: SUN, start: "10:30" }),
+      ev("lego-club", { kind: "series", day: SUN, start: "13:30" }),
+      ev("sisters-crafts", { kind: "series", town: "Sisters", day: SUN }),
+    ]).map((e) => e.slug);
+    expect(got).toHaveLength(8);
+    for (const s of [
+      "sisters-fair",
+      "madras-parade",
+      "story-time",
+      "art-class",
+    ])
+      expect(got).toContain(s);
+    expect(got).not.toContain("sisters-crafts");
+  });
+
+  it("English first, and at most 2 library events", () => {
+    const got = picks([
+      ev("tree-lighting", { kind: "annual", day: FRI, start: "17:00" }),
+      ev("puppet-show", { day: SAT, start: "13:00" }),
+      ev("pancake-breakfast", { day: SAT, start: "08:00" }),
+      ev("menorah-lighting", { kind: "annual", day: SUN, start: "16:00" }),
+      ev("cookie-decorating", { day: FRI, start: "15:00" }),
+      ev("club-de-lego-en-espanol", {
+        title: "Club de LEGO en Español",
+        day: SAT,
+        start: "14:00",
+      }),
+      ev("lib-a", { at: "Downtown Library", day: FRI, start: "18:00" }),
+      ev("lib-b", { at: "East Bend Library", day: SAT, start: "15:00" }),
+      ev("lib-c", {
+        at: "Northwest Crossing Library",
+        day: SUN,
+        start: "13:00",
+      }),
+    ]).map((e) => e.slug);
+    // Five good ones, then two library events to reach 8 (the third
+    // would break the cap, and 7 is already over the minimum of 6).
+    expect(got).toHaveLength(7);
+    expect(got).not.toContain("club-de-lego-en-espanol");
+    expect(got.filter((s) => s.startsWith("lib-"))).toHaveLength(2);
   });
 });
 
@@ -557,8 +609,8 @@ describe("draftList", () => {
     for (let i = 0; i < 15; i++)
       rows.push(
         ev(`event-${i}`, {
-          day: [FRI, SAT, SUN][i % 3],
-          start: `1${i % 10}:00`,
+          day: [SAT, SUN][i % 2],
+          start: `1${i % 9}:00`,
         }),
       );
     const events = listPicks(rows, { now: THU, weekend: WK }).events;
@@ -691,6 +743,25 @@ describe("check-week", () => {
   });
 });
 
+/** The events in the posted December 4 to 6 list reel. */
+const POSTED_DEC_4 = [
+  "sticker-creation-101-central-library-2026",
+  "celebrate-walt-disney-teal-tea-art-lounge-2026",
+  "community-christmas-tree-lighting-brandis-square",
+  "kids-entrepreneur-holiday-market-central-library-2026",
+  "letters-to-santa-old-mill-district",
+  "menorah-lighting-old-mill-district-center-plaza",
+  "family-story-time-central-library",
+  "the-winter-lantern-tower-theatre",
+  "hydro-dipping-ornaments-and-cards-playshop-teal-tea-art-lounge-2026",
+  "christmas-carolers-rove-the-district-old-mill-district",
+  "toddlers-and-tots-cascade-indoor-sports",
+  "joyful-noise-redmond-library-2026",
+  "lego-hour-jefferson-county-library-2026",
+  "holiday-light-show-the-lodge-at-sunriver-resort-2026",
+  "gingerbread-junction-the-lodge-at-sunriver-resort",
+];
+
 describe("the caption formula (approved by James, 2026-12-02)", () => {
   /** The production rows for December 4 to 6, 2026, trimmed to that weekend. */
   const rows = (
@@ -731,11 +802,16 @@ describe("the caption formula (approved by James, 2026-12-02)", () => {
     const r = draftList({
       id: "2026-11-30-list",
       weekend: WK,
-      events: listPicks(rows, {
-        now: new Date("2026-12-03T13:37:00Z"),
-        weekend: WK,
-        parkNames: new Map(parks.map((p) => [p.slug, p.name])),
-      }).events,
+      // The 15 that went up that week (before the Bend-first curation of
+      // December 8): the caption formula is what's checked here.
+      events: listEvents(
+        rows,
+        listEligible(rows, {
+          now: new Date("2026-12-03T13:37:00Z"),
+          weekend: WK,
+        }).order.filter((e) => POSTED_DEC_4.includes(e.slug)),
+        { weekend: WK, parkNames: new Map(parks.map((p) => [p.slug, p.name])) },
+      ),
       measure: chromeLike,
     });
     if (!r) throw new Error("no draft");

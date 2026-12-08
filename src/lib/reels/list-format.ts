@@ -16,9 +16,8 @@ export const LIST = {
   perPage: 5,
   /** The panel's content height (y 352..1556, less 36 px padding each side). */
   contentHeight: 1132,
-  /** Over 15 events: at most this many weekly regulars, and per day. */
-  seriesCap: 5,
-  dayCap: 6,
+  /** Other towns fill the list only while it's under this (Bend first). */
+  target: 8,
   /** Events whose youngest age is this or older aren't for little kids. */
   teenAge: 13,
   /** The hook holds 3 s (James, 2026-12-02: a second longer to read). */

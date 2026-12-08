@@ -1946,7 +1946,7 @@ export function stillTrue(
         e.data.ages_text ? [e.data.ages_text] : null,
       ];
       if (!shown.some((x) => x && x.join("|") === ages.join("|")))
-        return `${slug}'s printed ages changed from ${ages.join(", ")}.`;
+        return `${slug}'s printed ages changed from ${ages.join(", ") || "none"}.`;
     }
     if (cost !== undefined && (costChip(e.data) ?? null) !== cost)
       return `${slug}'s printed cost changed from ${cost ?? "none"} to ${costChip(e.data) ?? "none"}.`;

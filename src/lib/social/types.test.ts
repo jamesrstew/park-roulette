@@ -565,14 +565,35 @@ describe("pickWeekEvents", () => {
     expect(r.events).toEqual([]);
   });
 
-  it("only confirmed, scheduled kids' events with printed ages and a time, inside the window", () => {
+  it("only confirmed, scheduled kids' events with a time, inside the window; printed ages or none", () => {
     const r = pickWeekEvents(
       [
-        ev({ slug: "ok-1", day: "2026-11-25" }),
-        ev({ slug: "ok-2", day: "2026-11-26", town: "Redmond" }),
-        ev({ slug: "ok-3", day: "2026-11-28", town: "Sisters" }),
-        ev({ slug: "ok-4", day: "2026-11-30", town: "La Pine" }),
-        ev({ slug: "no-ages", day: "2026-11-25", ages: null }),
+        ev({ slug: "ok-1", venue: "Hall ok-1", day: "2026-11-25" }),
+        ev({
+          slug: "ok-2",
+          venue: "Hall ok-2",
+          day: "2026-11-26",
+          town: "Redmond",
+        }),
+        ev({
+          slug: "ok-3",
+          venue: "Hall ok-3",
+          day: "2026-11-28",
+          town: "Sisters",
+        }),
+        ev({
+          slug: "ok-4",
+          venue: "Hall ok-4",
+          day: "2026-11-30",
+          town: "La Pine",
+        }),
+        // No printed ages: in, with no ages chip (never a guessed one).
+        ev({
+          slug: "no-ages",
+          venue: "Hall no-ages",
+          day: "2026-11-25",
+          ages: null,
+        }),
         ev({ slug: "teens", day: "2026-11-25", ages: "Ages 13 to 18" }),
         ev({ slug: "no-time", day: "2026-11-25", start: "" }),
         ev({ slug: "unconfirmed", day: "2026-11-25", confirm: "unconfirmed" }),
@@ -585,33 +606,192 @@ describe("pickWeekEvents", () => {
     );
     expect(r.skip).toBeNull();
     expect(r.events.map((e) => e.slug)).toEqual([
+      "no-ages",
       "ok-1",
       "ok-2",
       "ok-3",
       "ok-4",
     ]);
+    expect(r.events[0].ages).toEqual([]);
   });
 
-  it("at most 8, spread across towns and days, then ordered by date; no event is singled out", () => {
+  it("Bend first: Bend's good events fill it, up to 8, ordered by date", () => {
     const rows = [
-      ...Array.from({ length: 8 }, (_, i) =>
-        ev({ slug: `bend-wed-${i}`, day: "2026-11-25", start: `1${i}:00` }),
+      ...Array.from({ length: 6 }, (_, i) =>
+        ev({
+          slug: `bend-show-${i}`,
+          title: `Holiday Fair ${i}`,
+          venue: `Hall ${i}`,
+          day: "2026-11-25",
+          start: `1${i}:00`,
+        }),
       ),
-      ev({ slug: "redmond-fri", day: "2026-11-27", town: "Redmond" }),
-      ev({ slug: "sisters-sat", day: "2026-11-28", town: "Sisters" }),
-      ev({ slug: "madras-sun", day: "2026-11-29", town: "Madras" }),
-      ev({ slug: "bend-mon", day: "2026-11-30" }),
+      ev({
+        slug: "bend-parade",
+        title: "Lights Parade",
+        venue: "Drake Park",
+        day: "2026-11-27",
+      }),
+      ev({
+        slug: "bend-fair",
+        title: "Winter Fair",
+        venue: "The Pavilion",
+        day: "2026-11-30",
+      }),
+      ev({
+        slug: "bend-zoo",
+        title: "Zoo Day",
+        venue: "High Desert Museum",
+        day: "2026-11-29",
+      }),
+      ev({
+        slug: "redmond-fri",
+        title: "Tree Lighting",
+        venue: "Centennial Park",
+        day: "2026-11-27",
+        town: "Redmond",
+      }),
+      ev({
+        slug: "sisters-sat",
+        title: "Holiday Market",
+        venue: "Fir Street Park",
+        day: "2026-11-28",
+        town: "Sisters",
+      }),
+      ev({ slug: "story-time", day: "2026-11-26" }),
     ];
     const r = pickWeekEvents(rows, w, now);
     expect(r.events).toHaveLength(8);
-    const towns = r.events.map((e) => e.town);
-    expect(new Set(towns)).toEqual(
-      new Set(["Bend", "Redmond", "Sisters", "Madras"]),
-    );
-    expect(towns.filter((t) => t === "Bend").length).toBeGreaterThanOrEqual(4);
+    expect(new Set(r.events.map((e) => e.town))).toEqual(new Set(["Bend"]));
+    expect(r.events.map((e) => e.slug)).not.toContain("story-time");
     const order = r.events.map((e) => `${e.day} ${e.start}`);
     expect(order).toEqual([...order].sort());
-    expect(r.left).toHaveLength(4);
+    expect(r.left).toEqual(
+      expect.arrayContaining([
+        "redmond-fri: Redmond (Bend first: 8 from Bend, 8 in all)",
+        "sisters-sat: Sisters (Bend first: 8 from Bend, 8 in all)",
+      ]),
+    );
+  });
+
+  it("skips the week when one-per-program leaves fewer than 4", () => {
+    const r = pickWeekEvents(
+      [
+        ev({ slug: "st-1", title: "Family Story Time", day: "2026-11-25" }),
+        ev({
+          slug: "st-2",
+          title: "Family Story Time",
+          venue: "East Bend Library",
+          day: "2026-11-26",
+        }),
+        ev({
+          slug: "st-3",
+          title: "Family Story Time",
+          venue: "Redmond Library",
+          day: "2026-11-27",
+        }),
+        ev({ slug: "lego", title: "Lego Club", day: "2026-11-28" }),
+      ],
+      w,
+      now,
+    );
+    expect(r.events).toEqual([]);
+    expect(r.skip).toMatch(/^Only 2 different kids' programs/);
+  });
+
+  it("no printed ages may go; ages we can't read, or for teens or grown-ups, may not", () => {
+    const r = pickWeekEvents(
+      [
+        ev({
+          slug: "none",
+          title: "Lights Parade",
+          venue: "Drake Park",
+          day: "2026-11-25",
+          ages: null,
+        }),
+        ev({
+          slug: "teen-night",
+          title: "Teen Movie Night",
+          venue: "Hall A",
+          day: "2026-11-25",
+          ages: null,
+        }),
+        ev({
+          slug: "unread",
+          title: "Holiday Fair",
+          venue: "Hall B",
+          day: "2026-11-26",
+          ages: "Middle schoolers",
+        }),
+        ev({
+          slug: "grownups",
+          title: "Winter Fair",
+          venue: "Hall C",
+          day: "2026-11-26",
+          ages: "Adults",
+        }),
+      ],
+      w,
+      now,
+    );
+    expect(r.left).toEqual(
+      expect.arrayContaining([
+        'teen-night: "Teen Movie Night" is for teens or grown-ups',
+        expect.stringMatching(/^unread: printed ages/),
+        expect.stringMatching(/^grownups: printed ages "Adults"/),
+      ]),
+    );
+  });
+
+  it("short in Bend: the towns next door fill in, Spanish-language and library regulars last", () => {
+    const rows = [
+      ev({
+        slug: "bend-show",
+        title: "Holiday Show",
+        venue: "Tower Theatre",
+        day: "2026-11-25",
+      }),
+      ev({
+        slug: "bend-parade",
+        title: "Lights Parade",
+        venue: "Drake Park",
+        day: "2026-11-27",
+      }),
+      ev({
+        slug: "redmond-fri",
+        title: "Tree Lighting",
+        venue: "Centennial Park",
+        day: "2026-11-27",
+        town: "Redmond",
+      }),
+      ev({
+        slug: "sisters-sat",
+        title: "Holiday Market",
+        venue: "Fir Street Park",
+        day: "2026-11-28",
+        town: "Sisters",
+      }),
+      ev({
+        slug: "cuentos",
+        title: "Cuentacuentos en español",
+        day: "2026-11-26",
+      }),
+      ev({ slug: "story-time", title: "Family Story Time", day: "2026-11-26" }),
+      ev({ slug: "baby-story", title: "Baby Story Time", day: "2026-11-27" }),
+      ev({
+        slug: "crafternoon",
+        title: "Crafternoon",
+        venue: "East Bend Library",
+        day: "2026-11-28",
+      }),
+    ];
+    const got = pickWeekEvents(rows, w, now).events.map((e) => e.slug);
+    // 2 Bend, 2 next door, then 2 library regulars (the cap) to reach 6.
+    expect(got).toHaveLength(6);
+    for (const s of ["bend-show", "bend-parade", "redmond-fri", "sisters-sat"])
+      expect(got).toContain(s);
+    expect(got).not.toContain("cuentos");
+    expect(got.filter((s) => /story|crafternoon/.test(s))).toHaveLength(2);
   });
 
   it("credits the host, and lists the other days it repeats", () => {
@@ -678,7 +858,8 @@ describe("the roundup caption's own words", () => {
         e("Downtown Library", "Bend", "Free"),
         e("Pine Nursery Park", "Bend", null, ["Ages 2 to 5"]),
       ]),
-    ).toBe("Two events, all in Bend, for ages 2 to 10. One is free.");
+      // One free of several says nothing good: no line.
+    ).toBe("Two events, all in Bend, for ages 2 to 10.");
     expect(
       eventsIntro([
         e("Redmond Library", "Redmond", "Free"),
@@ -871,6 +1052,18 @@ describe("composeEventsWeek", () => {
     expect(r.left).toContain("odd: printed cost we can't show");
   });
 
+  it('says "in Bend" only when every event is in Bend', async () => {
+    const { composeEventsWeek } = await import("./compose");
+    const pick = pickWeekEvents(rows, w, now);
+    const bend = pick.events.map((e) => ({ ...e, town: "Bend" }));
+    const head = composeEventsWeek(bend, w, false).slides[0];
+    expect(head).toMatchObject({
+      t: "headline",
+      words: "Family events this week in Bend",
+      sub: [],
+    });
+  });
+
   it("a fixed headline naming no event, one equal slide per event, the details close", async () => {
     const { composeEventsWeek } = await import("./compose");
     const pick = pickWeekEvents(rows, w, now);
@@ -887,7 +1080,7 @@ describe("composeEventsWeek", () => {
     const head = spec.slides[0];
     expect(head).toMatchObject({
       t: "headline",
-      words: "Family events this week in Central Oregon",
+      words: "Family events this week in and around Bend",
       kicker: "Tue, Nov 24 to Mon, Nov 30",
       sub: ["Bend", "Redmond", "Sisters", "La Pine"],
     });
@@ -1139,7 +1332,12 @@ describe("the roundup: ages, venues and hosts", () => {
     const r = pickWeekEvents(
       [
         ...base,
-        ev({ slug: "tweens", day: "2026-11-29", ages: "Ages 10 to 18" }),
+        ev({
+          slug: "ten-up",
+          venue: "The Pavilion",
+          day: "2026-11-29",
+          ages: "Ages 10 to 18",
+        }),
         ev({ slug: "middle", day: "2026-11-29", ages: "Ages 11 to 14" }),
         ev({ slug: "grades", day: "2026-11-29", ages: "Grades 6-12" }),
         ev({ slug: "teens", day: "2026-11-29", ages: "Teens 13 to 17" }),
@@ -1148,11 +1346,11 @@ describe("the roundup: ages, venues and hosts", () => {
       now,
     );
     const slugs = r.events.map((e) => e.slug);
-    expect(slugs).toContain("tweens");
+    expect(slugs).toContain("ten-up");
     expect(slugs).not.toContain("middle");
     expect(slugs).not.toContain("grades");
     expect(slugs).not.toContain("teens");
-    expect(r.events.find((e) => e.slug === "tweens")!.ages).toEqual([
+    expect(r.events.find((e) => e.slug === "ten-up")!.ages).toEqual([
       "Ages 10 to 18",
     ]);
     expect(r.events.find((e) => e.slug === "a")!.ages).toEqual(["Ages 3 to 6"]);
@@ -1188,7 +1386,7 @@ describe("the roundup: ages, venues and hosts", () => {
     const rows = [
       ...base,
       ...adult.map((venue, i) =>
-        ev({ slug: `adult-${i}`, day: "2026-11-29", venue }),
+        ev({ slug: `venue-${i}`, day: "2026-11-29", venue }),
       ),
       ev({
         slug: "hosted",

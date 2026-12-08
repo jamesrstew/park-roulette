@@ -13,6 +13,7 @@ import {
 import { ALL_AGES } from "@/lib/events/ages";
 import { checkShort, FIRST_PERSON, MONEY } from "@/lib/events/short";
 import { DESC_MAX, firstSentence, LOGISTICS } from "@/lib/events/short-what";
+import { type Curatable, curate, priceOf } from "@/lib/events/curate";
 import { listed } from "@/lib/events/state";
 import { addDays, weekdayOf } from "@/lib/news/time";
 import {
@@ -27,6 +28,7 @@ import {
   DATED_LEAD_HOURS,
   EVENTS_MAX,
   EVENTS_MIN,
+  EVENTS_TARGET,
   type PostSpec,
 } from "./model";
 import { eventFit } from "@/components/social/fit";
@@ -43,11 +45,13 @@ const OPEN_TOP = 99;
  * The window runs from the post plus 12 hours (the dated-lead rule) to the
  * end of the following Monday. An event counts only when it's on the
  * listing (confirmed, a kids' event, inside the 60-day horizon), its date
- * is scheduled, and it prints a start time and ages. Its price chip shows
- * only when the page prints a cost (costChip); with none, no price at all,
- * never "free" or "check the page". One slide per
- * event (its first date in the window). At least 4, or the week is
- * skipped; at most 8, spread across towns and days. Ordered by date.
+ * is scheduled, and it prints a start time. Its ages chip shows only the
+ * printed ages, and its price chip only a printed cost (costChip); with
+ * none, no chip at all, never "all ages", "free" or "check the page". One
+ * slide per event (its first date in the window). At least 4, or the week
+ * is skipped; at most 8, picked by lib/events/curate.ts (Bend first,
+ * English first, holidays, shows and one-offs over weekly regulars, at
+ * most 2 library events). Ordered by date.
  */
 
 const DAYS3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -156,21 +160,48 @@ export function ageChips(
   return [lo === hi ? `Age ${lo}` : `Ages ${lo} to ${hi}`];
 }
 
-/** Printed ages a family roundup takes: kids, youngest 10 or under, not teen-only. */
+/**
+ * The ages chip a family roundup prints: kids, youngest 10 or under, not
+ * teen-only. A kids' event whose page prints no ages (or none that read
+ * as one range) still goes, with no ages chip: never a guessed one.
+ * Requiring printed ages left out nearly every holiday show and festival
+ * (their pages rarely print ages) and kept the library programs (James,
+ * 2026-12-08).
+ */
 export function roundupAges(
   ages:
     | { tags: readonly string[]; kids: boolean; range: [number, number] | null }
     | null
     | undefined,
 ): { chips: string[] } | { why: string } {
-  if (!ages || !ages.tags.length) return { why: "no printed ages" };
-  if (ages.kids === false) return { why: "not a kids' event" };
+  if (ages?.kids === false) return { why: "not a kids' event" };
+  if (!ages || !ages.tags.length) return { chips: [] };
   if (ages.range && ages.range[0] > ROUNDUP_MAX_YOUNGEST)
     return {
       why: `youngest age ${ages.range[0]} (a family roundup needs ${ROUNDUP_MAX_YOUNGEST} or under)`,
     };
-  const chips = ageChips(ages.tags, ages.range);
-  return chips ? { chips } : { why: "no printed age range" };
+  return { chips: ageChips(ages.tags, ages.range) ?? [] };
+}
+
+/** Words that say an event is for teens or grown-ups, not little kids. */
+const OLDER =
+  /\b(teens?|tweens?|adults?( only)?|high school(ers)?|middle school(ers)?|grown-?ups only|21\+|18\+)\b/i;
+
+/**
+ * An event no ages chip can save: printed ages we couldn't read ("Teens",
+ * "Middle schoolers" read as no range), or a title or age line for teens
+ * or grown-ups. With no ages printed at all, it may go (no chip).
+ */
+export function olderCrowd(
+  e: Pick<EventRow["data"], "title" | "ages" | "ages_text">,
+): string | null {
+  if (OLDER.test(e.title)) return `"${e.title}" is for teens or grown-ups`;
+  const printed = e.ages_text?.trim();
+  if (printed && OLDER.test(printed) && !/\b(all ages|famil)/i.test(printed))
+    return `printed ages "${printed}" are for teens or grown-ups`;
+  if (printed && !e.ages?.tags.length)
+    return `printed ages we can't read ("${printed}")`;
+  return null;
 }
 
 /** The window: from the slot plus 12 hours to the end of the 7th day (Monday). */
@@ -229,8 +260,17 @@ export function pickWeekEvents(
 ): RoundupPick & { skip: string | null } {
   const left: string[] = [];
   const candidates: (WeekEvent & { at: number })[] = [];
+  const meta = new Map<
+    string,
+    Pick<Curatable, "kind" | "organizer" | "about" | "price">
+  >();
   for (const e of rows) {
     if (!listed(e, now)) continue;
+    const older = olderCrowd(e.data);
+    if (older) {
+      left.push(`${e.slug}: ${older}`);
+      continue;
+    }
     const ages = roundupAges(e.data.ages);
     if ("why" in ages) {
       left.push(`${e.slug}: ${ages.why}`);
@@ -306,51 +346,42 @@ export function pickWeekEvents(
       continue;
     }
     candidates.push(c);
+    meta.set(c.slug, {
+      kind: e.kind,
+      organizer: e.data.organizer?.name,
+      about: `${e.data.what} ${e.data.ages_text ?? ""}`,
+      price: priceOf(e.data.cost),
+    });
   }
   candidates.sort((a, b) => a.at - b.at || a.slug.localeCompare(b.slug));
   if (candidates.length < EVENTS_MIN)
     return {
       events: [],
       left,
-      skip: `Only ${candidates.length} kids' events with printed ages and times this week (${EVENTS_MIN} needed).`,
+      skip: `Only ${candidates.length} kids' events with printed times this week (${EVENTS_MIN} needed).`,
     };
-  // Greedy spread: the next pick is the event whose town and day are least
-  // used so far; the earlier start breaks ties. Bend (where most readers
-  // live) counts half, so it keeps about half the slides when it has the
-  // events, and the other towns still each get in.
-  const chosen: typeof candidates = [];
-  const pool = [...candidates];
-  const towns = new Map<string, number>();
-  const days = new Map<string, number>();
-  // The same program at another branch ("Family Story Time" in four
-  // towns) reads as one slide repeated: each repeat costs two.
-  const titles = new Map<string, number>();
-  const titleKey = (t: string) =>
-    t
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  while (chosen.length < EVENTS_MAX && pool.length) {
-    let best = 0;
-    let bestScore = Infinity;
-    pool.forEach((c, i) => {
-      const t = towns.get(c.town) ?? 0;
-      const score =
-        (c.town === "Bend" ? t / 2 : t) +
-        (days.get(c.day) ?? 0) +
-        2 * (titles.get(titleKey(c.title)) ?? 0);
-      if (score < bestScore) {
-        best = i;
-        bestScore = score;
-      }
-    });
-    const [c] = pool.splice(best, 1);
-    chosen.push(c);
-    towns.set(c.town, (towns.get(c.town) ?? 0) + 1);
-    days.set(c.day, (days.get(c.day) ?? 0) + 1);
-    titles.set(titleKey(c.title), (titles.get(titleKey(c.title)) ?? 0) + 1);
-  }
-  for (const c of pool) left.push(`${c.slug}: over ${EVENTS_MAX} (spread)`);
+  const cur = curate(
+    candidates,
+    (c) => ({
+      ...meta.get(c.slug)!,
+      title: c.title,
+      venue: c.venue,
+      town: c.town,
+      day: c.day,
+      at: `${c.day}${c.start}`,
+    }),
+    // One slide a venue: eight slides, eight places.
+    { max: EVENTS_MAX, target: EVENTS_TARGET, min: EVENTS_MIN, venueCap: 1 },
+  );
+  for (const { item, why } of cur.left) left.push(`${item.slug}: ${why}`);
+  const chosen = cur.picks;
+  // Curation keeps one per program, so it can come up short of 4.
+  if (chosen.length < EVENTS_MIN)
+    return {
+      events: [],
+      left,
+      skip: `Only ${chosen.length} different kids' programs with printed times this week (${EVENTS_MIN} needed).`,
+    };
   chosen.sort((a, b) => a.at - b.at || a.slug.localeCompare(b.slug));
   return {
     events: chosen.map((c) => {

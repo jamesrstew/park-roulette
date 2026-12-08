@@ -1,8 +1,10 @@
+import { curate, priceOf } from "@/lib/events/curate";
 import { type EventRow, titleStem, venueKey } from "@/lib/events/model";
 import {
   eventChips,
   eventIcons,
   listEligible,
+  type RankedEvent,
   scheduledDays,
   weekOfWeekend,
 } from "./events";
@@ -50,8 +52,6 @@ export type ListEvent = {
   /** Its first weekend day and start ("2026-12-0510:30"), for ordering. */
   firstAt: string;
 };
-
-const TOWN_SLOTS = [/^redmond$/i, /^sisters$/i, /^(sunriver|la pine)$/i];
 
 /**
  * A store's own promotion: its venue or title is a retail store's (still
@@ -111,9 +111,9 @@ export function listIcons(title: string, what: string): string[] {
  * the weekend reel, less events for 13 and up and titles that say
  * canceled, full or grown-ups only), then a store's promotion or a Friday
  * class before 3 pm after the rest; one per program (a title stem) and
- * one per venue on each page's day. Up to 15 all go; past that, at most 5 weekly
- * regulars and 6 a day, with a place kept for Redmond, Sisters and
- * Sunriver or La Pine when they have one, the rest by rank.
+ * one per venue on each page's day. Then lib/events/curate.ts picks up to
+ * 15: Bend's good events first, other towns only while under 8, English
+ * first, at most 2 library events and 2 at one venue.
  */
 export function listPicks(
   rows: readonly EventRow[],
@@ -154,27 +154,40 @@ export function listPicks(
     return true;
   });
 
-  let chosen = kept;
-  if (kept.length > LIST.maxEvents) {
-    const pick: typeof kept = [];
-    const series = () => pick.filter((e) => e.kind === "series").length;
-    const onDay = (d: string) => pick.filter((e) => dayOf(e.slug) === d).length;
-    const fits = (e: (typeof kept)[number]) =>
-      !pick.includes(e) &&
-      (e.kind !== "series" || series() < LIST.seriesCap) &&
-      onDay(dayOf(e.slug)) < LIST.dayCap;
-    for (const slot of TOWN_SLOTS) {
-      const e = kept.find((x) => slot.test(x.town.trim()) && fits(x));
-      if (e) pick.push(e);
-    }
-    for (const e of kept) {
-      if (pick.length >= LIST.maxEvents) break;
-      if (fits(e)) pick.push(e);
-    }
-    chosen = kept.filter((e) => pick.includes(e));
-  }
+  // Bend first, English first, the real thing over the regular, at most
+  // 2 library events (lib/events/curate.ts); the rank stays the order's.
+  const cur = curate(
+    kept,
+    (e) => ({
+      title: e.title,
+      venue: e.venue,
+      town: e.town,
+      organizer: bySlug.get(e.slug)!.data.organizer?.name,
+      kind: e.kind,
+      day: dayOf(e.slug),
+      at: e.firstAt,
+      demoted: later(e) > 0,
+      price: priceOf(bySlug.get(e.slug)!.data.cost),
+      about: `${bySlug.get(e.slug)!.data.what} ${bySlug.get(e.slug)!.data.ages_text ?? ""}`,
+    }),
+    { max: LIST.maxEvents, target: LIST.target, min: LIST.minEvents },
+  );
+  for (const { item, why } of cur.left) left.push(`${item.slug}: ${why}`);
+  const chosen = kept.filter((e) => cur.picks.includes(e));
+  return { events: listEvents(rows, chosen, o), pool, left };
+}
 
-  const events = chosen.map((e, i): ListEvent => {
+/** The chosen events, in rank order, as the list's items with their raw values. */
+export function listEvents(
+  rows: readonly EventRow[],
+  chosen: readonly RankedEvent[],
+  o: {
+    weekend: { from: string; to: string };
+    parkNames?: ReadonlyMap<string, string>;
+  },
+): ListEvent[] {
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  return chosen.map((e, i): ListEvent => {
     const row = bySlug.get(e.slug)!;
     const c = eventChips(row, o.weekend, o.parkNames);
     return {
@@ -191,7 +204,6 @@ export function listPicks(
       firstAt: e.firstAt,
     };
   });
-  return { events, pool, left };
 }
 
 /**
