@@ -190,9 +190,9 @@ describe("the list's events", () => {
       rows.push(
         ev(`regular-${i}`, { kind: "series", day: SUN, start: `0${i + 1}:00` }),
       );
-    // After 3 pm: a Friday class before then is held back.
+    // 3 pm: a Friday class before then is held back, 7 pm is late.
     for (let i = 0; i < 9; i++)
-      rows.push(ev(`fri-${i}`, { day: FRI, start: `${15 + i}:00` }));
+      rows.push(ev(`fri-${i}`, { day: FRI, start: `15:0${i}` }));
     rows.push(ev("sisters-fair", { town: "Sisters", day: SAT }));
     rows.push(ev("la-pine-sled", { town: "La Pine", day: SUN }));
     const got = picks(rows);
@@ -609,7 +609,7 @@ describe("draftList", () => {
       rows.push(
         ev(`event-${i}`, {
           day: [SAT, SUN][i % 2],
-          start: `1${i % 10}:00`,
+          start: `1${i % 9}:00`,
         }),
       );
     const events = listPicks(rows, { now: THU, weekend: WK }).events;

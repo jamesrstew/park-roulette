@@ -8,7 +8,7 @@ import {
   venueKey,
   whenLine,
 } from "@/lib/events/model";
-import { grade } from "@/lib/events/curate";
+import { grade, priceOf } from "@/lib/events/curate";
 import { type PlanEvent, planEvents } from "@/lib/events/plan-events";
 import { addDays, pacific, weekdayOf } from "@/lib/news/time";
 import { LIST, LIST_MEANING, listDates } from "./list-format";
@@ -323,6 +323,7 @@ export function rankedWeekend(
         venue: e.venue,
         town: e.town,
         organizer: rowOf.get(e.slug)?.data.organizer?.name,
+        price: priceOf(rowOf.get(e.slug)?.data.cost),
         kind: e.kind,
         day: e.firstAt.slice(0, 10),
         at: e.firstAt,

@@ -620,8 +620,8 @@ describe("pickWeekEvents", () => {
       ...Array.from({ length: 6 }, (_, i) =>
         ev({
           slug: `bend-show-${i}`,
-          title: `Holiday Show ${i}`,
-          venue: `Theater ${i}`,
+          title: `Holiday Fair ${i}`,
+          venue: `Hall ${i}`,
           day: "2026-11-25",
           start: `1${i}:00`,
         }),
@@ -789,7 +789,8 @@ describe("the roundup caption's own words", () => {
         e("Downtown Library", "Bend", "Free"),
         e("Pine Nursery Park", "Bend", null, ["Ages 2 to 5"]),
       ]),
-    ).toBe("Two events, all in Bend, for ages 2 to 10. One is free.");
+      // One free of several says nothing good: no line.
+    ).toBe("Two events, all in Bend, for ages 2 to 10.");
     expect(
       eventsIntro([
         e("Redmond Library", "Redmond", "Free"),

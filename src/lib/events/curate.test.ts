@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Curatable, curate, grade, inSpanish } from "./curate";
+import { type Curatable, curate, grade, inSpanish, priceOf } from "./curate";
 
 const e = (o: Partial<Curatable> & { title: string }): Curatable => ({
   venue: "The Pavilion",
@@ -141,5 +141,82 @@ describe("curate", () => {
       "in Spanish (English first)",
       "a library weekly regular (grade -4)",
     ]);
+  });
+});
+
+describe("a parent's list, not a ticket office", () => {
+  it("marks up known free; marks down pricey, late and paid classes", () => {
+    const base = { title: "Lights Parade", kind: "annual" as const };
+    const plain = grade(e(base)).score;
+    expect(grade(e({ ...base, price: { free: true, min: null } })).score).toBe(
+      plain + 1,
+    );
+    expect(grade(e({ ...base, price: { free: false, min: 52.5 } })).score).toBe(
+      plain - 2,
+    );
+    // Monday 7 pm is a school night; Saturday 7 pm only a little late.
+    expect(
+      grade(e({ ...base, day: "2026-12-14", at: "2026-12-1419:00" })).score,
+    ).toBe(plain - 3);
+    expect(
+      grade(e({ ...base, day: "2026-12-12", at: "2026-12-1219:00" })).score,
+    ).toBe(plain - 1);
+    expect(
+      grade(
+        e({
+          title: "Hydro Dipping Ornaments Playshop",
+          price: { free: false, min: 50 },
+        }),
+      ).good,
+    ).toBe(false);
+  });
+
+  it("reads prices from the stored cost", () => {
+    expect(priceOf(null)).toBeNull();
+    expect(priceOf({ free: true, prices: [] })).toEqual({
+      free: true,
+      min: null,
+    });
+    expect(
+      priceOf({ free: false, prices: [{ amount: 52.5 }, { amount: 91.5 }] }),
+    ).toEqual({ free: false, min: 52.5 });
+  });
+
+  it("one Santa visit, one stage show and one bar venue a list; 2 from a host", () => {
+    const got = curate(
+      [
+        e({
+          title: "SantaLand",
+          venue: "Old Mill District",
+          organizer: "Old Mill",
+        }),
+        e({ title: "Pictures with Santa", venue: "On Tap" }),
+        e({ title: "Broadway in Bend", venue: "Tower Theatre" }),
+        e({
+          title: "Big Bend Christmas Show",
+          venue: "Cascades Theatrical Company",
+        }),
+        e({ title: "Kid's Movie Night", venue: "Ballers & Brews" }),
+        e({ title: "Holiday Market", venue: "Bevel Brewing Lot" }),
+        e({ title: "Carolers", venue: "The Plaza", organizer: "Old Mill" }),
+        e({
+          title: "Paddle Parade",
+          venue: "The Creek",
+          organizer: "Old Mill",
+        }),
+      ],
+      (x) => x,
+      { max: 8, target: 6, min: 4 },
+    );
+    const titles = got.picks.map((x) => x.title);
+    expect(titles.filter((t) => /santa/i.test(t))).toHaveLength(1);
+    expect(
+      titles.filter((t) => /broadway|christmas show/i.test(t)),
+    ).toHaveLength(1);
+    expect(titles.filter((t) => /movie|market/i.test(t))).toHaveLength(1);
+    expect(
+      got.picks.filter((x) => x.organizer === "Old Mill").length,
+    ).toBeLessThanOrEqual(2);
+    expect(got.left.map((x) => x.why)).toContain("one Santa visit a list");
   });
 });

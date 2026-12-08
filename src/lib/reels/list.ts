@@ -1,4 +1,4 @@
-import { curate } from "@/lib/events/curate";
+import { curate, priceOf } from "@/lib/events/curate";
 import { type EventRow, titleStem, venueKey } from "@/lib/events/model";
 import {
   eventChips,
@@ -167,6 +167,7 @@ export function listPicks(
       day: dayOf(e.slug),
       at: e.firstAt,
       demoted: later(e) > 0,
+      price: priceOf(bySlug.get(e.slug)!.data.cost),
     }),
     { max: LIST.maxEvents, target: LIST.target, min: LIST.minEvents },
   );

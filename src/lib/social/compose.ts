@@ -743,8 +743,10 @@ export function eventsIntro(
         : ` in ${andList(towns)}`;
   const ages = agesClause(events);
   const free = events.filter((e) => e.cost === "Free").length;
+  // "One is free" reads as "the rest cost money" (most just print no
+  // price): a count only when it says something good.
   const freeLine =
-    free === 0
+    free === 0 || (free === 1 && n > 1)
       ? ""
       : free === n
         ? n === 2

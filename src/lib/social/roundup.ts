@@ -13,7 +13,7 @@ import {
 import { ALL_AGES } from "@/lib/events/ages";
 import { checkShort, FIRST_PERSON, MONEY } from "@/lib/events/short";
 import { DESC_MAX, firstSentence, LOGISTICS } from "@/lib/events/short-what";
-import { type Curatable, curate } from "@/lib/events/curate";
+import { type Curatable, curate, priceOf } from "@/lib/events/curate";
 import { listed } from "@/lib/events/state";
 import { addDays, weekdayOf } from "@/lib/news/time";
 import {
@@ -239,7 +239,10 @@ export function pickWeekEvents(
 ): RoundupPick & { skip: string | null } {
   const left: string[] = [];
   const candidates: (WeekEvent & { at: number })[] = [];
-  const meta = new Map<string, Pick<Curatable, "kind" | "organizer">>();
+  const meta = new Map<
+    string,
+    Pick<Curatable, "kind" | "organizer" | "price">
+  >();
   for (const e of rows) {
     if (!listed(e, now)) continue;
     const ages = roundupAges(e.data.ages);
@@ -317,7 +320,11 @@ export function pickWeekEvents(
       continue;
     }
     candidates.push(c);
-    meta.set(c.slug, { kind: e.kind, organizer: e.data.organizer?.name });
+    meta.set(c.slug, {
+      kind: e.kind,
+      organizer: e.data.organizer?.name,
+      price: priceOf(e.data.cost),
+    });
   }
   candidates.sort((a, b) => a.at - b.at || a.slug.localeCompare(b.slug));
   if (candidates.length < EVENTS_MIN)
@@ -336,7 +343,8 @@ export function pickWeekEvents(
       day: c.day,
       at: `${c.day}${c.start}`,
     }),
-    { max: EVENTS_MAX, target: EVENTS_TARGET, min: EVENTS_MIN },
+    // One slide a venue: eight slides, eight places.
+    { max: EVENTS_MAX, target: EVENTS_TARGET, min: EVENTS_MIN, venueCap: 1 },
   );
   for (const { item, why } of cur.left) left.push(`${item.slug}: ${why}`);
   const chosen = cur.picks;

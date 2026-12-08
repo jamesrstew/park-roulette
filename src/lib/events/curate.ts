@@ -18,9 +18,15 @@ import { titleStem } from "./model";
  *    or one-off date, over a weekly regular (a series that isn't
  *    special), and a library program is marked down. "Good" is a grade
  *    above zero: a library story time never is.
- *  - **No pile-ups.** At most 2 library events, at most 2 at one venue,
- *    and one per program (a title stem: Family Story Time at four
- *    branches is one program). These give way only to reach the minimum.
+ *  - **A parent's list, not a ticket office** (the UX review, same day):
+ *    a known-free event is marked up; one over $30 a person, an evening
+ *    start at 7 pm or later (worse on a school night) and a paid class are
+ *    marked down.
+ *  - **No pile-ups.** At most 2 library events, at most 2 (the roundup:
+ *    1) at one venue, 2 from one host, one per program (a title stem:
+ *    Family Story Time at four branches is one program) and one per theme
+ *    (a Santa visit, a stage show, a bar or brewery venue). These give way
+ *    only to reach the minimum.
  */
 
 export type Curatable = {
@@ -35,6 +41,8 @@ export type Curatable = {
   day: string;
   /** A sortable start ("2026-12-1210:30"), the earlier first among equals. */
   at: string;
+  /** What the page prints: known free, and the lowest price over $0. */
+  price?: { free: boolean; min: number | null } | null;
   /**
    * A caller's own reason to hold it back (the list reel's store
    * promotions and Friday classes before 3 pm): never good.
@@ -47,6 +55,37 @@ const SPECIAL =
   /\b(santa(land)?|christmas|holidays?|hanukkah|menorah|kwanzaa|solstice|winter|snow|lights?|lighting|lantern|parade|festival|fest|carol(s|ers|ing)?|nutcracker|scrooge|grinch|gingerbread|ornaments?|new year'?s?|halloween|pumpkins?|easter|egg hunt|thanksgiving|valentine'?s?|fireworks|show|concert|musical|theat(er|re)|broadway|circus|movie|film|museum|zoo|open house|fair|market|celebration|birthday|sleigh|rodeo)\b/i;
 
 const LIBRARY = /\blibrar(y|ies)\b/i;
+
+/** One of each in a list: two Santa visits or two stage shows read as one. */
+const THEMES: [string, RegExp][] = [
+  ["Santa visit", /\b(santa(land)?|sleigh|north pole)\b/i],
+  [
+    "stage show",
+    /\b(nutcracker|ballet|symphony|broadway|concert|musical|theat(er|re|rical))\b/i,
+  ],
+  [
+    "bar venue",
+    /\b(brew(s|ing|ery|pub)?|tap ?(room|house)|on tap|pub|saloon|bar|cidery|distillery)\b/i,
+  ],
+];
+
+/** A class you pay to sign up for (a $30 playshop is no community event). */
+const CLASS = /\b(playshop|workshop|class|camp|lessons?)\b/i;
+
+/** The lowest price over $0 and whether the page says it's free. */
+export function priceOf(
+  cost:
+    | { free?: boolean; prices?: readonly { amount: number }[] }
+    | null
+    | undefined,
+): { free: boolean; min: number | null } | null {
+  if (!cost) return null;
+  const paid = (cost.prices ?? []).map((p) => p.amount).filter((a) => a > 0);
+  return {
+    free: !!cost.free && !paid.length,
+    min: paid.length ? Math.min(...paid) : null,
+  };
+}
 
 /** Spanish-language markers ("en español", "(Spanish)", "in Spanish"). */
 const SPANISH_MARK =
@@ -102,6 +141,8 @@ export type Grade = {
   special: boolean;
   /** A weekly regular: a series that isn't special. */
   regular: boolean;
+  /** Its themes (one of each in a list). */
+  themes: string[];
   score: number;
   good: boolean;
 };
@@ -110,11 +151,21 @@ export function grade(e: Curatable): Grade {
   const special = SPECIAL.test(`${e.title} ${e.venue}`);
   const library = atLibrary(e);
   const regular = e.kind === "series" && !special;
+  const start = e.at.slice(10);
+  // Sunday (0) to Thursday (4): a school night.
+  const wd = new Date(`${e.day}T12:00:00Z`).getUTCDay();
+  const late = start >= "19:00" ? (wd <= 4 ? 3 : 1) : 0;
+  const pricey = (e.price?.min ?? 0) > 30;
+  const paidClass = CLASS.test(e.title) && (e.price?.min ?? 0) >= 30;
   const score =
     (special ? 3 : 0) +
-    (e.kind === "annual" ? 2 : e.kind === "one_off" ? 1 : 0) -
+    (e.kind === "annual" ? 2 : e.kind === "one_off" ? 1 : 0) +
+    (e.price?.free ? 1 : 0) -
     (regular ? 2 : 0) -
     (library ? 2 : 0) -
+    late -
+    (pricey ? 2 : 0) -
+    (paidClass ? 2 : 0) -
     (e.demoted ? 3 : 0);
   const english = !inSpanish(e.title);
   return {
@@ -123,6 +174,9 @@ export function grade(e: Curatable): Grade {
     library,
     special,
     regular,
+    themes: THEMES.filter(([, re]) => re.test(`${e.title} ${e.venue}`)).map(
+      ([name]) => name,
+    ),
     score,
     good: english && score > 0 && !e.demoted,
   };
@@ -141,6 +195,7 @@ const lowWhy = (g: Grade) =>
 export const CURATE = {
   libraryCap: 2,
   venueCap: 2,
+  hostCap: 2,
 };
 
 /**
@@ -152,20 +207,37 @@ export const CURATE = {
 export function curate<T>(
   items: readonly T[],
   view: (t: T) => Curatable,
-  o: { max: number; target: number; min: number },
+  o: { max: number; target: number; min: number; venueCap?: number },
 ): { picks: T[]; left: { item: T; why: string }[] } {
+  const venueCap = o.venueCap ?? CURATE.venueCap;
   const all = items.map((item, i) => {
     const v = view(item);
-    return { item, i, v, g: grade(v), venue: v.venue.toLowerCase() };
+    return {
+      item,
+      i,
+      v,
+      g: grade(v),
+      venue: v.venue.toLowerCase(),
+      host: (v.organizer ?? "").toLowerCase(),
+    };
   });
   type C = (typeof all)[number];
   const picks: C[] = [];
   const has = (c: C) => picks.includes(c);
   const count = (f: (p: C) => boolean) => picks.filter(f).length;
   const stems = () => new Set(picks.map((p) => titleStem(p.v.title)));
-  const capped = (c: C) =>
-    (c.g.library && count((p) => p.g.library) >= CURATE.libraryCap) ||
-    count((p) => p.venue === c.venue) >= CURATE.venueCap;
+  /** The cap it would break, or null. */
+  const capOf = (c: C): string | null =>
+    c.g.library && count((p) => p.g.library) >= CURATE.libraryCap
+      ? `library cap (${CURATE.libraryCap})`
+      : count((p) => p.venue === c.venue) >= venueCap
+        ? `venue cap (${venueCap})`
+        : c.host && count((p) => p.host === c.host) >= CURATE.hostCap
+          ? `host cap (${CURATE.hostCap})`
+          : (c.g.themes
+              .filter((t) => picks.some((p) => p.g.themes.includes(t)))
+              .map((t) => `one ${t} a list`)[0] ?? null);
+  const capped = (c: C) => capOf(c) !== null;
   // Best first: a higher grade, then the day with fewer picks so far
   // (spread), then the earlier start, then the order given.
   const best = (pool: C[]) =>
@@ -215,9 +287,7 @@ export function curate<T>(
           : c.g.area !== "bend" && c.g.good
             ? `${c.v.town} (Bend first; Bend had enough)`
             : capped(c)
-              ? c.g.library && count((p) => p.g.library) >= CURATE.libraryCap
-                ? `library cap (${CURATE.libraryCap})`
-                : `venue cap (${CURATE.venueCap})`
+              ? capOf(c)!
               : c.g.good
                 ? `over ${o.max}`
                 : `${c.g.area === "bend" ? "" : `${c.v.town}, `}${lowWhy(c.g)} (grade ${c.g.score})`,
