@@ -295,6 +295,13 @@
       "when": 1796575534115,
       "tag": "0041_bend_news",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796909182806,
+      "tag": "0042_suggestion_checked_at",
+      "breakpoints": true
     }
   ]
 }

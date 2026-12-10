@@ -38,7 +38,7 @@ import { type PlanLesson, planLessons } from "./lessons-store";
 import { blockedAccounts, blockedIds, takenDown } from "./takedowns";
 import { igCooling } from "./universe";
 import { SUGGESTION_SENDERS, withSuggestionsFirst } from "./suggest";
-import { suggestedCandidates } from "./suggestions";
+import { SUGGESTIONS_DEADLINE_MS, suggestedCandidates } from "./suggestions";
 import { allEvents } from "@/lib/events/store";
 import { planEvents } from "@/lib/events/plan-events";
 import { eventDomains } from "@/lib/events/validate";
@@ -96,11 +96,15 @@ async function lessonsForPlan(now: Date): Promise<PlanLesson[]> {
   }
 }
 
+/** Suggestions finish by this long into the plan (the route allows 60 s). */
+const PLAN_SUGGESTIONS_BY_MS = 45_000;
+
 async function buildPlan(
   issueDate: string,
   now: Date,
   picks: string[],
 ): Promise<Plan> {
+  const started = Date.now();
   const [parks, history, since, forecast, alerts, air, onInstagram] =
     await Promise.all([
       loadParks(),
@@ -133,17 +137,22 @@ async function buildPlan(
   // from what the daily DM run stored (the plan never reads the inbox),
   // after the regular discovery (so they don't share its Meta budget),
   // and bounded by their own deadline: the plan never waits on them.
-  const suggested = await suggestedCandidates({ now, history, cooling }).catch(
-    (e) => {
-      console.error("[news] suggestions failed", (e as Error)?.message);
-      return {
-        candidates: [],
-        report: [],
-        status: "api_error" as const,
-        unparsed: 0,
-      };
-    },
-  );
+  // What's left of the route's 60 seconds, leaving 15 for the rest.
+  const left = started + PLAN_SUGGESTIONS_BY_MS - Date.now();
+  const suggested = await suggestedCandidates({
+    now,
+    history,
+    cooling,
+    deadlineMs: Math.max(3_000, Math.min(SUGGESTIONS_DEADLINE_MS, left)),
+  }).catch((e) => {
+    console.error("[news] suggestions failed", (e as Error)?.message);
+    return {
+      candidates: [],
+      report: [],
+      status: "api_error" as const,
+      unparsed: 0,
+    };
+  });
   const instagram = withSuggestionsFirst(suggested.candidates, ig.candidates);
   const wkEnd = weekendOf(issueDate);
   // The next 14 days of stored events: the writer picks outings from

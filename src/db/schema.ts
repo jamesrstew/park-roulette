@@ -756,6 +756,8 @@ export const newsIgSuggestions = pgTable(
     usedIssueDate: date("used_issue_date"),
     /** The daily run's last try at its account and media id (oldest first). */
     resolveTriedAt: timestamp("resolve_tried_at", { withTimezone: true }),
+    /** A plan's last check of it: plans check the least recent first. */
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
