@@ -1099,7 +1099,8 @@ describe("composeEventsWeek", () => {
     expect(spec.caption).not.toMatch(/\b(i|me|my)\b/i);
     const lines = spec.caption!.split("\n");
     expect(lines[2]).toBe(
-      "Four events in Bend, Redmond, Sisters and La Pine, for ages 3 to 6. All are free.",
+      // The save prompt rides the intro, the first thing "more" shows.
+      "Four events in Bend, Redmond, Sisters and La Pine, for ages 3 to 6. All are free. Save this for the week.",
     );
     // Day headings, then one line per event, with where (venues differ).
     expect(lines).toContain("Wednesday, Nov 25");
