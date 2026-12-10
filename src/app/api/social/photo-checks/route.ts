@@ -5,10 +5,10 @@ import { PhotoCheckInput } from "@/lib/social/model";
 import { savePhotoChecks } from "@/lib/social/store";
 
 /**
- * The automated child-safety check (decision 10): the routine looks at
- * each photo with the vision model and reports, per photo URL and the
- * sha256 of the bytes it looked at, "clear" (no person visible), "people"
- * or "unsure". Only "clear" lets a photo into a post, and only while the
+ * The automated child-safety check: the routine looks at each photo with
+ * the vision model and reports, per photo URL and the sha256 of the bytes
+ * it looked at, "clear" (no one recognizable), "people" (someone could be
+ * recognized) or "unsure". Only "clear" lets a photo into a post, and only while the
  * file still hashes the same; anything else gets the crayon park card.
  * Photos we don't use (not a catalog park photo or a sent issue's) are
  * refused. A clear draws only with `look: "graded-full-quarters"` and the

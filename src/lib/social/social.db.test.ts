@@ -906,6 +906,68 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(plan).not.toHaveProperty("post_parks");
   });
 
+  it("a flag from the old any-person rule comes back for a look, and a clear replaces it", async () => {
+    // Flagged at both sizes before December 10, 2026.
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_PHOTO}', '${"a".repeat(64)}', 'unsure', '2026-11-21'),
+             ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people', '2026-11-20')`);
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check[0].src).toBe(LARKSPUR_PHOTO);
+    // Same bytes, looked at again under the new rule.
+    const r = await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "clear" },
+    ]);
+    expect(r.saved).toBe(1);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
+      sha256: "a".repeat(64),
+    });
+    // A flag under the new rule is still for good.
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "people" },
+    ]);
+    const again = await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "clear" },
+    ]);
+    expect(again.saved).toBe(0);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+  });
+
+  it("an old flag replaced by a clear without the graded receipt doesn't draw", async () => {
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at, method)
+      values ('${LARKSPUR_PHOTO}', '${"a".repeat(64)}', 'people', '2026-12-07', 'graded')`);
+    const r = await store.savePhotoChecks(
+      [{ src: LARKSPUR_PHOTO, sha256: "a".repeat(64), verdict: "clear" }],
+      "graded-full-quarters",
+    );
+    expect(r.not_drawing.map((x) => x.src)).toEqual([LARKSPUR_PHOTO]);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check.map((p) => p.src)).toContain(LARKSPUR_PHOTO);
+  });
+
+  it("an old flag on the email's copy holds a cleared full size until a new look", async () => {
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    await q(`update social_photo_checks set checked_at = '2026-12-07'`);
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people', '2026-11-20')`);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
+    const { verdictsFor } = await import("./echo");
+    expect(
+      (await verdictsFor([LARKSPUR_PHOTO])).flagged.has(LARKSPUR_PHOTO),
+    ).toBe(true);
+    // Offered again, though it has a clear.
+    const plan = await store.socialPlan(SUNDAY, WEEK);
+    expect(plan.photos_to_check[0].src).toBe(LARKSPUR_PHOTO);
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    expect(await store.checkedPhoto("larkspur-park-bend")).toMatchObject({
+      sha256: "d".repeat(64),
+    });
+  });
+
   it("checks the file Instagram draws: the full size, a batch a week, never one flagged at any size", async () => {
     const { CATALOG, socialPhoto } = await import("@/lib/news/catalog");
     const full = CATALOG.parks.flatMap((p) =>
@@ -1241,7 +1303,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     });
   });
 
-  it("a clear from before the full-size look never draws, and its photo is offered again; an old flag still counts", async () => {
+  it("a clear from before the full-size look never draws, and its photo is offered again; a flag on another size counts", async () => {
     const before = "2026-11-20T12:00:00Z";
     // A look by the old routine (no method): it doesn't draw.
     await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
@@ -1252,9 +1314,10 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await sendIssue();
     expect(await store.ensureCodePost("teaser", THU)).toBe("made");
     expect(drawn.at(-1)!.every((p) => p === null)).toBe(true);
-    // An old "people" on the email's copy still keeps every size out.
-    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
-      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people', '${before}')`);
+    // A "people" on the email's copy (under the current rule) keeps every
+    // size out.
+    await q(`insert into social_photo_checks (src, sha256, verdict)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people')`);
     plan = await store.socialPlan(SUNDAY, WEEK);
     expect(plan.photos_to_check.map((p) => p.src)).not.toContain(
       LARKSPUR_PHOTO,
