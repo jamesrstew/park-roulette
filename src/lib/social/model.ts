@@ -180,13 +180,14 @@ export const COPY = {
   bio: "Link in bio.",
   thursday: "Every Thursday: the weekend forecast and one easy plan.",
   /**
-   * The captions' closing line, in our voice (the slides keep `thursday`):
+   * The captions' closing line, in our voice (the slides keep `thursday`, but the roundup's says its own):
    * one parent to another, as the Thursday email talks. One per post type,
    * so it doesn't read the same four days a week.
    */
   captionClose: {
+    // The roundup's last slide says it too, word for word.
     events_week:
-      "Every Thursday we send the weekend forecast and one good plan. It's free.",
+      "A free email every Thursday: the weekend forecast and one good plan.",
     unpack:
       "Our free Thursday email has the weekend forecast and one plan we picked.",
     at_home:
@@ -229,6 +230,8 @@ export const COPY = {
   eventsDetails: "Details and more at parkroulette.quest/events",
   eventsDetailsLine: "Details and more at",
   eventsUrl: "parkroulette.quest/events",
+  /** The roundup's button: the bio page opens on the signup. */
+  eventsBio: "Sign up: link in bio",
   eventsFine:
     "Each event is run by its host. Check times and prices before you go.",
   /** The label over an idea's payoff, on the slide and in the caption. */
@@ -700,6 +703,8 @@ export type SlideSpec =
       host: string | null;
       /** "Also Thu, Sat" when it repeats in the window. */
       also: string | null;
+      /** The day's place in the week (1 = first day): one color a day. */
+      tone?: number;
     }
   | {
       /**

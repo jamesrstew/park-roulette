@@ -1052,6 +1052,19 @@ describe("composeEventsWeek", () => {
     expect(r.left).toContain("odd: printed cost we can't show");
   });
 
+  it("one crayon a day: a day's events share a tone", async () => {
+    const { composeEventsWeek } = await import("./compose");
+    const [a, b, c] = pickWeekEvents(rows, w, now).events;
+    const spec = composeEventsWeek(
+      [a, { ...b, day: a.day, date: a.date }, { ...c, day: "2099-01-01" }],
+      w,
+      false,
+    );
+    expect(
+      spec.slides.flatMap((s) => (s.t === "event" ? [s.tone] : [])),
+    ).toEqual([1, 1, 2]);
+  });
+
   it('says "in Bend" only when every event is in Bend', async () => {
     const { composeEventsWeek } = await import("./compose");
     const pick = pickWeekEvents(rows, w, now);

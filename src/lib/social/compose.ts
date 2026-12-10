@@ -813,6 +813,7 @@ export function composeEventsWeek(
   const mentions = mentionLines("events_week", tags);
   const cta = ctaLine(dms, "events_week");
   const allBend = events.every((e) => e.town === "Bend");
+  const days = [...new Set(events.map((e) => e.day))];
   const headline = allBend ? COPY.eventsHeadline : COPY.eventsHeadlineAround;
   // One body and one title size for the whole carousel, so its slides
   // read as a set: the largest that fit every slide.
@@ -860,14 +861,15 @@ export function composeEventsWeek(
       cost: e.cost,
       host: e.host,
       also: e.also,
+      tone: days.indexOf(e.day) + 1,
     })),
     {
       t: "cta",
       line: COPY.eventsDetailsLine,
       url: COPY.eventsUrl,
-      sub: COPY.thursday,
+      sub: COPY.captionClose.events_week,
       fine: COPY.eventsFine,
-      cta,
+      cta: COPY.eventsBio,
       icon: "calendar",
     },
   ];
