@@ -1,0 +1,1 @@
+ALTER TABLE "news_ig_suggestions" ADD COLUMN "checked_at" timestamp with time zone;

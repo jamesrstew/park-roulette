@@ -303,6 +303,8 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     const r = await plan([], new Set(), 250);
     expect(Date.now() - t).toBeLessThan(380);
     expect(r.status).toBe("timeout");
+    // The checks still in flight land before the next test's rows exist.
+    await new Promise((res) => setTimeout(res, 500));
   });
 
   it("never brings back an account dropped or flagged from the universe", async () => {
@@ -697,6 +699,80 @@ describe.skipIf(!local)("Parents' corner suggestions, against Postgres", () => {
     const r = await plan();
     expect(r.candidates.map((c) => c.id)).toEqual(["111"]);
     expect(calls.some((c) => c.includes("www.instagram.com"))).toBe(false);
+  });
+
+  it("the plan checks at once: two shares that take 200 ms each land in 350", async () => {
+    await q(
+      `insert into news_ig_dm_sync (id, ok_at) values (1, '${NOW.toISOString()}')`,
+    );
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
+      values ('a', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DfT1HFTRyiv/', 'DfT1HFTRyiv', '${ago(1).toISOString()}', 'lukedonkin', '222'),
+             ('b', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(20).toISOString()}', 'corporate.bro', '111')`);
+    discoveryDelay = 200;
+    // One at a time would take 400 and run out.
+    const r = await plan([], new Set(), 350);
+    expect(r.status).toBe("ok");
+    expect(r.report.map((x) => x.account)).toEqual([
+      "lukedonkin",
+      "corporate.bro",
+    ]);
+    const rows = await q(
+      `select checked_at from news_ig_suggestions where checked_at is null`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("the plan takes the least recently checked first, so older shares get their turn", async () => {
+    await q(
+      `insert into news_ig_dm_sync (id, ok_at) values (1, '${NOW.toISOString()}')`,
+    );
+    // The newest share, checked last week; five older ones never checked.
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id, checked_at)
+      values ('checked', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(1).toISOString()}', 'corporate.bro', '111', '${ago(7).toISOString()}')`);
+    for (let i = 0; i < 5; i++)
+      await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
+        values ('n${i}', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(2 + i).toISOString()}', 'corporate.bro', '111')`);
+    // Each check outlasts the plan: only the first 4 ever start.
+    discoveryDelay = 600;
+    const r = await plan([], new Set(), 300);
+    expect(r.status).toBe("timeout");
+    await new Promise((res) => setTimeout(res, 900));
+    const rows = await q(
+      `select message_id from news_ig_suggestions where checked_at > '${ago(1).toISOString()}' order by message_id`,
+    );
+    expect(rows.map((x) => x.message_id)).toEqual(["n0", "n1", "n2", "n3"]);
+  });
+
+  it("a rerun the same day checks what the first run did, first", async () => {
+    await q(
+      `insert into news_ig_dm_sync (id, ok_at) values (1, '${NOW.toISOString()}')`,
+    );
+    // Checked this morning (a candidate then), and one never checked.
+    await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id, checked_at)
+      values ('first', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DgDE7QIBEMP/', 'DgDE7QIBEMP', '${ago(9).toISOString()}', 'corporate.bro', '111', '${new Date(NOW.getTime() - 3_600_000).toISOString()}')`);
+    for (let i = 0; i < 4; i++)
+      await q(`insert into news_ig_suggestions (message_id, sender, sender_id, permalink, shortcode, sent_at, account, media_id)
+        values ('new${i}', 'jamesrstewart', '${JAMES}', 'https://www.instagram.com/reel/DfT1HFTRyiv/', 'DfT1HFTRyiv', '${ago(1).toISOString()}', 'lukedonkin', '222')`);
+    discoveryDelay = 600;
+    await plan([], new Set(), 300);
+    await new Promise((res) => setTimeout(res, 900));
+    const [row] = await q(
+      `select checked_at from news_ig_suggestions where message_id = 'first'`,
+    );
+    expect(new Date(String(row.checked_at)).getTime()).toBe(NOW.getTime());
+  });
+
+  it("a rate limit Meta sends as a 400 is no strike, and stops the plan's calls", async () => {
+    await sync();
+    discoveryStatus = 400;
+    calls.length = 0;
+    const r = await plan();
+    expect(r.status).toBe("api_error");
+    expect(r.report.some((x) => x.why?.includes("Meta rate limit"))).toBe(true);
+    const rows = await q(`select failures, status from news_ig_suggestions`);
+    expect(rows.every((x) => x.failures === 0 && x.status === "open")).toBe(
+      true,
+    );
   });
 
   it("keeps what it read when the deadline cuts it short", async () => {

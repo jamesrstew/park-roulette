@@ -54,8 +54,13 @@ export const SUGGESTION_SENDERS: ReadonlyMap<string, string> = new Map(
   SUGGESTERS.senders.map((s) => [s.id, s.username]),
 );
 export const SUGGESTION_MAX_AGE_DAYS = SUGGESTERS.max_age_days;
-/** At most this many open suggestions are looked up per plan (Meta calls). */
-export const SUGGESTIONS_PER_PLAN = 8;
+/**
+ * At most this many open suggestions are looked up per plan (Meta calls),
+ * the least recently checked first, so every one gets its turn.
+ */
+export const SUGGESTIONS_PER_PLAN = 24;
+/** Suggestions a plan checks at once. */
+export const SUGGESTIONS_AT_ONCE = 4;
 
 /**
  * The account in an Instagram post page's og:url

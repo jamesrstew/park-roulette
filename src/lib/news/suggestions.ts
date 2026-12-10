@@ -28,15 +28,18 @@ import {
 import type { SentIssue } from "./cooldowns";
 import {
   type IgCandidate,
+  IG_CALL_MS,
   IgApiError,
   igFindByShortcode,
   igShortcode,
+  RATE_LIMITED,
 } from "./igapi";
 import {
   accountFromPostPage,
   SUGGESTION_MAX_AGE_DAYS,
   SUGGESTION_SENDERS,
   suggestedCandidate,
+  SUGGESTIONS_AT_ONCE,
   SUGGESTIONS_PER_PLAN,
   suggestionExpired,
   suggestionIneligible,
@@ -69,8 +72,9 @@ import { UA } from "./ua";
  *    open one (one Business Discovery scan, matched by the stored media
  *    id or the shortcode, for today's numbers and the page's median;
  *    Meta has no direct read of another account's post by id), keeping
- *    those that pass every check. Bounded by SUGGESTIONS_DEADLINE_MS and
- *    SUGGESTIONS_PER_PLAN; a suggestion that fails twice is retired.
+ *    those that pass every check. The least recently checked go first,
+ *    SUGGESTIONS_AT_ONCE at a time, bounded by SUGGESTIONS_DEADLINE_MS
+ *    and SUGGESTIONS_PER_PLAN; a suggestion that fails twice is retired.
  *
  * James hears, each email naming the message ids and Meta's words:
  *   - once per message: on its third unreadable run; when it's given up
@@ -83,8 +87,14 @@ import { UA } from "./ua";
  *     fails it, and when a plan runs with the inbox unread for 26 hours.
  */
 
-/** The longest the plan waits for suggestions (partial results after). */
-export const SUGGESTIONS_DEADLINE_MS = 15_000;
+/**
+ * The longest the plan waits for suggestions (partial results after). The
+ * plan route allows 60 seconds; the plan gives less when the steps before
+ * took long (plan.ts).
+ */
+export const SUGGESTIONS_DEADLINE_MS = 25_000;
+/** A plan this soon after another is a rerun (same issue, same order). */
+const RERUN_MS = 20 * 3_600_000;
 /** The daily inbox sync's budget (its cron allows 300 seconds). */
 export const DM_SYNC_DEADLINE_MS = 240_000;
 /** A message unreadable this many daily runs emails James (once). */
@@ -179,12 +189,14 @@ export async function suggestedCandidates(o: {
   };
   const budget = o.deadlineMs ?? SUGGESTIONS_DEADLINE_MS;
   const deadline = Date.now() + budget;
+  /** For the log line: open rows, and how many this plan took up. */
+  const progress = { open: 0, taken: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeUp = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), budget);
   });
   // The work fills `out` as it goes; on time, the plan takes what's there.
-  const work = collect(o, out, deadline).then(
+  const work = collect(o, out, deadline, progress).then(
     () => "done" as const,
     (e) => {
       console.warn("[news] suggestions failed", (e as Error)?.message);
@@ -194,16 +206,36 @@ export async function suggestedCandidates(o: {
   );
   const r = await Promise.race([work, timeUp]);
   clearTimeout(timer);
-  // A copy: work still running can't change what the plan stores.
-  const result: SuggestionResult =
-    r === "late"
-      ? {
-          ...out,
-          status: "timeout",
-          candidates: [...out.candidates],
-          report: [...out.report],
-        }
-      : out;
+  // A copy: work still running (after the deadline, or after one check
+  // failed) can't change what the plan stores.
+  const result: SuggestionResult = {
+    ...out,
+    status: r === "late" ? "timeout" : out.status,
+    candidates: [...out.candidates],
+    report: [...out.report],
+  };
+  // Checked at once, so they finish in any order: newest suggestion first.
+  result.candidates.sort((a, b) =>
+    (b.suggested_at ?? "").localeCompare(a.suggested_at ?? ""),
+  );
+  result.report.sort((a, b) => b.sent_at.localeCompare(a.sent_at));
+  console.log(
+    "[news] suggestion plan",
+    JSON.stringify({
+      status: result.status,
+      checked: result.report.length,
+      candidates: result.candidates.length,
+      skipped: result.report.filter((x) => x.status === "skipped").length,
+      ...progress,
+      meta: [
+        ...new Set(
+          result.report.flatMap((x) =>
+            x.why?.startsWith("Meta error") ? [x.why] : [],
+          ),
+        ),
+      ],
+    }),
+  );
   const alert = suggestionTrouble(result.status, "plan");
   if (alert) alertLater(alert);
   return result;
@@ -449,6 +481,7 @@ async function collect(
   o: Parameters<typeof suggestedCandidates>[0],
   out: SuggestionResult,
   deadline: number,
+  progress: { open: number; taken: number },
 ): Promise<void> {
   const meta = opts();
   await markUsed(o.history);
@@ -483,19 +516,41 @@ async function collect(
       ]),
     );
 
+  const [{ open }] = await db
+    .select({ open: sql<number>`count(*)::int` })
+    .from(newsIgSuggestions)
+    .where(eq(newsIgSuggestions.status, "open"));
+  progress.open = open;
+  // A rerun the same day checks what the first run did, in its order, so
+  // it finds the same posts. Then never checked, then the longest since;
+  // newest sent breaks ties. So every share gets its turn over the weeks.
+  const today = new Date(o.now.getTime() - RERUN_MS);
   const rows = await db
     .select()
     .from(newsIgSuggestions)
     .where(eq(newsIgSuggestions.status, "open"))
-    .orderBy(desc(newsIgSuggestions.sentAt))
+    .orderBy(
+      sql`(${newsIgSuggestions.checkedAt} > ${today.toISOString()}::timestamptz) is true desc`,
+      sql`${newsIgSuggestions.checkedAt} asc nulls first`,
+      desc(newsIgSuggestions.sentAt),
+    )
     .limit(SUGGESTIONS_PER_PLAN);
   const blocked = blockedAccounts("instagram");
   const excluded = await universeExcluded();
   const since = new Date(o.now.getTime() - SUGGESTION_MAX_AGE_DAYS * DAY);
   const seen = new Set<string>();
-  for (const r of rows) {
-    if (Date.now() > deadline) return;
-    if (suggestionExpired(r.sentAt, o.now)) continue;
+  let next = 0;
+  let stop = false;
+  /** One suggestion's check: "stop" when time's up or Meta throttles. */
+  const check = async (
+    r: (typeof rows)[number],
+  ): Promise<"stop" | undefined> => {
+    if (suggestionExpired(r.sentAt, o.now)) return;
+    // Its turn is spent, whatever happens: the next plan starts elsewhere.
+    await db
+      .update(newsIgSuggestions)
+      .set({ checkedAt: o.now })
+      .where(eq(newsIgSuggestions.id, r.id));
     const base = {
       permalink: r.permalink,
       sender: r.sender,
@@ -524,7 +579,7 @@ async function collect(
       r.account ?? (await accountFor(r.permalink, r.shortcode, o.fetchImpl));
     if (!account) {
       await fail("couldn't tell whose post it is", null);
-      continue;
+      return;
     }
     let found: Awaited<ReturnType<typeof igFindByShortcode>>;
     try {
@@ -533,6 +588,7 @@ async function collect(
         since,
         deadline,
         mediaId: r.mediaId,
+        callCapMs: IG_CALL_MS,
       });
     } catch (e) {
       // Meta refused or failed (a rate limit): not this post's fault, so
@@ -549,15 +605,17 @@ async function collect(
         .update(newsIgSuggestions)
         .set({ account, note: `Meta error: ${why}` })
         .where(eq(newsIgSuggestions.id, r.id));
-      if (why === "out of time") return;
-      continue;
+      // Out of time, or Meta wants us to slow down: no more calls.
+      return why === "out of time" || why.startsWith(RATE_LIMITED)
+        ? "stop"
+        : undefined;
     }
     if (!found) {
       await fail(
         "not in the account's recent posts (a personal or private account, or gone)",
         account,
       );
-      continue;
+      return;
     }
     const why = suggestionIneligible(found.media, account, o.now, {
       blocked,
@@ -567,14 +625,22 @@ async function collect(
     });
     if (why) {
       await fail(why, account, found.media.id);
-      continue;
+      return;
     }
     await db
       .update(newsIgSuggestions)
       .set({ account, mediaId: found.media.id, note: null })
       .where(eq(newsIgSuggestions.id, r.id));
     // The same post shared twice runs once.
-    if (seen.has(found.media.id)) continue;
+    if (seen.has(found.media.id)) {
+      out.report.push({
+        ...base,
+        account,
+        status: "skipped",
+        why: "shared twice",
+      });
+      return;
+    }
     seen.add(found.media.id);
     out.candidates.push(
       suggestedCandidate(found.media, account, found.avatar, found.baseline, {
@@ -583,7 +649,17 @@ async function collect(
       }),
     );
     out.report.push({ ...base, account, status: "candidate" });
-  }
+  };
+  const worker = async () => {
+    while (!stop && next < rows.length && Date.now() <= deadline) {
+      const r = rows[next++];
+      progress.taken++;
+      if ((await check(r)) === "stop") stop = true;
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(SUGGESTIONS_AT_ONCE, rows.length) }, worker),
+  );
 }
 
 /**

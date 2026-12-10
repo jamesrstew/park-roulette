@@ -106,7 +106,11 @@ export function appSecretProof(token: string, secret: string): string {
 
 export async function discoverPage(
   username: string,
-  opts: IgOpts & { after?: string },
+  opts: IgOpts & {
+    after?: string;
+    /** This call's own limit (ms): 15 seconds unless the caller's is less. */
+    callMs?: number;
+  },
 ): Promise<Discovery["business_discovery"] | null> {
   if (!opts.token || !opts.igUserId) return null;
   if (!/^\d{5,25}$/.test(opts.igUserId)) return null;
@@ -128,7 +132,7 @@ export async function discoverPage(
       `${IG_GRAPH}/${opts.igUserId}?${q}`,
       {
         headers: { authorization: `Bearer ${opts.token}` },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(opts.callMs ?? 15_000),
         cache: "no-store",
       },
     );
@@ -367,6 +371,14 @@ export async function igLookup(
   return null;
 }
 
+/** One Business Discovery call's limit, for callers that ask for one. */
+export const IG_CALL_MS = 8_000;
+/** IgApiError's message (its start) when Meta says to slow down. */
+export const RATE_LIMITED = "Meta rate limit";
+/** Meta's throttling codes (app, user, page, Business Use Case, custom). */
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80001, 80002]);
+type MetaErrorBody = { error?: { code?: number; is_transient?: boolean } };
+
 /** Meta refused or failed (a rate limit, an error, a timeout): not "not found". */
 export class IgApiError extends Error {}
 
@@ -390,6 +402,8 @@ export async function igFindByShortcode(
     deadline?: number;
     mediaId?: string | null;
     maxPages?: number;
+    /** Each call's own limit (ms), within the deadline. */
+    callCapMs?: number;
   },
 ): Promise<{
   media: IgMedia;
@@ -402,6 +416,16 @@ export async function igFindByShortcode(
     try {
       const res = await (opts.fetchImpl ?? fetch)(...a);
       if (!res.ok) failed = `Meta said ${res.status}`;
+      // Meta sends some rate limits as a 400: those aren't "not found".
+      if (res.status === 400) {
+        const err = await res
+          .clone()
+          .json()
+          .then((j) => (j as MetaErrorBody)?.error)
+          .catch(() => undefined);
+        if (err && (err.is_transient || RATE_LIMIT_CODES.has(err.code ?? 0)))
+          failed = `${RATE_LIMITED} (code ${err.code ?? "?"})`;
+      }
       return res;
     } catch (e) {
       failed = `Meta didn't answer (${(e as Error)?.name ?? "error"})`;
@@ -417,6 +441,15 @@ export async function igFindByShortcode(
       ...opts,
       after,
       fetchImpl: watched,
+      // One slow call can't take the whole deadline.
+      ...(opts.callCapMs != null && opts.deadline != null
+        ? {
+            callMs: Math.max(
+              1_000,
+              Math.min(opts.callCapMs, opts.deadline - Date.now()),
+            ),
+          }
+        : {}),
     });
     // A 400 for a personal or unknown account is Meta's answer ("not a
     // business account"), not a failure; anything else is.
