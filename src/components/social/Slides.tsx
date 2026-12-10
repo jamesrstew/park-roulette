@@ -1472,7 +1472,8 @@ function EventSlide({
 }: Where & {
   s: Extract<SlideSpec, { t: "event" }>;
 }) {
-  const color = SLIDE_CRAYONS[s.n % SLIDE_CRAYONS.length];
+  // One crayon a day, so a day's events read as a set.
+  const color = SLIDE_CRAYONS[(s.tone ?? s.n) % SLIDE_CRAYONS.length];
   const place = placeLine(s.venue, s.town);
   const fit = eventFit(
     {
@@ -1743,6 +1744,7 @@ function CtaSlide({
             color: SOFT,
             justifyContent: "center",
             textAlign: "center",
+            textWrap: "balance",
             flexShrink: 0,
             marginTop: SPACE.m,
           }}
