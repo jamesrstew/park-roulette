@@ -120,6 +120,7 @@ import type { NewsPage } from "./bend-news";
 import {
   DRAW_METHOD,
   fbCaptionFor,
+  PHOTO_RULE_FROM,
   photoClear,
   type PhotoVerdicts,
   verdictsOf,
@@ -384,6 +385,11 @@ const catalogPhoto = (catalog: Catalog, slug: string) =>
  */
 function photoFlagged(verdicts: Verdicts, photo: CatalogPhoto): boolean {
   return verdicts.draw.flagged.has(socialPhoto(photo).src);
+}
+
+/** Flagged only under the old any-person rule: due a look under this one. */
+function photoRelook(verdicts: Verdicts, photo: CatalogPhoto): boolean {
+  return !!verdicts.draw.relook?.has(socialPhoto(photo).src);
 }
 
 /**
@@ -681,7 +687,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         "In a holiday week, a venue item needs holiday_evidence: a quote from the venue's own site that names the holiday or its date and prints the hours. Otherwise it is cut.",
       at_home: `Saturday's at home carousel: 3 to 5 ideas, ${ideaLimitsText()}: what the kid ends up with or the moment it pays off, never another step or a bare 'Have fun!'. theme: one id from at_home.themes; every idea fits it. No brands or products, nothing to buy, print or watch, no links. Never knives, blades, glue guns, stove, oven, baking, boiling, microwave, anything hot, candles, fire, irons, cleaners or chemicals, batteries, magnets, plastic bags, ladders, or prep overnight. Scissors only from age 4; small parts (beads, buttons, coins, rice, beans, pasta, popcorn, nuts, grapes, pom-poms, googly eyes, pebbles, marshmallows) and string or ribbon only from age 3; balloons only from age 8. An idea whose title is like one in at_home.recent_ideas (12 weeks) is refused. Code adds a water-safety line for water ideas under 6.`,
       photos:
-        "Look at each photo in photos_to_check (vision) and POST /api/social/photo-checks: clear only when no person or child is visible at all. They're the park photos Thursday's teaser and Friday's Story may draw (the newsletter's Wheel Pick, chosen Thursday), so check them all, a batch a week: the full-size file at src, its whole bytes hashed.",
+        "Look at each photo in photos_to_check (vision) and POST /api/social/photo-checks: clear unless someone in it could be recognized (a face you can make out, or a person as a subject of the photo); small, far-off or turned-away figures are fine. They're the park photos Thursday's teaser and Friday's Story may draw (the newsletter's Wheel Pick, chosen Thursday), so check them all, a batch a week: the full-size file at src, its whole bytes hashed.",
     },
   };
 }
@@ -763,7 +769,8 @@ export async function handleDrafts(
  * (the full-size file): the teaser and Story draw the Wheel Pick's, and
  * it's picked Thursday, so the Sunday routine checks them all ahead, a
  * bounded batch a week. Parks that can be a Wheel Pick go first; a photo
- * flagged at any size is left out (it stays out anyway).
+ * flagged at any size is left out (it stays out anyway), unless only the
+ * old any-person rule flagged it.
  */
 function photosToCheck(
   verdicts: Verdicts,
@@ -776,8 +783,9 @@ function photosToCheck(
   const todo = CATALOG.parks
     .flatMap((p) =>
       p.photo &&
-      !photoFlagged(verdicts, p.photo) &&
-      !verdicts.clearSha.has(socialPhoto(p.photo).src)
+      (photoRelook(verdicts, p.photo) ||
+        (!photoFlagged(verdicts, p.photo) &&
+          !verdicts.clearSha.has(socialPhoto(p.photo).src)))
         ? [
             {
               park: p.slug,
@@ -917,7 +925,7 @@ export async function upsertPost(p: {
 }
 
 /**
- * The routine saw a person in a stored post's rendered slides: the photo
+ * The routine saw someone recognizable in a stored post's rendered slides: the photo
  * is flagged for good (a "people" verdict on its bytes) and the post is
  * redrawn as the crayon card, with the credit taken out of the caption.
  * Only a queued post can change.
@@ -968,7 +976,8 @@ export async function downgradeToCrayon(
       spec: next,
       media,
       caption: next.caption,
-      reason: "Redrawn as the crayon card: a person was seen in the slide.",
+      reason:
+        "Redrawn as the crayon card: someone recognizable was seen in the slide.",
       // Kept for good (publishing clears `reason`): a downgraded post never
       // shows on /social, even as its crayon card (lib/social/links.ts).
       report: sql`coalesce(${socialPosts.report}, '{}'::jsonb) || jsonb_build_object('downgraded', ${(note ?? "person seen").slice(0, 200)}::text)`,
@@ -993,8 +1002,9 @@ function drop(text: string | null, lines: Set<string | null>): string | null {
 
 /**
  * Store verdicts for catalog park photos (the only photos we use), as
- * Instagram draws them (the full-size file). A photo that any look marked
- * people or unsure, at either size, is never upgraded to clear.
+ * Instagram draws them (the full-size file). A photo that any look under
+ * the current rule (links.ts PHOTO_RULE_FROM) marked people or unsure, at
+ * either size, is never upgraded to clear.
  */
 export async function savePhotoChecks(
   checks: {
@@ -1042,10 +1052,14 @@ export async function savePhotoChecks(
       });
       continue;
     }
-    if (c.verdict === "clear" && photoFlagged(verdicts, photo)) {
+    if (
+      c.verdict === "clear" &&
+      photoFlagged(verdicts, photo) &&
+      !photoRelook(verdicts, photo)
+    ) {
       refused.push({
         src: c.src,
-        why: "an earlier look saw a person (or wasn't sure): it stays out",
+        why: "an earlier look saw someone who could be recognized (or wasn't sure): it stays out",
       });
       continue;
     }
@@ -1070,14 +1084,16 @@ export async function savePhotoChecks(
       })
       .onConflictDoUpdate({
         target: [socialPhotoChecks.src, socialPhotoChecks.sha256],
-        // Same bytes looked at again: only ever toward "no".
+        // Same bytes looked at again: only ever toward "no", except a flag
+        // from the old rule, which this look replaces.
         set: {
-          verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' then excluded.verdict else ${socialPhotoChecks.verdict} end`,
+          verdict: sql`case when ${socialPhotoChecks.verdict} = 'clear' or ${socialPhotoChecks.checkedAt} < ${PHOTO_RULE_FROM.toISOString()}::timestamptz then excluded.verdict else ${socialPhotoChecks.verdict} end`,
           note: c.note ?? null,
           checkedAt: sql`now()`,
           // Those bytes loaded for this look; a full look upgrades the method.
           staleAt: null,
-          method: sql`coalesce(excluded.method, ${socialPhotoChecks.method})`,
+          // A flag replaced by a clear draws only with this look's receipt.
+          method: sql`case when ${socialPhotoChecks.verdict} <> 'clear' then excluded.method else coalesce(excluded.method, ${socialPhotoChecks.method}) end`,
         },
       });
     if (c.verdict !== "clear")

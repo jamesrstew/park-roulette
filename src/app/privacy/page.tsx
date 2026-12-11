@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated="December 3, 2026"
+      updated="December 10, 2026"
       lead="Privacy"
       accent="Policy"
       intro={
@@ -339,7 +339,8 @@ export default function PrivacyPage() {
             username, your name or what you wrote. We never post anything from
             comments or messages, and we never ask for photos of kids. Our posts
             use only our own drawings and Bend Park &amp; Recreation District
-            photos in which no person is visible.
+            photos of the parks themselves. If people show up in one,
+            they&apos;re small, far off or facing away, never the subject.
           </li>
         </ul>
         <p>

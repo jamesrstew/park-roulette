@@ -98,7 +98,7 @@ describe("the people check's verdicts, read one way", () => {
   it("a flag on either size flags both", () => {
     const v = verdictsOf([
       row({ src: FULL, verdict: "clear", at: "2026-12-08" }),
-      row({ src: EMAIL, verdict: "people", at: "2026-11-20" }),
+      row({ src: EMAIL, verdict: "people", at: "2026-12-12" }),
     ]);
     expect(v.flagged.has(FULL)).toBe(true);
     expect(photoClear(ref, v)).toBe(false);
@@ -123,12 +123,41 @@ describe("the people check's verdicts, read one way", () => {
       row({ src: FULL, verdict: "clear", at: "2026-12-06", stale: true }),
     ];
     expect(photoClear(ref, verdictsOf(swapped, { draw: true }))).toBe(false);
-    // A flag from an older look still counts.
-    const flaggedOld = [
+    // A flag under the current rule counts, whatever the look.
+    const flagged = [
       ...fresh,
-      row({ src: EMAIL, verdict: "unsure", at: "2026-11-01", method: null }),
+      row({ src: EMAIL, verdict: "unsure", at: "2026-12-12", method: null }),
     ];
-    expect(photoClear(ref, verdictsOf(flaggedOld, { draw: true }))).toBe(false);
+    expect(photoClear(ref, verdictsOf(flagged, { draw: true }))).toBe(false);
+  });
+  it("a flag from the old any-person rule holds until a look under this one", () => {
+    const old = [
+      // Cleared on the full size before; flagged on the email's copy.
+      row({ src: FULL, verdict: "clear", at: "2026-12-07" }),
+      row({ src: EMAIL, verdict: "people", at: "2026-12-09T23:59:00Z" }),
+    ];
+    for (const draw of [true, false]) {
+      const v = verdictsOf(old, { draw });
+      expect(photoClear(ref, v)).toBe(false);
+      expect(v.relook!.has(FULL)).toBe(true);
+    }
+    // A clear on the graded photo under this rule replaces it.
+    const relooked = verdictsOf(
+      [row({ src: FULL, verdict: "clear", at: "2026-12-12" }), old[1]].map(
+        (r, i) => (i === 0 ? { ...r, sha256: "e".repeat(64) } : r),
+      ),
+      { draw: true },
+    );
+    expect(relooked.flagged.size).toBe(0);
+    expect(photoClear({ src: FULL, sha256: "e".repeat(64) }, relooked)).toBe(
+      true,
+    );
+    // A clear without the graded look doesn't.
+    const plain = verdictsOf([
+      row({ src: FULL, verdict: "clear", at: "2026-12-12", method: null }),
+      old[1],
+    ]);
+    expect(plain.flagged.has(FULL)).toBe(true);
   });
 });
 

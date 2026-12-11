@@ -194,7 +194,16 @@ export function igRedirectPath(search: URLSearchParams): string {
 // --- What's safe to show -------------------------------------------------------
 
 /** Photo verdicts: "src sha256" pairs looked at and clear; srcs ever flagged. */
-export type PhotoVerdicts = { clear: Set<string>; flagged: Set<string> };
+export type PhotoVerdicts = {
+  clear: Set<string>;
+  flagged: Set<string>;
+  /**
+   * Flagged only under the old any-person rule, with no look under the
+   * current one yet (PHOTO_RULE_FROM): still in `flagged`, so nothing
+   * draws or shows it, but offered for a new look.
+   */
+  relook?: Set<string>;
+};
 
 /**
  * The only look whose "clear" draws a new post: the routine looked at the
@@ -203,6 +212,16 @@ export type PhotoVerdicts = { clear: Set<string>; flagged: Set<string> };
  * hides more than the grade does, so they come back to photos_to_check.
  */
 export const DRAW_METHOD = "graded";
+
+/**
+ * The people rule changed (James, December 10, 2026): a photo is out only
+ * when someone in it could be recognized, not for any far-off figure. A
+ * flag (people or unsure) from before then was made under the old rule,
+ * so it doesn't count: the photo goes back to photos_to_check for a look
+ * under this one. A clear from before still counts (it passed a stricter
+ * look).
+ */
+export const PHOTO_RULE_FROM = new Date("2026-12-10T00:00:00Z");
 
 /** One social_photo_checks row, as the verdicts read it. */
 export type VerdictRow = {
@@ -218,7 +237,10 @@ export type VerdictRow = {
 /**
  * The people check's rows as verdicts, one way everywhere. A flag (people
  * or unsure) on any size of a catalog picture flags every size of it: a
- * person in the email's copy is in the full-size file too. `draw`: for
+ * person in the email's copy is in the full-size file too. A flag from
+ * before PHOTO_RULE_FROM counts until a look under the current rule (a
+ * flag, or a clear on the graded photo) at any size replaces it; till then
+ * it's also in `relook`. `draw`: for
  * drawing a photo now (a new post, a Story frame), a clear counts only
  * when the routine looked at the graded full-size photo (DRAW_METHOD) and
  * its bytes still load
@@ -229,10 +251,28 @@ export function verdictsOf(
   rows: readonly VerdictRow[],
   { draw }: { draw?: boolean } = {},
 ): PhotoVerdicts {
-  const v: PhotoVerdicts = { clear: new Set(), flagged: new Set() };
+  const v: PhotoVerdicts = {
+    clear: new Set(),
+    flagged: new Set(),
+    relook: new Set(),
+  };
+  // Photos (every size) looked at under the current rule.
+  const ruled = new Set(
+    rows.flatMap((r) =>
+      r.checkedAt >= PHOTO_RULE_FROM &&
+      (r.verdict !== "clear" || r.method === DRAW_METHOD)
+        ? photoUrls(r.src)
+        : [],
+    ),
+  );
   for (const r of rows) {
     if (r.verdict !== "clear") {
-      for (const src of photoUrls(r.src)) v.flagged.add(src);
+      const old = r.checkedAt < PHOTO_RULE_FROM;
+      if (old && ruled.has(r.src)) continue;
+      for (const src of photoUrls(r.src)) {
+        v.flagged.add(src);
+        if (old) v.relook!.add(src);
+      }
       continue;
     }
     if (draw && (r.staleAt || r.method !== DRAW_METHOD)) continue;
@@ -301,7 +341,7 @@ function mediaOf(raw: unknown): StoredMedia[] | null {
 /**
  * May the public see this post? Only a feed post that went out
  * (published: its photo verdicts were applied when it was made), was never
- * redrawn because a person was seen in it, and whose photos are all still
+ * redrawn because someone recognizable was seen in it, and whose photos are all still
  * clear by the exact bytes in the slide (a later look that flagged one
  * takes the post down here too). Its media must be the stored slides,
  * whole: no slides, no post.

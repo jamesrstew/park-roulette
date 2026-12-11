@@ -1230,7 +1230,7 @@ export const socialPhotoChecks = pgTable(
   {
     src: text("src").notNull(),
     sha256: text("sha256").notNull(),
-    /** clear (no person visible) | people | unsure */
+    /** clear (no one recognizable) | people | unsure */
     verdict: text("verdict").notNull(),
     note: text("note"),
     checkedAt: timestamp("checked_at", { withTimezone: true })

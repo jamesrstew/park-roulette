@@ -164,7 +164,7 @@ export async function verdictsFor(srcs: string[]): Promise<PhotoVerdicts> {
 
 /**
  * Would this frame show a photo that can't be drawn now? "flagged": a
- * person was seen (at any size). "stale": the file changed on its site
+ * recognizable person was seen (at any size). "stale": the file changed on its site
  * since its clear look. "unchecked": its clear came before the full-size
  * look. In the last two, nobody saw a person in the bytes this frame
  * shows. Null: fine.
