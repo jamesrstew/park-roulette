@@ -112,7 +112,8 @@ const calls: Call[] = [];
 let containerState = "FINISHED";
 /** The container's status once a publish was tried (null: containerState). */
 let afterPublish: string | null = null;
-let publishFails: "no" | "timeout" | "rate" | "bad" | "5xx" | "already" = "no";
+let publishFails:
+  "no" | "timeout" | "rate" | "bad" | "5xx" | "already" | "gone" = "no";
 /** Only the nth media_publish (1-based) fails, as publishFails says (null: all). */
 let publishFailsOn: number | null = null;
 /** A Story container create that times out (Meta may or may not have it). */
@@ -186,6 +187,17 @@ const meta = async (u: RequestInfo | URL, init?: RequestInit) => {
       return Response.json(
         { error: { message: "oops", code: 1 } },
         { status: 502 },
+      );
+    if (publishFails === "gone")
+      return Response.json(
+        {
+          error: {
+            message: "The requested resource does not exist",
+            code: 100,
+            error_subcode: 33,
+          },
+        },
+        { status: 400 },
       );
     if (publishFails === "already")
       return Response.json(
@@ -2318,6 +2330,33 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     // No frame drawn or made twice; only the unanswered one asked again.
     expect(storyCreates()).toHaveLength(4);
     expect(echoes).toHaveLength(4);
+    expect(
+      row.echo_frames.map((f) => publishesOf(f.containerId).length),
+    ).toEqual([1, 1, 2, 1]);
+    expect(echoAlerts()).toEqual([]);
+  });
+
+  it("echo: Meta's passing 'does not exist' on a ready frame tries again next run (December 12, 2026)", async () => {
+    await settings.setSocialSettings({ dryRun: false });
+    const id = await publishedCarousel(4);
+    publishFails = "gone";
+    publishFailsOn = 3;
+    await store.runSocial(MON_1230, { fetchImpl });
+    let row = await echoRow(id);
+    expect(row.echo_status).toBe("creating");
+    expect(row.echo_frames.map((f) => f.status)).toEqual([
+      "published",
+      "published",
+      "pending",
+      "pending",
+    ]);
+    // Meta's code is kept, for the give-up alert if it never goes.
+    expect(String(row.echo_reason)).toMatch(/^\[code 100\/33\]/);
+    publishFails = "no";
+    publishFailsOn = null;
+    await store.runSocial(MON_1245, { fetchImpl });
+    row = await echoRow(id);
+    expect(row.echo_status).toBe("published");
     expect(
       row.echo_frames.map((f) => publishesOf(f.containerId).length),
     ).toEqual([1, 1, 2, 1]);

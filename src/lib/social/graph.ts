@@ -72,6 +72,25 @@ export function objectGone(e: unknown): boolean {
   );
 }
 
+/**
+ * A media_publish error worth another try when the container still reads
+ * FINISHED: a retryable one, or Meta's "The requested resource does not
+ * exist" for a container it just said was ready, a passing error on its
+ * side (December 12, 2026: frame 4 of a 6-Story echo). A container
+ * publishes once, ever, so asking again never sends it twice.
+ */
+export function publishRetryable(e: unknown): boolean {
+  return (
+    e instanceof GraphError &&
+    (e.retryable ||
+      (e.status === 400 &&
+        /^Meta said 400: The requested resource does not exist/i.test(
+          e.message,
+        ) &&
+        !/permission/i.test(e.message)))
+  );
+}
+
 /** A Meta error with its code, subcode and trace, for a note or a reason. */
 export function graphWhy(e: unknown): string {
   const msg = (e as Error)?.message ?? String(e);
