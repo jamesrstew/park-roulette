@@ -9,8 +9,10 @@ import {
   createContainer,
   GraphError,
   type GraphOpts,
+  graphWhy,
   publishContainer,
   publishingQuota,
+  publishRetryable,
 } from "./graph";
 import { echoSlides } from "./bend-news";
 import { photoClear, type PhotoVerdicts, verdictsOf } from "./links";
@@ -570,6 +572,10 @@ async function finish(e: Echo, notes: string[]) {
 /** 6 hours on and frames still waiting: they never go out. */
 async function closeLate(e: Echo, notes: string[]) {
   const sent = count(e, "published");
+  // Runs did happen if Meta kept refusing: say what it said last.
+  const last = e.post.echoReason
+    ? ` The last word from Meta or the run: ${e.post.echoReason}`
+    : "";
   for (const f of e.frames)
     if (f.status === "pending")
       Object.assign(f, { status: "skipped", reason: "Too late (6 hours)." });
@@ -585,8 +591,8 @@ async function closeLate(e: Echo, notes: string[]) {
     e.post,
     "skipped",
     sent
-      ? `No publisher run got the rest of the Stories out in time (6 hours after the post): only ${sent} of ${e.frames.length} went out, the rest were skipped.`
-      : "No publisher run got the Story out in time: the cron runs only in each post's window, and 6 hours after the post it still wasn't published. It was skipped; no Story went out.",
+      ? `The rest of the Stories didn't go out in time (6 hours after the post): only ${sent} of ${e.frames.length} went out, the rest were skipped.${last}`
+      : `The Story didn't go out in time: the cron runs only in each post's window, and 6 hours after the post it still wasn't published. It was skipped; no Story went out.${last}`,
   );
   notes.push(`${e.post.id}: echo closed (6 hours)`);
 }
@@ -803,18 +809,13 @@ async function publishFrame(
       notes.push(`${e.post.id}: echo publish unclear (${g.message})`);
       return "stop";
     }
-    if (status.code === "FINISHED" && g instanceof GraphError && g.retryable) {
+    if (status.code === "FINISHED" && publishRetryable(g)) {
       e.status = "creating";
-      await save(e, { echoReason: g.message });
-      notes.push(`${e.post.id}: echo publish retry (${g.message})`);
+      await save(e, { echoReason: graphWhy(g).slice(0, 200) });
+      notes.push(`${e.post.id}: echo publish retry (${graphWhy(g)})`);
       return "stop";
     }
-    return failFrame(
-      e,
-      i,
-      `publishing failed: ${g?.message ?? "error"}`,
-      notes,
-    );
+    return failFrame(e, i, `publishing failed: ${graphWhy(g)}`, notes);
   }
 }
 

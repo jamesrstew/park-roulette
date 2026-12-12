@@ -92,6 +92,7 @@ import {
   mediaLink,
   publishContainer,
   publishingQuota,
+  publishRetryable,
   searchAudio,
 } from "./graph";
 import parksJson from "../../../data/parks.json";
@@ -2240,7 +2241,7 @@ export async function runSocial(
           tell(
             post,
             "skipped",
-            "Meta hadn't finished it 2 hours after its time, so it was skipped. Nothing went out.",
+            `It wasn't out 2 hours after its time, so it was skipped. Nothing went out.${post.reason ? ` The last word from Meta or the run: ${post.reason}` : ""}`,
           );
           continue;
         }
@@ -2472,7 +2473,7 @@ async function publish(post: PostRow, o: GraphOpts, notes: string[]) {
     else if (facebookOn()) await crossPost(post, notes);
   } catch (e) {
     const err = e as GraphError;
-    const retryable = err instanceof GraphError && err.retryable;
+    const retryable = publishRetryable(err);
     let status;
     try {
       status = await containerStatus(post.containerId!, o);
@@ -2508,18 +2509,21 @@ async function publish(post: PostRow, o: GraphOpts, notes: string[]) {
       return;
     }
     if (status.code === "FINISHED" && retryable) {
-      await setPost(post.id, { status: "creating", reason: err.message });
-      notes.push(`${post.id}: publish retry (${err.message})`);
+      await setPost(post.id, {
+        status: "creating",
+        reason: graphWhy(err).slice(0, 300),
+      });
+      notes.push(`${post.id}: publish retry (${graphWhy(err)})`);
       return;
     }
     await setPost(post.id, {
       status: "failed",
-      reason: (err?.message ?? "error").slice(0, 300),
+      reason: graphWhy(err).slice(0, 300),
     });
     tell(
       post,
       "failed",
-      `Publishing failed: ${err?.message}. Nothing went out.`,
+      `Publishing failed: ${graphWhy(err)}. Nothing went out.`,
     );
   }
 }
