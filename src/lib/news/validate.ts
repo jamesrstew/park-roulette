@@ -30,6 +30,8 @@ import {
 import type { Plan } from "./plan-types";
 import { opensWithGreeting } from "./hello";
 import { weekdayOf, weekendOf } from "./time";
+import { outingMonths } from "@/lib/season";
+import { seasonNameList, seasonPhraseFindings } from "@/lib/season-phrases";
 import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
 import { dateEnds, type StoredEvent } from "@/lib/events/model";
@@ -78,7 +80,9 @@ export type Rule =
   | "weather"
   | "similarity"
   /** A staple introduced as new: from live tiers, never stored. */
-  | "familiarity";
+  | "familiarity"
+  /** Sells a draw out of season in the outing's months (lib/season-phrases.ts). */
+  | "season";
 
 export type Finding = { rule: Rule; path: string; message: string };
 
@@ -194,6 +198,11 @@ export type ValidateContext = {
   familiarity?: (
     places: FamiliarPlace[],
   ) => Promise<ReadonlyMap<string, Tier | null>>;
+  /**
+   * The season phrase check refuses instead of warning
+   * (news_settings.season_phrases_refuse). Draft stage only either way.
+   */
+  seasonPhrasesRefuse?: boolean;
   now: Date;
 };
 
@@ -1189,6 +1198,48 @@ export async function validateIssue(
       { rule, path: unit, message },
     ]);
   const units = issueUnits(issue);
+
+  // The season phrase check: the writer's own words, at draft time only.
+  if (ctx.stage !== "send") {
+    const names = seasonNameList({
+      parks: [...ctx.parks.values()].map((p) => p.name),
+      venues: catalog.venues.map((v) => v.name),
+      events: [
+        ...(issue.weekend ?? []).map((w) => w.name),
+        ...[...(ctx.eventData?.values() ?? [])].map((e) => e.data.title),
+      ],
+    });
+    const months = outingMonths(issue.issue_date);
+    const prose: [string, string[]][] = [
+      ["subject", [issue.subject]],
+      ["preview", [issue.preview]],
+      ["hello", [issue.hello.text]],
+      ["weekend_note", [issue.weekend_ahead?.note ?? ""]],
+      ...(issue.bullets ?? []).map((b, i): [string, string[]] => [
+        `bullets.${i}`,
+        [b],
+      ]),
+      [
+        "wheel_pick",
+        [
+          issue.wheel_pick.why_now,
+          issue.wheel_pick.who_for,
+          issue.wheel_pick.bring,
+        ],
+      ],
+    ];
+    for (const [path, texts] of prose)
+      for (const f of seasonPhraseFindings(texts.join("\n"), {
+        months,
+        names,
+        label: path,
+      }))
+        (ctx.seasonPhrasesRefuse ? errors : warnings).push({
+          rule: "season",
+          path,
+          message: f.message,
+        });
+  }
   /** Image fetches that run alongside the link checks. */
   const imageChecks: Promise<void>[] = [];
 

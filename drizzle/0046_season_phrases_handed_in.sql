@@ -1,0 +1,1 @@
+ALTER TABLE "season_phrase_findings" ADD COLUMN "handed_in" boolean DEFAULT false NOT NULL;

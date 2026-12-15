@@ -7,8 +7,15 @@ import {
 import { addDays, daysBetween, holidays, weekdayOf } from "@/lib/news/time";
 import { unsafeText } from "@/lib/news/safety";
 import {
+  maskNames,
+  type PhraseFinding,
+  seasonNameList,
+  seasonPhraseFindings,
+} from "@/lib/season-phrases";
+import {
   featureDraw,
   type MonthSet,
+  outingMonths,
   RESTROOMS as RESTROOM_MONTHS,
   SPLASH,
 } from "@/lib/season";
@@ -167,6 +174,11 @@ export type SocialCtx = {
    * (PostSpec.seasonDraws), and a redraw keeps the post's own.
    */
   seasonDraws?: boolean;
+  /**
+   * The season phrase check refuses instead of warning
+   * (news_settings.season_phrases_refuse; lib/season-phrases.ts).
+   */
+  seasonPhrasesRefuse?: boolean;
 };
 
 export type PostReport = {
@@ -179,6 +191,8 @@ export type PostReport = {
   /** Items cut, with why. */
   cut: string[];
   spec?: PostSpec;
+  /** The season phrase check's findings (draft time only), for the weekly email. */
+  seasonPhrases?: PhraseFinding[];
 };
 
 // --- Text rules ------------------------------------------------------------
@@ -1810,17 +1824,12 @@ export function mashupProblems(
   for (const p of pairs ?? []) out.push(...pairProblems(p, o.month));
   // Our parks' and towns' names are our records, not drinks talk
   // ("Diamond Bar Ranch Park"), and "monkey bars" are play equipment.
-  const ownNames = [
-    ...new Set(slides.flatMap((x) => [x.park, x.town]).concat(TOWNS)),
-  ].sort((a, b) => b.length - a.length);
-  const all = ownNames
-    .reduce(
-      (acc, nm) => acc.replace(new RegExp(`\\b${escapeRe(nm)}\\b`, "gi"), " "),
-      [spec.caption ?? "", ...spec.alts, ...slides.map((x) => x.place)].join(
-        "\n",
-      ),
-    )
-    .replace(MONKEY_BARS, " ");
+  const all = maskNames(
+    [spec.caption ?? "", ...spec.alts, ...slides.map((x) => x.place)].join(
+      "\n",
+    ),
+    slides.flatMap((x) => [x.park, x.town]).concat(TOWNS),
+  ).replace(MONKEY_BARS, " ");
   const drinks = NO_DRINKS.exec(all);
   if (drinks)
     out.push(
@@ -1932,14 +1941,73 @@ export async function validatePost(
   weekOf: string,
   ctx: SocialCtx,
 ): Promise<PostReport> {
-  const r =
+  const checked =
     d.type === "at_home"
       ? await validateAtHome(d, weekOf, ctx)
       : await validateUnpack(d, weekOf, ctx);
   // The rule it was checked under goes with it (a redraw keeps it).
-  return ctx.seasonDraws && r.spec
-    ? { ...r, spec: { ...r.spec, seasonDraws: true } }
-    : r;
+  const r =
+    ctx.seasonDraws && checked.spec
+      ? { ...checked, spec: { ...checked.spec, seasonDraws: true } }
+      : checked;
+  // The writer's own words, at draft time only (a redraw is past it).
+  if (ctx.redraw) return r;
+  const findings = seasonPhraseFindings(draftProse(d), {
+    months: proseMonths(d, weekOf, r.slotDate),
+    names: seasonNames(ctx),
+    label: d.type === "at_home" ? "at home" : "unpack",
+  });
+  if (!findings.length) return r;
+  const messages = findings.map((f) => f.message);
+  return ctx.seasonPhrasesRefuse
+    ? {
+        ...r,
+        ok: false,
+        errors: [...r.errors, ...messages],
+        seasonPhrases: findings,
+      }
+    : { ...r, warnings: [...r.warnings, ...messages], seasonPhrases: findings };
+}
+
+/** A writer draft's own words (never code's: names, dates, chips). */
+function draftProse(d: PostDraft): string {
+  return d.type === "at_home"
+    ? [
+        d.headline,
+        d.intro ?? "",
+        ...d.ideas.flatMap((i) => [i.title, ...i.steps, i.payoff]),
+      ].join("\n")
+    : [d.headline, d.intro ?? "", ...d.items.map((i) => i.what)].join("\n");
+}
+
+/**
+ * The months a draft's words are for: a holiday Sunday Unpack is about
+ * its break week (Monday to Friday after it), not that Sunday; otherwise
+ * the weekend after the post (lib/season.ts outingMonths).
+ */
+export function proseMonths(
+  d: PostDraft,
+  weekOf: string,
+  slotDate: string,
+): number[] {
+  if (d.type === "unpack" && d.slot === "sun")
+    return [
+      ...new Set(
+        [0, 1, 2, 3, 4].map((i) => Number(addDays(weekOf, i).slice(5, 7))),
+      ),
+    ];
+  return outingMonths(slotDate);
+}
+
+/** Every name the season check masks (lib/season-phrases.ts seasonNameList). */
+export function seasonNames(
+  ctx: Pick<SocialCtx, "parks" | "events" | "catalog">,
+): string[] {
+  return seasonNameList({
+    parks: [...ctx.parks.values()].map((p) => p.name),
+    venues: ctx.catalog.venues.map((v) => v.name),
+    events: [...ctx.events.values()].map((e) => e.data.title),
+  });
 }
 
 /**

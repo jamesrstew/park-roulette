@@ -316,6 +316,20 @@
       "when": 1797357904261,
       "tag": "0044_season_digest_until",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797359674285,
+      "tag": "0045_season_phrases",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797360494727,
+      "tag": "0046_season_phrases_handed_in",
+      "breakpoints": true
     }
   ]
 }

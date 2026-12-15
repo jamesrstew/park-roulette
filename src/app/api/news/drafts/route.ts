@@ -1,4 +1,8 @@
 import { sql } from "drizzle-orm";
+import {
+  recordPhraseFindings,
+  seasonFindings,
+} from "@/lib/season-phrases-store";
 import { db } from "@/db";
 import { newsIssues } from "@/db/schema";
 import { nextDraftDate, validateContext } from "@/lib/news/data";
@@ -44,6 +48,15 @@ export async function POST(req: Request) {
     fallback: { mode: "store" },
   });
   const report = await validateIssue(body, ctx);
+  // The season phrase check's findings, for Monday's email.
+  await recordPhraseFindings(
+    "newsletter",
+    date as string,
+    seasonFindings(report),
+    {
+      handedIn: true,
+    },
+  );
   if (!report.ok) return json({ stored: false, report }, 422);
   // Staple findings (from live Google counts) stay in the answer only.
   const kept = storableReport(report);

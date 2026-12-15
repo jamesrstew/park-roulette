@@ -1,4 +1,5 @@
 import "server-only";
+import { getSeasonPhrasesRefuse } from "@/lib/season-phrases-store";
 import { cacheLife } from "next/cache";
 import { and, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -270,6 +271,7 @@ export async function validateContext(
             (await familiarityFor(places, opts.now ?? new Date())).tiers
         : undefined,
     site: SITE_URL,
+    seasonPhrasesRefuse: await getSeasonPhrasesRefuse(),
     now: opts.now ?? new Date(),
   };
 }

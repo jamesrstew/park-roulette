@@ -2238,6 +2238,46 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     ],
   });
 
+  it("records the season check's findings at a check and at hand-in, once a draft", async () => {
+    await q("delete from season_phrase_findings");
+    const { WeekDraft } = await import("./model");
+    const draft = WeekDraft.parse({
+      ...atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+    });
+    // November's at home post dreaming of the splash pad.
+    (draft.posts[0] as { intro?: string }).intro =
+      "Too cold for the splash pad, so these come inside.";
+    const findings = async () =>
+      (await q(
+        "select surface, day::text as day, phrase, handed_in from season_phrase_findings",
+      )) as {
+        surface: string;
+        day: string;
+        phrase: string;
+        handed_in: boolean;
+      }[];
+    const [checked] = await store.handleDrafts(draft, SUNDAY, { store: false });
+    expect(checked.warnings.join(" ")).toMatch(/isn't in season/);
+    expect(await findings()).toEqual([
+      {
+        surface: "at_home",
+        day: "2026-11-28",
+        phrase: "splash pad",
+        handed_in: false,
+      },
+    ]);
+    await store.handleDrafts(draft, SUNDAY, { store: true });
+    expect(await findings()).toEqual([
+      {
+        surface: "at_home",
+        day: "2026-11-28",
+        phrase: "splash pad",
+        handed_in: true,
+      },
+    ]);
+    await q("delete from season_phrase_findings");
+  });
+
   it("Saturday: the routine's at home post is stored for 7:45 am, and its ideas cool down for 12 weeks", async () => {
     const { WeekDraft } = await import("./model");
     const r = await store.handleDrafts(

@@ -33,6 +33,10 @@ import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerIn, postTraitsIn } from "@/lib/park-profiles";
 import { featureDraw, outingMonths } from "@/lib/season";
+import {
+  getSeasonPhrasesRefuse,
+  recordPhraseFindings,
+} from "@/lib/season-phrases-store";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { type RecentIdea, themesFor } from "./at-home";
 import { listableParks } from "./candidates";
@@ -501,13 +505,15 @@ export async function socialCtx(
   now: Date,
   opts: { evidence?: SocialCtx["evidence"] } = {},
 ): Promise<SocialCtx> {
-  const [all, events, recent, cooling, seasonDraws] = await Promise.all([
-    parkInfos(),
-    eventRows(),
-    recentPosts(),
-    instagramCooling(weekOf),
-    getSeasonDrawsOn(),
-  ]);
+  const [all, events, recent, cooling, seasonDraws, seasonPhrasesRefuse] =
+    await Promise.all([
+      parkInfos(),
+      eventRows(),
+      recentPosts(),
+      instagramCooling(weekOf),
+      getSeasonDrawsOn(),
+      getSeasonPhrasesRefuse(),
+    ]);
   const sat = slotFor("at_home", weekOf).date;
   const ideas = await recentIdeas(sat, sat);
   const profiles = await currentProfiles(now);
@@ -528,6 +534,7 @@ export async function socialCtx(
     recentIdeas: ideas,
     evidence: opts.evidence ?? ((u, q) => evidenceSeen(u, q)),
     seasonDraws,
+    seasonPhrasesRefuse,
   };
 }
 
@@ -827,6 +834,11 @@ export async function handleDrafts(
   const out: DraftOutcome[] = [];
   for (const post of draft.posts) {
     const r = await validatePost(post, draft.week_of, ctx);
+    // The season phrase check's findings, for Monday's email: a check and
+    // a hand-in alike, so it shows how often a flag survives to hand-in.
+    await recordPhraseFindings(r.type, r.slotDate, r.seasonPhrases, {
+      handedIn: store,
+    });
     if (!r.ok || !r.spec) {
       out.push({ ...r, stored: false });
       continue;
