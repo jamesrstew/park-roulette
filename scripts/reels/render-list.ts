@@ -8,7 +8,9 @@
  * hook and end card) is screenshotted in Chrome as transparent PNGs, one
  * per distinct frame. ffmpeg builds the backdrop from the B-roll
  * manifest (REELS_BROLL_DIR, default ~/park-roulette-data/broll: only
- * clips with approved: true): one clip for the whole reel, turning over
+ * clips with approved: true, and only those whose `season` fits: "any"
+ * for the pairing reel, the weekend's months for the list reel, falling
+ * back to "any"): one clip for the whole reel, turning over
  * by ISO week, at its real speed (no slow-down, no push: those made the
  * frames tick). A reel longer than its clip loops it: each copy
  * cross-fades its head over the last one's tail (0.7 s), so no frame is
@@ -39,6 +41,8 @@ import {
   brollClip,
   brollCuts,
   brollLoop,
+  listMonths,
+  seasonalClips,
   COVER_SAFE,
   LIST_SAFE,
   listView,
@@ -130,7 +134,13 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
-type Clip = { id: string; file: string; approved?: boolean };
+type Clip = {
+  id: string;
+  file: string;
+  approved?: boolean;
+  /** "any" (or none), "summer", "winter" or a month list (lib/season.ts). */
+  season?: unknown;
+};
 
 /** The approved clips in the manifest, each one there on disk. */
 function brollClips(): { dir: string; clips: Clip[] } {
@@ -260,8 +270,15 @@ export async function renderList(spec: ReelSpec, out: string) {
     fail(`ink outside the safe zone:\n  ${bad.slice(0, 12).join("\n  ")}`);
 
   // The backdrop: the week's one clip, at real speed, looped by
-  // cross-fading its head over its tail when the reel outlasts it.
-  const ids = clips.map((c) => c.id);
+  // cross-fading its head over its tail when the reel outlasts it. Only
+  // clips that look right: "any" ones for the evergreen pairing reel, in
+  // season on the weekend's days for the list reel (seasonalClips).
+  const picked = seasonalClips(
+    clips,
+    spec.kind === "pairing" ? "evergreen" : listMonths(spec.week ?? ""),
+  );
+  if (picked.note) console.warn(`reel:render: ${picked.note}`);
+  const ids = picked.ids;
   const total = all.length;
   const fileOf = (id: string) =>
     join(brollDir, clips.find((c) => c.id === id)!.file);

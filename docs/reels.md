@@ -440,6 +440,15 @@ refuses a spec that differs from what its events make.
   it loops: each copy cross-fades its head over the last one's tail
   (0.7 s), at a constant 30 fps, so no frame repeats and no seam
   stutters.
+- **B-roll seasons:** each manifest clip may carry a `season`: `"any"`
+  (or none), `"summer"` (full green, a running splash pad: May to
+  September), `"winter"` (snow on the ground: November to March), or a
+  month list (`[12, 1]`). The list reel uses only clips in season on every
+  day of its weekend; the pairing reel, which stays up for good, only
+  `"any"` clips. When nothing fits, the `"any"` clips go instead, and with
+  none of those either, every approved clip as before (the render logs
+  it and never fails on it). All four clips today are `"any"`
+  (`lib/reels/list-format.ts` `seasonalClips`).
 - **The video** is H.264 high, yuv420p, 30 fps, 1080 x 1920, +faststart,
   with a silent stereo AAC track the length of the video: Instagram's
   Audio API refuses a REELS container with `audio_configuration` when the
@@ -774,7 +783,7 @@ lines"; `src/lib/reels/pairing.ts`).
   week's list reel's), each card on the other approved clips in turn
   (never the hook's, which the end card takes again, so the replay lands
   on the same scene; a clip that comes back starts a card's length
-  later), `brollCuts`.
+  later), `brollCuts`. Only `"any"` clips: the reel is evergreen.
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
   where, huge, on the yellow highlighter as the hook has it ("Bend", "&
   Redmond" smaller under it), the theme's doodle and the kids' doodle

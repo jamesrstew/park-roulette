@@ -23,7 +23,8 @@ import {
 import type { Plan } from "./plan-types";
 import { SITE_URL } from "@/lib/site";
 import { PROFILES, planProfile } from "@/lib/park-profiles";
-import { featureDraw, outingMonths } from "@/lib/season";
+import { featureDraw, mediaInSeason, outingMonths } from "@/lib/season";
+import { photoSeasons } from "@/lib/social/public";
 import { getSeasonDrawsOn } from "@/lib/social/settings";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { addDays, calendarFlags, weekendOf } from "./time";
@@ -308,12 +309,17 @@ async function buildPlan(
           ),
           reasons: pick.reasons,
           eligible_count: pick.eligible,
-          // TODO: catalog photos have no season, so a summer splash-pad
-          // shot can lead a December issue; pick by month once photos
-          // carry one (review U9, December 2026).
-          photo: emailPhoto(
-            CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo,
-          ),
+          // Only a photo that looks right for the weekend: one the Sunday
+          // check tagged for another season (a summer splash-pad shot in
+          // December) leaves the email without one.
+          photo: await (async () => {
+            const p = emailPhoto(
+              CATALOG.parks.find((h) => h.slug === pick.park.slug)?.photo,
+            );
+            if (!p) return null;
+            const tag = (await photoSeasons([p.src])).get(p.src);
+            return mediaInSeason(tag, outingMonths(issueDate)) ? p : null;
+          })(),
         }
       : null,
     plan_b: {

@@ -32,7 +32,13 @@ import { addDays, pacific, pacificInstant } from "@/lib/news/time";
 import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerIn, postTraitsIn } from "@/lib/park-profiles";
-import { featureDraw, outingMonths } from "@/lib/season";
+import {
+  featureDraw,
+  type MediaSeasonName,
+  mediaInSeason,
+  mediaSeasonText,
+  outingMonths,
+} from "@/lib/season";
 import {
   getSeasonPhrasesRefuse,
   recordPhraseFindings,
@@ -147,7 +153,7 @@ import {
   verdictsOf,
   withPostLink,
 } from "./links";
-import { expireSocial, verdictRows } from "./public";
+import { expireSocial, photoSeasons, verdictRows } from "./public";
 import { storyPickBoxes, storyShowsPhoto } from "@/components/social/fit";
 import {
   COPY,
@@ -462,8 +468,19 @@ async function photoSwapped(
 }
 
 /** A park's checked photo now (the teaser's and Story's), or null. */
-export async function checkedPhoto(slug: string): Promise<PhotoRef | null> {
-  return clearedFor(await photoVerdicts(), slug);
+/**
+ * The park's cleared photo, if any; with `months` (the outing's), only
+ * when its season tag fits every one of them (a snowy shot never leads a
+ * July post): else none, and the crayon card goes instead.
+ */
+export async function checkedPhoto(
+  slug: string,
+  months?: readonly number[],
+): Promise<PhotoRef | null> {
+  const ref = clearedFor(await photoVerdicts(), slug);
+  if (!ref || !months) return ref;
+  const tag = (await photoSeasons([ref.src])).get(ref.src);
+  return mediaInSeason(tag, months) ? ref : null;
 }
 
 /** The last sent issue's Wheel Pick (the carousels give it room). */
@@ -1147,6 +1164,7 @@ export async function savePhotoChecks(
     verdict: string;
     note?: string;
     receipt?: string;
+    season?: MediaSeasonName | readonly number[];
   }[],
   /**
    * The routine says how it looked (model.ts PhotoCheckInput): only the
@@ -1230,6 +1248,22 @@ export async function savePhotoChecks(
           method: sql`case when ${socialPhotoChecks.verdict} <> 'clear' then excluded.method else coalesce(excluded.method, ${socialPhotoChecks.method}) end`,
         },
       });
+    // Its season, when the routine says (social_photo_checks.season):
+    // apart, so a write before the column's migration never loses a verdict.
+    const season = mediaSeasonText(c.season);
+    if (c.season !== undefined && season !== undefined)
+      await db
+        .update(socialPhotoChecks)
+        .set({ season })
+        .where(
+          and(
+            eq(socialPhotoChecks.src, c.src),
+            eq(socialPhotoChecks.sha256, c.sha256),
+          ),
+        )
+        .catch((e) =>
+          console.error("[social] photo season not saved", (e as Error)?.name),
+        );
     if (c.verdict !== "clear")
       for (const u of photoUrls(c.src)) verdicts.draw.flagged.add(u);
     saved++;
@@ -1347,7 +1381,8 @@ export async function ensureCodePost(
     kind === "teaser"
       ? composeTeaser(issue, park, dmsOn(), tags, opener, photo)
       : composeStory(issue, park, storyDmsOn(), photo);
-  const photo = await checkedPhoto(park.slug);
+  // Only a photo that looks right for the weekend it's about.
+  const photo = await checkedPhoto(park.slug, outingMonths(date));
   let spec = compose(photo);
   if (mentionProblems(spec.caption, postHandles(spec)).length) {
     tags = [];

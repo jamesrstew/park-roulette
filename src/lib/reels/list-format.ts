@@ -1,3 +1,4 @@
+import { mediaEvergreen, mediaInSeason, outingMonths } from "../season";
 import type { ReelItem, ReelSpec } from "./spec";
 
 /**
@@ -499,6 +500,34 @@ export function coverLook(spec: Pick<ReelSpec, "week" | "items">): {
     icon: [...spec.items].sort(byRank)[0]?.icon ?? "star",
   };
 }
+
+/**
+ * The approved clips a reel may use, by their manifest `season` (lib/season
+ * mediaMonths): the evergreen pairing reel only "any" clips (no tag is
+ * "any"); the list reel the clips in season on every day of its weekend
+ * (`months`). An "any" clip always fits, so the "any" clips are the
+ * fallback by themselves; with none of those and nothing in season,
+ * every clip, as before, with a note to log. Never fails a render.
+ */
+export function seasonalClips(
+  clips: readonly { id: string; season?: unknown }[],
+  want: "evergreen" | readonly number[],
+): { ids: string[]; note: string | null } {
+  const any = clips.filter((c) => mediaEvergreen(c.season));
+  const fit =
+    want === "evergreen"
+      ? any
+      : clips.filter((c) => mediaInSeason(c.season, want));
+  if (fit.length) return { ids: fit.map((c) => c.id), note: null };
+  return {
+    ids: clips.map((c) => c.id),
+    note: 'No B-roll clip is in season and none is "any": using every approved clip.',
+  };
+}
+
+/** The months a list reel's weekend covers (its Friday's weekend days). */
+export const listMonths = (week: string) =>
+  outingMonths(listWeekend(week).from);
 
 /**
  * The reel's one B-roll clip (the hook, every page and the end card),

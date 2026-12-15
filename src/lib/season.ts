@@ -58,6 +58,53 @@ export const WADING = span(6, 9);
 /** Fishing ponds and canals run (April to October), as their traits' draws. */
 export const FISHING = span(4, 10);
 
+// --- Media seasons ----------------------------------------------------------------
+
+/**
+ * When a photo or a B-roll clip looks right: "any" (or no tag), "summer"
+ * (full green, a running splash pad: WARM, May to September), "winter"
+ * (snow on the ground: COLD, November to March), or its own months
+ * ([12, 1] in a manifest; "12,1" as stored text).
+ */
+export const MEDIA_SEASONS = {
+  any: ALL_YEAR,
+  summer: WARM,
+  winter: COLD,
+} as const;
+export type MediaSeasonName = keyof typeof MEDIA_SEASONS;
+
+/** A tag's months: null or "any" is all year; anything unreadable, none. */
+export function mediaMonths(tag: unknown): MonthSet {
+  if (tag == null || tag === "") return ALL_YEAR;
+  if (typeof tag === "string" && tag in MEDIA_SEASONS)
+    return MEDIA_SEASONS[tag as MediaSeasonName];
+  const list =
+    typeof tag === "string"
+      ? tag.split(",").map((x) => Number(x.trim()))
+      : Array.isArray(tag)
+        ? tag.map(Number)
+        : [];
+  const ok = list.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12);
+  return ok.length && ok.length === list.length ? new Set(ok) : new Set();
+}
+
+/** Does a tag look right in every one of these months? */
+export const mediaInSeason = (tag: unknown, months: readonly number[]) =>
+  months.every((m) => mediaMonths(tag).has(m));
+
+/** An evergreen tag: no tag, or "any". */
+export const mediaEvergreen = (tag: unknown) =>
+  tag == null || tag === "" || tag === "any";
+
+/** A tag as social_photo_checks.season stores it (null: any), or undefined if unreadable. */
+export function mediaSeasonText(
+  tag: MediaSeasonName | readonly number[] | null | undefined,
+): string | null | undefined {
+  if (tag == null || tag === "any") return null;
+  if (typeof tag === "string") return tag in MEDIA_SEASONS ? tag : undefined;
+  return mediaMonths(tag).size ? [...new Set(tag)].join(",") : undefined;
+}
+
 // --- Greetings ------------------------------------------------------------------
 
 /**

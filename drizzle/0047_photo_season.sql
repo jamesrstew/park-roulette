@@ -1,0 +1,1 @@
+ALTER TABLE "social_photo_checks" ADD COLUMN "season" text;
