@@ -8,3 +8,4 @@ src/lib/social/__fixtures__
 .claude/worktrees
 .reels
 src/lib/__fixtures__/season-golden.json
+src/lib/__fixtures__/season-golden-on.json

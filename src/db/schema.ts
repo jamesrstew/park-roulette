@@ -701,6 +701,8 @@ export const newsSettings = pgTable(
      * refused and a queued one is skipped.
      */
     bendNewsOn: boolean("bend_news_on").notNull().default(false),
+    /** Season draws on recommending surfaces (lib/season.ts, step 1b). */
+    seasonDrawsOn: boolean("season_draws_on").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

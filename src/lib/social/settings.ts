@@ -148,6 +148,33 @@ export async function setBendNewsOn(on: boolean): Promise<void> {
     .where(eq(newsSettings.id, 1));
 }
 
+/**
+ * Season draws (lib/season.ts isDraw) on what we recommend: posts, reels,
+ * the email and the Friday text sell only what's worth the trip in the
+ * outing's month. Off until James turns it on in /admin; off (or
+ * unreadable, as before migration 0043) means today's behavior exactly.
+ */
+export async function getSeasonDrawsOn(): Promise<boolean> {
+  try {
+    await getSocialSettings();
+    const [s] = await db
+      .select({ on: newsSettings.seasonDrawsOn })
+      .from(newsSettings)
+      .where(eq(newsSettings.id, 1));
+    return s?.on === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function setSeasonDrawsOn(on: boolean): Promise<void> {
+  await getSocialSettings();
+  await db
+    .update(newsSettings)
+    .set({ seasonDrawsOn: on, updatedAt: sql`now()` })
+    .where(eq(newsSettings.id, 1));
+}
+
 /** The mode the publisher uses now. */
 export async function getReelsMode(dryRun?: boolean): Promise<ReelsMode> {
   return (await reelsState(dryRun)).effective;
@@ -213,32 +240,34 @@ export { socialOk } from "@/lib/news/http";
 
 /** /admin: the switches, recent posts and the week's signups from Instagram. */
 export async function socialAdmin() {
-  const [settings, reels, bendNews, posts, signups] = await Promise.all([
-    getSocialSettings(),
-    reelsState(),
-    getBendNewsOn(),
-    db
-      .select({
-        id: socialPosts.id,
-        kind: socialPosts.kind,
-        slotDate: socialPosts.slotDate,
-        status: socialPosts.status,
-        reason: socialPosts.reason,
-        publishAt: socialPosts.publishAt,
-        body: socialPosts.body,
-        report: socialPosts.report,
-        // A reel's own kind (list or pairing), for its chip.
-        reelKind: sql<string | null>`${socialPosts.spec} ->> 'kind'`,
-        // A news post's candidates, for James's veto on each.
-        newsItems: sql<
-          { key: string | null; headline: string; refused: boolean }[] | null
-        >`(select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'headline', x ->> 'headline', 'refused', coalesce((x ->> 'refused')::boolean, false))) from jsonb_array_elements(case when jsonb_typeof(${socialPosts.spec} -> 'facts' -> 'news' -> 'items') = 'array' then ${socialPosts.spec} -> 'facts' -> 'news' -> 'items' else '[]'::jsonb end) as x)`,
-      })
-      .from(socialPosts)
-      .where(sql`${socialPosts.status} <> 'replaced'`)
-      .orderBy(desc(socialPosts.publishAt))
-      .limit(10),
-    db.execute<{ source: string; n: number }>(sql`
+  const [settings, reels, bendNews, seasonDraws, posts, signups] =
+    await Promise.all([
+      getSocialSettings(),
+      reelsState(),
+      getBendNewsOn(),
+      getSeasonDrawsOn(),
+      db
+        .select({
+          id: socialPosts.id,
+          kind: socialPosts.kind,
+          slotDate: socialPosts.slotDate,
+          status: socialPosts.status,
+          reason: socialPosts.reason,
+          publishAt: socialPosts.publishAt,
+          body: socialPosts.body,
+          report: socialPosts.report,
+          // A reel's own kind (list or pairing), for its chip.
+          reelKind: sql<string | null>`${socialPosts.spec} ->> 'kind'`,
+          // A news post's candidates, for James's veto on each.
+          newsItems: sql<
+            { key: string | null; headline: string; refused: boolean }[] | null
+          >`(select jsonb_agg(jsonb_build_object('key', x ->> 'key', 'headline', x ->> 'headline', 'refused', coalesce((x ->> 'refused')::boolean, false))) from jsonb_array_elements(case when jsonb_typeof(${socialPosts.spec} -> 'facts' -> 'news' -> 'items') = 'array' then ${socialPosts.spec} -> 'facts' -> 'news' -> 'items' else '[]'::jsonb end) as x)`,
+        })
+        .from(socialPosts)
+        .where(sql`${socialPosts.status} <> 'replaced'`)
+        .orderBy(desc(socialPosts.publishAt))
+        .limit(10),
+      db.execute<{ source: string; n: number }>(sql`
       select source, count(*)::int as n from (
         select source from email_subscribers
           where source in ('ig_bio', 'ig_dm', 'fb') and status = 'confirmed'
@@ -249,12 +278,13 @@ export async function socialAdmin() {
             and source in ('ig_bio', 'ig_dm', 'fb')
             and created_at > now() - interval '7 days'
       ) s group by source`),
-  ]);
+    ]);
   return {
     ...settings,
     envOff: envKilled(),
     reels,
     bendNews,
+    seasonDraws,
     canPreflight: !!graphOpts(),
     posts,
     signups: Object.fromEntries(

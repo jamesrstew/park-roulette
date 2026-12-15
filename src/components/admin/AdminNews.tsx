@@ -55,6 +55,8 @@ export function AdminNews({
     envOff: boolean;
     /** Bend family news (Monday's news carousel) is on. */
     bendNews: boolean;
+    /** Season draws on recommendations (lib/season.ts). */
+    seasonDraws: boolean;
     /** IG_ACCESS_TOKEN and IG_USER_ID are set (preflight can run). */
     canPreflight: boolean;
     posts: {
@@ -151,6 +153,16 @@ export function AdminNews({
             social.bendNews
               ? "On: Monday's news carousel is checked against each source and goes out at 7:30 am (dry run and the kill switch still apply)."
               : "Off: no Monday news carousel. The routine's drafts are refused and a queued one is skipped."
+          }
+        />
+        <Switch
+          which="seasonDraws"
+          on={social.seasonDraws}
+          label="Season draws"
+          line={
+            social.seasonDraws
+              ? "On: posts, reels, the email and the Friday text only sell what's good this time of year (no river gate in December)."
+              : "Off: recommendations work as they always have. A weekly email says what would change with this on."
           }
         />
         <div className="doodle-box flex flex-col gap-3 p-3">
@@ -278,7 +290,8 @@ function Switch({
     | "textsDryRun"
     | "socialPaused"
     | "socialDryRun"
-    | "bendNews";
+    | "bendNews"
+    | "seasonDraws";
   on: boolean;
   label: string;
   line: string;

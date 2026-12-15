@@ -1,4 +1,5 @@
 import "server-only";
+import { getSeasonDrawsOn } from "@/lib/social/settings";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pairingGuides, placesUsage } from "@/db/schema";
@@ -192,6 +193,9 @@ export async function refreshPairingGuides(
     profiles,
     CATALOG,
     month,
+    new Set(),
+    // Season draws on (/admin): only parks worth it this month.
+    (await getSeasonDrawsOn()) ? [month] : undefined,
   );
   const anchors = [...parks, ...indoorAnchors()];
   const spend = placesBudget(now, room);

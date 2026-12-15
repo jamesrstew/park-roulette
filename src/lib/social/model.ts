@@ -855,6 +855,11 @@ export type PostFacts = {
     variant?: number;
     weather?: "wet" | "snow" | "cold" | null;
     shops?: string | null;
+    /**
+     * Made with season draws on (lib/season.ts): its reel's park cards
+     * say only all-year draws. Absent: made before, or with them off.
+     */
+    seasonDraws?: true;
     /** park: the anchor's key; event: the date it holds (re-checked at publish). */
     pairs: {
       placeId: string;
@@ -899,6 +904,8 @@ export type PostSpec = {
    * repeats them.
    */
   opener?: string;
+  /** Checked with season draws on (lib/season.ts): a redraw keeps the rule. */
+  seasonDraws?: boolean;
 };
 
 /** Words in a headline (hyphenated words count once). */

@@ -17,6 +17,7 @@ import { anchorFacts } from "./reels/pairing-lines";
 import { parkCandidates, type ParkRow } from "./reels/draft";
 import { mashupPark, parkLine } from "./social/mashup";
 import { fitWords } from "./weekend-pick";
+import { EVERGREEN, featureDraw } from "./season";
 
 /**
  * Season golden: what every recommending surface says, for each month of
@@ -27,6 +28,7 @@ import { fitWords } from "./weekend-pick";
  */
 
 const FILE = join(__dirname, "__fixtures__", "season-golden.json");
+const FILE_ON = join(__dirname, "__fixtures__", "season-golden-on.json");
 
 const SAMPLE = [
   "harmon-park-bend",
@@ -94,26 +96,30 @@ const guidePark = (p: Row, i: number): GuidePark => ({
   updated: "2026-11-01",
 });
 
-function month(m: number) {
+/** A month's surfaces; `on`: with season draws on (the month's own). */
+function month(m: number, on = false) {
   const day = `2027-${String(m).padStart(2, "0")}-15`;
   const now = new Date(`${day}T19:00:00Z`);
+  const draws = on ? [m] : undefined;
   const parks = Object.fromEntries(
     PARKS.map((p) => {
       const prof = PROFILES.get(p.slug);
-      const line = parkLine(prof, m);
+      const line = parkLine(prof, m, draws);
+      // An evergreen reel card's line (draws on): an all-year draw or none.
+      const card = on ? (parkLine(prof, m, EVERGREEN)?.text ?? "") : line?.text;
       return [
         p.slug,
         {
-          postTraits: postTraits(prof, m).map((t) => ({
+          postTraits: postTraits(prof, m, draws).map((t) => ({
             text: t.text,
             kind: t.kind,
             keys: t.keys,
             season: t.season ?? null,
           })),
-          postKinds: postKinds(prof, m),
-          oneLiner: oneLinerFor(prof, m),
+          postKinds: postKinds(prof, m, draws),
+          oneLiner: oneLinerFor(prof, m, draws),
           glance: glanceFor(prof, m),
-          planProfile: planProfile(prof, m),
+          planProfile: planProfile(prof, m, draws),
           parkLine: line,
           mashupPark: mashupPark(
             {
@@ -123,22 +129,25 @@ function month(m: number) {
             },
             prof,
             m,
-            { closed: false, noPick: false, cooling: false },
+            { closed: false, noPick: false, cooling: false, draws },
           ),
           // The Instagram plan's park entry (social/store.ts socialPlan).
           igPlan: {
-            features: p.features,
-            signature: oneLinerIn(prof, [m]),
-            traits: postTraitsIn(prof, [m]).map((t) => ({
+            features: p.features.filter((f) =>
+              featureDraw(f, draws, prof?.traits),
+            ),
+            signature: oneLinerIn(prof, [m], draws),
+            traits: postTraitsIn(prof, [m], draws).map((t) => ({
               text: t.text,
               keys: t.keys,
               kind: t.kind,
             })),
           },
           anchorFacts: anchorFacts(
-            { kind: "park", parkSlug: p.slug, trait: line?.text ?? "" },
+            { kind: "park", parkSlug: p.slug, trait: card ?? "" },
             m,
             now,
+            { evergreen: on },
           ),
         },
       ];
@@ -154,8 +163,10 @@ function month(m: number) {
   };
   return {
     parks,
-    fitWords: FIT_INPUTS.map((f) => fitWords(f, m)),
-    top5: parkCandidates(PARKS, PROFILES, m),
+    fitWords: FIT_INPUTS.map((f) =>
+      fitWords(f, m, on ? (x) => featureDraw(x, draws) : undefined),
+    ),
+    top5: parkCandidates(PARKS, PROFILES, m, draws),
     guides: {
       sledding: buildGuide("sledding-hills-bend", guideInput),
       splash: buildGuide("splash-pads-bend", guideInput),
@@ -163,9 +174,9 @@ function month(m: number) {
   };
 }
 
-const snapshot = () =>
+const snapshot = (on = false) =>
   Object.fromEntries(
-    Array.from({ length: 12 }, (_, i) => [`2027-${i + 1}`, month(i + 1)]),
+    Array.from({ length: 12 }, (_, i) => [`2027-${i + 1}`, month(i + 1, on)]),
   );
 
 /** One line per park (or section) per month, so a diff names what moved. */
@@ -190,13 +201,20 @@ function lines(got: Record<string, ReturnType<typeof month>>): string {
   return out.join("\n") + "\n";
 }
 
+function matches(file: string, on: boolean) {
+  const got = JSON.parse(JSON.stringify(snapshot(on)));
+  if (process.env.UPDATE_SEASON_GOLDEN === "1") writeFileSync(file, lines(got));
+  const want = JSON.parse(readFileSync(file, "utf8"));
+  for (const k of Object.keys(want)) expect(got[k], k).toEqual(want[k]);
+  expect(Object.keys(got)).toEqual(Object.keys(want));
+}
+
 describe("season golden (no change in what we recommend)", () => {
-  it("matches the snapshot written from main, month by month", () => {
-    const got = JSON.parse(JSON.stringify(snapshot()));
-    if (process.env.UPDATE_SEASON_GOLDEN === "1")
-      writeFileSync(FILE, lines(got));
-    const want = JSON.parse(readFileSync(FILE, "utf8"));
-    for (const k of Object.keys(want)) expect(got[k], k).toEqual(want[k]);
-    expect(Object.keys(got)).toEqual(Object.keys(want));
+  it("matches the snapshot written from main, month by month (draws off)", () => {
+    matches(FILE, false);
+  });
+
+  it("pins what season draws change, month by month (draws on)", () => {
+    matches(FILE_ON, true);
   });
 });

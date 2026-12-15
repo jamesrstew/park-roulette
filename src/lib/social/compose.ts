@@ -1083,6 +1083,8 @@ export function composeMashup(
     slotDate: string;
     /** The warm first line (greeting.ts openerFor), or none. */
     opener?: string | null;
+    /** Made with season draws on: stamped, so its reel keeps that rule. */
+    seasonDraws?: boolean;
   },
 ): PostSpec {
   const tags = o.tags ?? [];
@@ -1233,6 +1235,7 @@ export function composeMashup(
         variant: o.variant ?? 0,
         weather: o.weather ?? null,
         shops: o.shops ?? null,
+        ...(o.seasonDraws ? { seasonDraws: true as const } : {}),
         pairs: rows.map((r) => ({
           placeId: r.placeId,
           park: r.parkSlug,

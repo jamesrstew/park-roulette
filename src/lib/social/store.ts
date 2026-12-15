@@ -32,6 +32,7 @@ import { addDays, pacific, pacificInstant } from "@/lib/news/time";
 import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerIn, postTraitsIn } from "@/lib/park-profiles";
+import { featureDraw, outingMonths } from "@/lib/season";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { type RecentIdea, themesFor } from "./at-home";
 import { listableParks } from "./candidates";
@@ -182,6 +183,7 @@ import {
   envKilled,
   facebookOn,
   getReelsMode,
+  getSeasonDrawsOn,
   getSocialSettings,
   graphOpts,
   pageIdEnv,
@@ -497,11 +499,12 @@ export async function socialCtx(
   now: Date,
   opts: { evidence?: SocialCtx["evidence"] } = {},
 ): Promise<SocialCtx> {
-  const [all, events, recent, cooling] = await Promise.all([
+  const [all, events, recent, cooling, seasonDraws] = await Promise.all([
     parkInfos(),
     eventRows(),
     recentPosts(),
     instagramCooling(weekOf),
+    getSeasonDrawsOn(),
   ]);
   const sat = slotFor("at_home", weekOf).date;
   const ideas = await recentIdeas(sat, sat);
@@ -522,6 +525,7 @@ export async function socialCtx(
     dms: dmsOn(),
     recentIdeas: ideas,
     evidence: opts.evidence ?? ((u, q) => evidenceSeen(u, q)),
+    seasonDraws,
   };
 }
 
@@ -589,6 +593,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
   // Each post's month is its own slot's, not the Monday's.
   const months = planMonths(weekOf, { mashupWeek, sundayOk });
   const unpackMonths = months.unpack;
+  const drawMonths = ctx.seasonDraws ? unpackMonths : undefined;
   return {
     week_of: weekOf,
     slots: {
@@ -652,9 +657,16 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       ref: `park:${p.slug}`,
       name: p.name,
       town: p.city,
-      features: p.features,
-      signature: oneLinerIn(ctx.profiles.get(p.slug), unpackMonths),
-      traits: postTraitsIn(ctx.profiles.get(p.slug), unpackMonths).map((t) => ({
+      // Season draws on: only what's worth it in every Unpack month.
+      features: p.features.filter((f) =>
+        featureDraw(f, drawMonths, ctx.profiles.get(p.slug)?.traits),
+      ),
+      signature: oneLinerIn(ctx.profiles.get(p.slug), unpackMonths, drawMonths),
+      traits: postTraitsIn(
+        ctx.profiles.get(p.slug),
+        unpackMonths,
+        drawMonths,
+      ).map((t) => ({
         text: t.text,
         keys: t.keys,
         kind: t.kind,
@@ -1607,8 +1619,9 @@ export async function pruneMashup(
         weather: facts.weather,
         shops: m.shops ?? null,
         slotDate: post.slotDate,
-        // The redraw opens as the post did.
+        // The redraw opens as the post did, and keeps its season rule.
         opener: spec.opener ?? null,
+        seasonDraws: m.seasonDraws === true,
       }),
       post.id,
       post.slotDate,
@@ -1787,6 +1800,10 @@ export async function ensureMashup(
     return skip("GOOGLE_PLACES_KEY isn't set, so no places could be checked.");
   }
   const month = Number(date.slice(5, 7));
+  // Season draws on (/admin): anchors sell only what's worth it on the
+  // weekend's days; the post is stamped so its reel keeps the rule.
+  const seasonDraws = await getSeasonDrawsOn();
+  const draws = seasonDraws ? outingMonths(date) : undefined;
   const spend = placesBudget(now);
   // Well inside the cron's 300 s: rendering and storing come after.
   const deadline = Date.now() + 120_000;
@@ -1806,6 +1823,7 @@ export async function ensureMashup(
     CATALOG,
     month,
     cooling,
+    draws,
   );
   const [rows, weather] = await Promise.all([
     eventRows(),
@@ -1823,6 +1841,7 @@ export async function ensureMashup(
   const made = await makeMashup({
     month,
     slotDate: date,
+    seasonDraws,
     parks: anchors,
     weather,
     // An indoor place's hours: any trouble (a stale id, the budget) means
@@ -3994,6 +4013,8 @@ export async function redrawQueued(
     ...(await socialCtx(weekOf, now)),
     redraw: true,
     storedOpener: (post.spec as PostSpec).opener ?? null,
+    // The season rule it was checked under, never today's switch.
+    seasonDraws: (post.spec as PostSpec).seasonDraws === true,
   };
   const r = await validatePost(draft.data, weekOf, ctx);
   if (!r.ok || !r.spec)

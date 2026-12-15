@@ -1,0 +1,1 @@
+ALTER TABLE "news_settings" ADD COLUMN "season_draws_on" boolean DEFAULT false NOT NULL;

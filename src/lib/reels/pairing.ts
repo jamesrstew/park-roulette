@@ -18,9 +18,12 @@ import {
   NO_DRINKS,
   PAIRS_MAX,
   PAIRS_MIN,
+  parkLine,
   THEME_ICON,
   setPhrase,
 } from "@/lib/social/mashup";
+import { PROFILES } from "@/lib/park-profiles";
+import { EVERGREEN } from "@/lib/season";
 import { type PostSpec, type SlideSpec, slotFor } from "@/lib/social/model";
 import { MENTION_LINE } from "@/lib/social/handles";
 import { clock } from "@/lib/events/model";
@@ -327,6 +330,17 @@ export function pairCard(r: MashupRow) {
   };
 }
 
+/**
+ * A park row as an evergreen reel card has it: its line is the park's
+ * first all-year draw (mashup.ts parkLine over every month), or empty.
+ * Indoor places and events keep theirs.
+ */
+export function evergreenRow(r: MashupRow, month: number): MashupRow {
+  if (r.kind !== "park") return r;
+  const line = parkLine(PROFILES.get(r.parkSlug), month, EVERGREEN);
+  return { ...r, trait: line?.text ?? "" };
+}
+
 /** A number never parts from the two words after it ("6 and under"). */
 const keepNumbers = (s: string) =>
   s.replace(/\b(\d+) (\S+) (\S+)/g, "$1\u00a0$2\u00a0$3");
@@ -441,13 +455,17 @@ export function pairingFields(o: {
     headline: copy.headline,
     highlight: hook.highlight,
     items: o.rows.map((r, i) => {
-      const c = pairCard(r as MashupRow);
+      // With season draws on (stamped on its carousel), a park's card
+      // says only an all-year draw, or nothing: never the month's line.
+      const row = m.seasonDraws ? evergreenRow(r as MashupRow, month) : r;
+      const c = pairCard(row as MashupRow);
       // What a play line may say about a park, as it stands now (the
       // server checks the line against this, never its own profiles).
       const playFacts = anchorFacts(
-        r as MashupRow,
+        row as MashupRow,
         month,
         new Date(`${wed}T12:00:00Z`),
+        { evergreen: m.seasonDraws === true },
       );
       return {
         n: i + 1,
@@ -519,6 +537,7 @@ export function pairingSource(post: {
       weather: m.weather ?? null,
       shops: m.shops ?? null,
       opener: spec.opener ?? null,
+      ...(m.seasonDraws === true ? { seasonDraws: true as const } : {}),
       tags: (spec.tags ?? []).map((t) => ({
         domain: t.domain,
         handle: t.handle,

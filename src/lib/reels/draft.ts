@@ -5,6 +5,7 @@ import {
   type TraitKind,
 } from "@/lib/park-profiles";
 import type { Tier } from "@/lib/familiarity";
+import type { Draws } from "@/lib/season";
 import { sendLine, type WeekendEvent } from "./events";
 import { captionLine, type ReelItem, type ReelSpecInput } from "./spec";
 
@@ -122,11 +123,13 @@ export function parkCandidates(
   parks: readonly ParkRow[],
   profiles: ReadonlyMap<string, ParkProfile>,
   month: number,
+  /** Season draws on: only what's worth it this month (and its icon). */
+  draws?: Draws,
 ): Candidate[] {
   const out: Candidate[] = [];
   for (const p of parks) {
     const prof = profiles.get(p.slug);
-    const traits = postTraits(prof, month);
+    const traits = postTraits(prof, month, draws);
     if (
       p.play === "none" ||
       p.confidence === "unverified" ||

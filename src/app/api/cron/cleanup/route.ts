@@ -6,6 +6,7 @@ import { media } from "@/db/schema";
 import { alertLater } from "@/lib/alerts";
 import { pruneIssues } from "@/lib/inbox/store";
 import { newsDailyChecks } from "@/lib/news/sender";
+import { seasonDigestWeekly } from "@/lib/season-digest";
 import { sweep } from "@/lib/sms";
 
 /**
@@ -16,6 +17,7 @@ import { sweep } from "@/lib/sms";
  * Also Bend Playground Passport's part: alert if Thursday's sender never
  * ran, and delete old send logs, webhook ids and confirmation records.
  * And the newsletter inbox's: stored issues over 120 days old go.
+ * Mondays, season draws' weekly dry-run digest (lib/season-digest.ts).
  */
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -51,6 +53,10 @@ async function cleanup() {
   // Never let the newsletter's checks stop the privacy cleanup below.
   await newsDailyChecks().catch((e) =>
     console.error("[cleanup] news checks failed", (e as Error)?.name),
+  );
+  // Mondays, while season draws are off: what turning them on would change.
+  await seasonDigestWeekly(new Date()).catch((e) =>
+    console.error("[cleanup] season digest failed", (e as Error)?.name),
   );
   // Newsletter issues are kept 120 days (lib/inbox/store.ts).
   const pruned = await pruneIssues().catch((e) => {

@@ -7,7 +7,7 @@ import {
 } from "@/lib/park-profiles";
 import { ABOUT_DRINKS, NO_DRINKS, type PlaceTexts } from "@/lib/social/mashup";
 import { textProblems } from "@/lib/social/validate";
-import { COLD } from "@/lib/season";
+import { allYearDraw, COLD } from "@/lib/season";
 
 /**
  * A pairing reel's lines (James, December 15, 2026), written on the
@@ -445,19 +445,20 @@ export function anchorFacts(
   row: { kind: string; parkSlug: string; trait: string },
   month: number,
   now: Date,
+  /** Season draws on: only all-year draws (Stone Creek's trough isn't). */
+  o: { evergreen?: boolean } = {},
 ): string | null {
   if (row.kind !== "park") return null;
   const p = PROFILES.get(row.parkSlug);
   const cold = COLD.has(month);
-  // TODO(season 1b): keep only all-year draws too (isDraw for every
-  // month), so a seasonal draw like Stone Creek's water trough is no fact.
   const traits = (p?.traits ?? []).filter(
     (t) =>
       !t.season &&
       !CONTEXT_KINDS.has(t.kind) &&
       googleFresh(t, now) &&
       !WATER_KINDS.has(t.kind) &&
-      !(cold && t.kind === "shade"),
+      !(cold && t.kind === "shade") &&
+      (!o.evergreen || allYearDraw(t)),
   );
   return [
     row.trait,

@@ -16,6 +16,7 @@ import { currentProfiles } from "@/lib/park-profiles-check";
 import { SITE_URL } from "@/lib/site";
 import { INDOOR, INDOOR_LABEL } from "@/lib/social/indoor";
 import { parkLine } from "@/lib/social/mashup";
+import { getSeasonDrawsOn } from "@/lib/social/settings";
 import type { PostSpec, SlideSpec } from "@/lib/social/model";
 import { pairSlides } from "@/lib/reels/pairing";
 import { parseSpec } from "@/lib/reels/spec";
@@ -74,6 +75,10 @@ async function anchorLookup(
       .from(parks),
     currentProfiles(now).catch(() => new Map()),
   ]);
+  // Season draws on: a pair's park line sells only this month's draws.
+  const draws = (await getSeasonDrawsOn())
+    ? [Number(pacific(now).date.slice(5, 7))]
+    : undefined;
   const bySlug = new Map(rows.map((r) => [r.slug, r]));
   const closed = new Set(
     CATALOG.parks.filter((p) => p.closed).map((p) => p.slug),
@@ -107,7 +112,7 @@ async function anchorLookup(
       name: p.name,
       city: p.city,
       label: "At the park",
-      line: parkLine(profiles.get(slug), month)?.text ?? null,
+      line: parkLine(profiles.get(slug), month, draws)?.text ?? null,
       href: `/parks/${slug}`,
       has: parkHas(p.features ?? []),
     };

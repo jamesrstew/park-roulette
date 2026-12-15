@@ -9,8 +9,13 @@ import { type Hazard, NEEDS_INDOOR, ROAD_HAZARDS } from "./tiers";
 import type { Issue } from "./issue";
 import { addDays, daysBetween } from "./time";
 import { townRing } from "./rings";
-import type { ParkProfile } from "@/lib/park-profiles";
-import { SPLASH_CATALOG } from "@/lib/season";
+import { CONTEXT_KINDS, inSeason, type ParkProfile } from "@/lib/park-profiles";
+import {
+  type Draws,
+  drawHolds,
+  featureDraw,
+  SPLASH_CATALOG,
+} from "@/lib/season";
 
 /**
  * No repeats. History is the issues we actually sent (never a file the
@@ -389,6 +394,8 @@ export function wheelPick(
     profiles?: ReadonlyMap<string, Pick<ParkProfile, "traits" | "one_liner">>;
     /** Parks on Instagram in the last 7 days (instagramParks): soft. */
     onInstagram?: ReadonlySet<string>;
+    /** Season draws on: the outing's months (lib/season.ts). */
+    draws?: Draws;
   } = {},
 ): {
   park: PickPark;
@@ -434,13 +441,34 @@ export function wheelPick(
       reasons.push(why);
     }
   };
+  // Season draws on: a park with something worth the trip this month
+  // first (soft: Harmon in December, all river gate and shade, waits).
+  if (o.draws) {
+    const draws = o.draws;
+    narrow("Something there worth the trip this time of year", (p) =>
+      (o.profiles?.get(p.slug)?.traits ?? []).some(
+        (t) =>
+          !CONTEXT_KINDS.has(t.kind) &&
+          inSeason(t, month) &&
+          drawHolds(t, draws),
+      ),
+    );
+  }
+  // A splash pad counts while it runs: with draws on, by the park's own
+  // sourced season (Stryker June to September, Alpenglow May to
+  // September), else SPLASH; with them off, the catalog's June to
+  // September (SPLASH_CATALOG), as before.
+  const splashOn = (p: PickPark) =>
+    o.draws
+      ? featureDraw("splash_pad", o.draws, o.profiles?.get(p.slug)?.traits)
+      : SPLASH_CATALOG.has(month);
   if (labels.includes("hot"))
     narrow("A hot week, so a park with shade or water", (p) =>
       p.features.some(
         (f) =>
           f === "shade" ||
           f === "water_view" ||
-          (f === "splash_pad" && SPLASH_CATALOG.has(month)),
+          (f === "splash_pad" && splashOn(p)),
       ),
     );
   if (labels.includes("snow"))
