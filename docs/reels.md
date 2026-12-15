@@ -721,9 +721,42 @@ lines"; `src/lib/reels/pairing.ts`).
     made-up places); and across the set, no two cards share a word of 4
     letters or more (by stem) or a two-word phrase, and only one line has
     an "X and Y" list or a ", then".
-  - On the card, the line is in the hand font and the pair's crayon,
-    under the place's name, so it reads as our voice beside the play
-    spot's facts in their tinted box. Every card shows the way quietly
+  - **Play lines** (James approved the follow-up, December 15, 2026): a
+    park's line on the card (in its tinted box) is written the same way,
+    a recommendation of what the kids do ("Climb the tree-house garden,
+    then find the train engine"), from our own verified park profile,
+    snapshotted into the reel when it's drafted (`playFacts`, written by
+    the Mac's draft only, so a profile edit later never changes what the
+    server checks; the server trusts it as drafted, and `reel:lines`
+    puts the draft back if Claude changes it): the card's line and the
+    profile's traits that back a claim (not "nearby" or "history"),
+    there all year (a seasonal one isn't evergreen), fresh, never water
+    or splash traits, and no shade from November to March
+    (`anchorFacts`); their words, keys and sources' quotes. It opens with
+    `PLAY_VERBS` (Let, Climb, Race, Head...; never "Send": a grown-up is
+    always along) or a point-of-view opener, and follows every other
+    rule, plus the claims a park glance never makes (a water activity, a
+    fence, safety, hours, a price, a restroom: `claimProblems`), nothing
+    seasonal, nothing about kids on their own, and never water (river,
+    creek, lake, riverbank, riverside...), any month. A place line is
+    held to fewer claims (a fence, safety, accessibility, a restroom, a
+    water activity, a price in dollars or tickets), so "gluten-free" or
+    "baked daily" are fine there. The reel's place and play lines are
+    checked together for sameness ("kids", "play" and "park" don't count
+    as shared words). An indoor place or an event keeps its own line. A
+    play line that fails is left off, and the card shows the park's own
+    line.
+  - **Nothing repeats from week to week:** before Claude runs, the runner
+    reads the lines earlier pairing reels wrote (`past-lines.mts`, place
+    lines by Google place id, play lines by park slug), Claude writes
+    something new for a place or park that comes back, and `reel:lines
+--past` drops a line that shares two words, or its opener and a word,
+    with one of that place's earlier lines (`pastProblems`). Only reels
+    that went out count, from the last year. The server doesn't re-check
+    this one.
+  - On the card, the place line is in the hand font and the pair's
+    crayon, under the place's name; a park's play line takes the tinted
+    box where the park's own line was. Every card shows the way quietly
     beside its dotted path ("5-minute walk", "Short drive").
   - The server checks every line again before the reel goes
     (`pairingProblems`), and `carouselMismatch` compares the pairs'

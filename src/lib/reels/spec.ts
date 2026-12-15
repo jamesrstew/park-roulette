@@ -99,6 +99,18 @@ export const ReelItem = z.strictObject({
    * pairing-lines.ts checks it). None: the card has no line for it.
    */
   aboutLine: z.string().max(500).optional(),
+  /**
+   * A pairing reel's play line, for a park: written on the Monday run
+   * from our park profile, in the same voice (replacing the park's own
+   * line on the card). None: the park's own line.
+   */
+  playLine: z.string().max(500).optional(),
+  /**
+   * What a park's play line may say, snapshotted when the reel was
+   * drafted (pairing-lines.ts anchorFacts): the server checks the line
+   * against this, so a profile edit later can't skip the reel.
+   */
+  playFacts: z.string().max(8000).optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
   /**

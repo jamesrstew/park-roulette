@@ -336,7 +336,7 @@ describe("a card's words", () => {
     const none = structuredClone(spec);
     none.items[2].aboutLine = "Try the scones by the window seat";
     expect(pairingProblems(none, isIconName).join(" ")).toMatch(
-      /needs its Google texts/,
+      /no facts to write it from/,
     );
   });
 
@@ -359,6 +359,38 @@ describe("a card's words", () => {
           }),
         );
     expect(carouselMismatch(spec, carousel)).toBeNull();
+  });
+
+  it("shows a park's play line in place of its own line, by every rule", () => {
+    const spec = drafted();
+    const park = spec.items.find((i) => i.pair?.kind === "park")!;
+    // Farewell Bend: "A playground themed on the city's lumber mill days".
+    expect(park.pair!.parkSlug).toBe("farewell-bend-park-bend");
+    park.playLine = "Let the kids climb the old lumber mill";
+    const problems = pairingProblems(spec, isIconName);
+    expect(problems.filter((p) => /play line/.test(p))).toEqual([]);
+    const v = pairingView(spec).pairs[park.n - 1];
+    expect(v.line.replace(/\u00a0/g, " ")).toBe(park.playLine);
+    // An unknown feature is refused.
+    park.playLine = "Let the kids splash at the spray fountains";
+    expect(pairingProblems(spec, isIconName).join(" ")).toMatch(
+      /play line: nothing on it is in our facts/,
+    );
+  });
+
+  it("checks a play line against the facts snapshotted when it was drafted, never today's profiles", () => {
+    const spec = drafted();
+    const park = spec.items.find((i) => i.pair?.kind === "park")!;
+    // The snapshot says something the profile doesn't (and vice versa).
+    park.playFacts = "A climbing dome and a dragon slide by the gazebo";
+    park.playLine = "Climb the dome, then ride the dragon slide";
+    expect(
+      pairingProblems(spec, isIconName).filter((p) => /play line/.test(p)),
+    ).toEqual([]);
+    park.playLine = "Let the kids climb the old lumber mill";
+    expect(pairingProblems(spec, isIconName).join(" ")).toMatch(
+      /play line: (nothing|only one thing) on it is in our facts/,
+    );
   });
 
   it("is out of date when the carousel's words or Google texts changed", () => {
