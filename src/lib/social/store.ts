@@ -1248,10 +1248,12 @@ export async function savePhotoChecks(
           method: sql`case when ${socialPhotoChecks.verdict} <> 'clear' then excluded.method else coalesce(excluded.method, ${socialPhotoChecks.method}) end`,
         },
       });
-    // Its season, when the routine says (social_photo_checks.season):
-    // apart, so a write before the column's migration never loses a verdict.
-    const season = mediaSeasonText(c.season);
-    if (c.season !== undefined && season !== undefined)
+    // Its season (social_photo_checks.season, migration 0047, which must
+    // be applied before this code: the insert above names every column).
+    // A look that says no season means any time, so a re-look clears an
+    // old tag.
+    const season = c.season === undefined ? null : mediaSeasonText(c.season);
+    if (season !== undefined)
       await db
         .update(socialPhotoChecks)
         .set({ season })
