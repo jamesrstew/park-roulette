@@ -341,6 +341,30 @@ export const alertLog = pgTable("alert_log", {
 });
 
 /**
+ * What the season phrase check found in writer drafts (lib/season-phrases.ts),
+ * for the Monday email of what it would have refused. Our writers' words
+ * only (no personal details); one row per draft, field and phrase.
+ */
+export const seasonPhraseFindings = pgTable(
+  "season_phrase_findings",
+  {
+    id: serial("id").primaryKey(),
+    foundAt: timestamp("found_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** "unpack", "at_home" or "newsletter". */
+    surface: text("surface").notNull(),
+    /** The post's slot day, or the issue's date. */
+    day: date("day").notNull(),
+    phrase: text("phrase").notNull(),
+    message: text("message").notNull(),
+  },
+  (t) => [
+    uniqueIndex("season_phrase_findings_once").on(t.surface, t.day, t.phrase),
+  ],
+);
+
+/**
  * Every park news yes/no, append-only: when, where in the app, and which
  * version of the words people saw (CONSENT_TEXT in lib/park-news.ts).
  * Deleted with the explorer (email needs no long-term proof).
@@ -705,6 +729,13 @@ export const newsSettings = pgTable(
     seasonDrawsOn: boolean("season_draws_on").notNull().default(false),
     /** The weekly season preview's last Monday (null: not started yet). */
     seasonDigestUntil: date("season_digest_until"),
+    /**
+     * The season phrase check refuses drafts instead of warning
+     * (lib/season-phrases.ts). Off: warn-only, as shipped.
+     */
+    seasonPhrasesRefuse: boolean("season_phrases_refuse")
+      .notNull()
+      .default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

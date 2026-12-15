@@ -51,6 +51,7 @@ import {
   textProblems,
   unbackedClaims,
   ungrounded,
+  validatePost,
   validateUnpack,
   voiceProblems,
 } from "./validate";
@@ -1884,5 +1885,39 @@ describe("the cover says what the list is, and when", () => {
     });
     expect(coverProblems(old, { ...o, stored: true })).toEqual([]);
     expect(coverProblems(old, o)).not.toEqual([]);
+  });
+});
+
+describe("the season phrase check on a writer's draft", () => {
+  // Wednesday, Nov 25: the weekend after is November, no splash pads.
+  const draft = () =>
+    unpack({ intro: "Cool off at the splash pad if the sun comes out." });
+  const season = (xs: string[]) => xs.filter((x) => /isn't in season/.test(x));
+
+  it("warns, and refuses nothing, while it's warn-only", async () => {
+    const r = await validatePost(draft(), WEEK, ctx());
+    expect(season(r.warnings)).toHaveLength(1);
+    expect(season(r.errors)).toEqual([]);
+    expect(r.seasonPhrases?.[0].phrase).toBe("splash pad");
+  });
+
+  it("refuses once the setting says so", async () => {
+    const r = await validatePost(
+      draft(),
+      WEEK,
+      ctx({ seasonPhrasesRefuse: true }),
+    );
+    expect(season(r.errors)).toHaveLength(1);
+    expect(r.ok).toBe(false);
+  });
+
+  it("never runs on a redraw (publish time)", async () => {
+    const r = await validatePost(draft(), WEEK, ctx({ redraw: true }));
+    expect(season([...r.warnings, ...r.errors])).toEqual([]);
+  });
+
+  it("never trips on a venue's or an event's name", async () => {
+    const r = await validatePost(unpack(), WEEK, ctx());
+    expect(season([...r.warnings, ...r.errors])).toEqual([]);
   });
 });

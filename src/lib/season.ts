@@ -52,6 +52,12 @@ export const SPLASH_CATALOG = span(6, 9);
 /** Sledding season, as our sledding traits have it (December to March). */
 export const SLEDDING = span(12, 3);
 
+/** River beaches and wading spots (June to September), as their traits' draws. */
+export const WADING = span(6, 9);
+
+/** Fishing ponds and canals run (April to October), as their traits' draws. */
+export const FISHING = span(4, 10);
+
 // --- Greetings ------------------------------------------------------------------
 
 /**

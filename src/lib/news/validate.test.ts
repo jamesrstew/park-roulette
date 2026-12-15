@@ -2212,3 +2212,42 @@ describe("place familiarity: a staple is never introduced as new", () => {
     expect(unitLabel("bullets.2")).toBe("Bullet 3");
   });
 });
+
+describe("the season phrase check on the newsletter draft", () => {
+  const withSplash = () => {
+    const g = good();
+    return {
+      ...g,
+      wheel_pick: {
+        ...g.wheel_pick,
+        why_now: `${g.wheel_pick.why_now.slice(0, 200)} The splash pad is the big draw.`,
+      },
+    };
+  };
+  const season = (r: { rule: string; path: string }[]) =>
+    r.filter((f) => f.rule === "season").map((f) => f.path);
+
+  it("warns on a December splash pad in the writer's words, and refuses nothing", async () => {
+    const r = await validateIssue(withSplash(), ctx());
+    expect(season(r.warnings)).toEqual(["wheel_pick"]);
+    expect(season(r.errors)).toEqual([]);
+  });
+
+  it("refuses once the setting says so", async () => {
+    const r = await validateIssue(
+      withSplash(),
+      ctx({ seasonPhrasesRefuse: true }),
+    );
+    expect(season(r.errors)).toEqual(["wheel_pick"]);
+  });
+
+  it("never runs at send time", async () => {
+    const r = await validateIssue(withSplash(), ctx({ stage: "send" }));
+    expect(season([...r.warnings, ...r.errors])).toEqual([]);
+  });
+
+  it("says nothing about the good issue's snow and parade", async () => {
+    const r = await validateIssue(good(), ctx());
+    expect(season([...r.warnings, ...r.errors])).toEqual([]);
+  });
+});
