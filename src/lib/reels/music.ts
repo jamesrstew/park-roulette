@@ -1,4 +1,5 @@
 import type { AudioTrack } from "@/lib/social/graph";
+import { HOLIDAY_MUSIC, inWindow } from "@/lib/season";
 
 /**
  * The list reel's music, picked when its Instagram container is made
@@ -163,8 +164,7 @@ export const AUDIO_ALLOWLIST: (ReelAudio & { holiday: boolean })[] = [
 
 /** Is a Pacific day (YYYY-MM-DD) in the holiday season (Nov 25 to Dec 31)? */
 export function holidaySeason(day: string): boolean {
-  const [, m, d] = day.split("-").map(Number);
-  return (m === 11 && d >= 25) || m === 12;
+  return inWindow(day, HOLIDAY_MUSIC);
 }
 
 /** Why a search result can't be this reel's song (null: it can). */

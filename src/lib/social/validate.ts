@@ -6,6 +6,11 @@ import {
 } from "@/lib/news/catalog";
 import { addDays, daysBetween, holidays, weekdayOf } from "@/lib/news/time";
 import { unsafeText } from "@/lib/news/safety";
+import {
+  type MonthSet,
+  RESTROOMS as RESTROOM_MONTHS,
+  SPLASH,
+} from "@/lib/season";
 import { blockedLink } from "@/lib/news/validate";
 import {
   costChip,
@@ -294,7 +299,6 @@ const EMOJI = /\p{Extended_Pictographic}/u;
 /** No restroom claims November to March (they close for the season). */
 const RESTROOMS =
   /\b(rest ?rooms?|bath ?rooms?|toilets?|potty|porta[- ]?pott(y|ies)|loos?)\b/i;
-const RESTROOM_MONTHS = new Set([11, 12, 1, 2, 3]);
 /** "School's out" words: they need a catalog break that covers the post. */
 export const SCHOOL_OUT =
   /\b(no[- ]school|school'?s (out|off|closed)|schools? (are |is )?(out|off|closed)|out of school|off (from )?school|school (break|holiday|vacation|day off)|(fall|winter|spring|thanksgiving|holiday|mid-?winter|november|break) (break|week)|break week|days? off|kids (are )?(off|home)|teacher (work|planning|in-service) days?|in-service days?|grading days?|vacation week)\b/i;
@@ -358,7 +362,7 @@ export function textProblems(
       `${label}: no links, handles or hashtags in the words (code adds them).`,
     );
   if (EMOJI.test(t)) out.push(`${label}: no emoji.`);
-  if (RESTROOM_MONTHS.has(month) && RESTROOMS.test(t))
+  if (!RESTROOM_MONTHS.has(month) && RESTROOMS.test(t))
     out.push(`${label}: no restroom claims from November to March.`);
   const unsafe = unsafeText(t);
   if (unsafe) out.push(`${label}: ${unsafe} is out.`);
@@ -495,7 +499,7 @@ type Claim = {
   /** The trait must use the same word ("pond" needs a pond, not a river). */
   sameWord?: boolean;
   /** Months the claim can hold at all (a splash pad runs May to September). */
-  months?: readonly number[];
+  months?: MonthSet;
 };
 
 const CLAIMS: Claim[] = [
@@ -528,7 +532,7 @@ const CLAIMS: Claim[] = [
     words: "a splash pad",
     features: ["splash_pad"],
     kinds: ["splash_pad"],
-    months: [5, 6, 7, 8, 9],
+    months: SPLASH,
   },
   {
     re: /\bsand ?box(es)?\b/i,
@@ -648,7 +652,7 @@ export function unbackedClaims(
   return CLAIMS.filter(
     (c) =>
       c.re.test(text) &&
-      ((month != null && c.months && !c.months.includes(month)) ||
+      ((month != null && c.months && !c.months.has(month)) ||
         (!c.features.some((f) => has.has(f)) &&
           !traits.some((t) => traitBacks(c, t, text)))),
   ).map((c) => c.words);
@@ -679,7 +683,7 @@ export function featureChips(
 ): string[] {
   const has = new Set(features);
   return FEATURE_LABELS.filter(
-    ([f]) => has.has(f) && !(f === "splash_pad" && (month < 5 || month > 9)),
+    ([f]) => has.has(f) && !(f === "splash_pad" && !SPLASH.has(month)),
   )
     .map(([, l]) => l)
     .slice(0, max);

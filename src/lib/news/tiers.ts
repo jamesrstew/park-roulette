@@ -17,6 +17,8 @@
  * disruptive; a fallback source is not missing data.
  */
 
+import { COLD } from "@/lib/season";
+
 export type Tier = "fine" | "plan_around" | "disruptive";
 
 export type Hazard =
@@ -432,7 +434,7 @@ export function bestSlot(days: readonly DayTier[], month: number): string {
   const ok = days.find((d) => d.tier !== "disruptive");
   if (!ok) return "the first clear morning";
   const hot = ok.high != null && ok.high >= T.warm;
-  const winter = month >= 11 || month <= 3;
+  const winter = COLD.has(month);
   const window = hot
     ? "8 to 11 am"
     : winter

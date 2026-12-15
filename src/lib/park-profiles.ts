@@ -80,10 +80,26 @@ export const Trait = z
     verified_on: Day,
     /** Months it's there (a summer sprayground, a sledding hill); omit: all year. */
     season: z.array(Month).min(1).max(11).optional(),
+    /**
+     * Months it's worth recommending (lib/season isDraw): a river beach
+     * June to September, a view "all" year. Omit: its kind's default.
+     */
+    draw: z.union([z.literal("all"), z.array(Month).min(1).max(12)]).optional(),
   })
   .refine((t) => t.source === "google_places" || t.evidence.length > 0, {
     message: "An official, news or OSM trait needs {url, quote} evidence",
-  });
+  })
+  .refine(
+    (t) => !Array.isArray(t.draw) || new Set(t.draw).size === t.draw.length,
+    { message: "A draw lists each month once" },
+  )
+  .refine(
+    (t) =>
+      !t.season ||
+      !t.draw ||
+      (t.draw !== "all" && t.draw.every((m) => t.season!.includes(m))),
+    { message: "A draw sits inside the trait's season" },
+  );
 export type Trait = z.infer<typeof Trait>;
 
 /** Plain facts about the place, in our own terms (booleans only). */
@@ -322,6 +338,23 @@ export function postKinds(
   ).size;
 }
 
+/** Traits in season in every one of these months (a plan for several air dates). */
+export function postTraitsIn(
+  p: ParkProfile | null | undefined,
+  months: readonly number[],
+): Trait[] {
+  return (p?.traits ?? []).filter((t) => months.every((m) => inSeason(t, m)));
+}
+
+/** The one_liner, when it shows in every one of these months. */
+export function oneLinerIn(
+  p: ParkProfile | null | undefined,
+  months: readonly number[],
+): string | null {
+  const lines = months.map((m) => oneLinerFor(p, m));
+  return lines.every((l) => l === lines[0]) ? (lines[0] ?? null) : null;
+}
+
 /** The one_liner to show this month (none while its lead trait is out of season). */
 export function oneLinerFor(
   p: ParkProfile | null | undefined,
@@ -329,6 +362,8 @@ export function oneLinerFor(
 ): string | null {
   if (!p?.one_liner || !p.traits[0]) return null;
   // Hidden while any trait it names (the lead included) is out of season.
+  // TODO(season 1b): on recommending surfaces, also hide it while a trait
+  // it names is out of its draw (Stone Creek's names the water trough).
   const off = p.traits.filter((t) => !inSeason(t, month));
   if (!inSeason(p.traits[0], month) || traitIn(p.one_liner, off)) return null;
   return p.one_liner;

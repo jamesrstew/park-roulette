@@ -260,7 +260,8 @@
             "quote": "with its large lawn areas and shade trees"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       },
       {
         "text": "Near the Deschutes River Trail and the canal trail",
@@ -356,7 +357,8 @@
             "quote": "water trough that lets kids route water for an interactive natural play experience"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       },
       {
         "text": "Rushing canal water beside the lawn",
@@ -369,7 +371,8 @@
             "quote": "listening to the rushing water of the canal"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [4, 5, 6, 7, 8, 9, 10]
       },
       {
         "text": "Easy access to the canal trail",
@@ -661,7 +664,8 @@
             "quote": "The north end has a small beach area for play and relaxation"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [6, 7, 8, 9]
       },
       {
         "text": "A boardwalk along the Deschutes River",
@@ -800,7 +804,8 @@
             "quote": "Goodrich Pasture Park features towering old-growth Ponderosa trees"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": "all"
       },
       {
         "text": "Exploratory play areas and a demonstration garden",
@@ -854,7 +859,8 @@
             "quote": "There is a small river access point through the fence gate behind the Hobby Hut and Boat House."
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [4, 5, 6, 7, 8, 9, 10]
       },
       {
         "text": "Big shade trees across the river from Drake Park",
@@ -871,7 +877,8 @@
             "quote": "large shade trees, and a popular playground"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       }
     ],
     "one_liner": "Big shade trees and a small river access gate, across the river from Drake Park",
@@ -1078,9 +1085,23 @@
         "verified_on": "2026-11-21"
       },
       {
-        "text": "A shade structure and wide paths at the playground",
-        "keys": ["shade structure", "wide paths"],
+        "text": "A shade structure at the playground",
+        "keys": ["shade structure"],
         "kind": "shade",
+        "source": "official",
+        "evidence": [
+          {
+            "url": "https://www.bendparksandrec.org/park/juniper-park/",
+            "quote": "shade structure, wide pathways, accessible parking and a new restroom"
+          }
+        ],
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
+      },
+      {
+        "text": "Wide paths at the playground",
+        "keys": ["wide paths"],
+        "kind": "paved_loop",
         "source": "official",
         "evidence": [
           {
@@ -1622,7 +1643,8 @@
             "quote": "Fishing at Pine Nursery Park is open to all ages."
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [4, 5, 6, 7, 8, 9, 10]
       },
       {
         "text": "A Wildside zone where kids build their own forts",
@@ -2068,14 +2090,18 @@
     "place_id": "ChIJK2rImU3GuFQRGYDAsi7vizY",
     "traits": [
       {
-        "text": "A mini excavator, sandboxes, log steppers and a water trough",
+        "text": "A mini excavator, sandboxes and log steppers",
         "keys": ["excavator", "digger", "sandbox", "log steppers"],
         "kind": "nature_play",
         "source": "official",
         "evidence": [
           {
             "url": "https://www.bendparksandrec.org/park/stone-creek/",
-            "quote": "The natural play areas feature sand boxes with \"log steppers,\" a water trough, a mini \"excavator\""
+            "quote": "The natural play areas feature sand boxes with \"log steppers,\""
+          },
+          {
+            "url": "https://www.bendparksandrec.org/park/stone-creek/",
+            "quote": "a mini \"excavator\" and smoothed logs for unstructured, creative play"
           }
         ],
         "verified_on": "2026-11-21"
@@ -2105,6 +2131,20 @@
           }
         ],
         "verified_on": "2026-11-21"
+      },
+      {
+        "text": "A water trough in the natural play area",
+        "keys": ["water trough"],
+        "kind": "nature_play",
+        "source": "official",
+        "evidence": [
+          {
+            "url": "https://www.bendparksandrec.org/park/stone-creek/",
+            "quote": "The natural play areas feature sand boxes with \"log steppers,\" a water trough, a mini \"excavator\""
+          }
+        ],
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       }
     ],
     "one_liner": "A mini excavator, sandboxes and a water trough, with views to China Hat Butte",
@@ -2132,7 +2172,8 @@
             "quote": "The playground has several good shade trees"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       },
       {
         "text": "A Kiwanis park from 1972, honoring Dutch Stover",
@@ -2523,7 +2564,8 @@
             "quote": "The park also has excellent river access"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [4, 5, 6, 7, 8, 9, 10]
       },
       {
         "text": "A covered outdoor amphitheater",
@@ -2564,7 +2606,8 @@
             "quote": "This 4.7 acres park is located along the Crooked River and is located close to the Crook County Library."
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": "all"
       },
       {
         "text": "Nature trails with learning signs",
@@ -2605,7 +2648,8 @@
             "quote": "is located on Harwood Avenue where it meets Ochoco Creek"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": "all"
       },
       {
         "text": "Shaded areas around a 2019 playground",
@@ -2618,7 +2662,8 @@
             "quote": "this 1.5-acre park with shaded areas"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       }
     ],
     "one_liner": "Shaded areas right on Ochoco Creek",
@@ -2663,7 +2708,8 @@
             "quote": "The park is located along Ochoco Creek from Elm Street to the east side of Juniper Street."
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-11-21",
+        "draw": "all"
       },
       {
         "text": "An outdoor amphitheater",
@@ -2766,14 +2812,18 @@
         "keys": ["splash park", "splash pad", "kiwanis splash"],
         "kind": "splash_pad",
         "source": "official",
-        "season": [5, 6, 7, 8, 9],
+        "season": [6, 7, 8, 9],
         "evidence": [
           {
             "url": "https://www.ccprd.org/styrker-park",
             "quote": "Along with the Kiwanis Splash Park the first phase of the Stryker Park Playground"
+          },
+          {
+            "url": "https://www.ccprd.org/kiwanis-splash-pad",
+            "quote": "the Splash Pad is open from June to September during daylight hours"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-12-15"
       },
       {
         "text": "A toddler playground for ages 2 to 5",

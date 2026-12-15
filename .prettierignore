@@ -7,3 +7,4 @@ src/lib/inbox/__fixtures__
 src/lib/social/__fixtures__
 .claude/worktrees
 .reels
+src/lib/__fixtures__/season-golden.json
