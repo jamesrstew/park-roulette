@@ -1,7 +1,6 @@
 import { CATALOG } from "@/lib/news/catalog";
 import { glanceFor, NO_PLAYGROUND, oneLinerFor } from "@/lib/park-profiles";
 import { currentProfiles } from "@/lib/park-profiles-check";
-import { pacific } from "@/lib/news/time";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,7 +20,7 @@ import { SITE_URL } from "@/lib/site";
 import { townSlug } from "@/lib/towns";
 import { isCrossedOff, playOf } from "@/lib/features";
 import { formatStars } from "@/lib/rating";
-import { parkSeasons } from "@/lib/season-labels";
+import { parkSeasons, traitStickers } from "@/lib/season-labels";
 import { seasonMonth } from "@/lib/season-month";
 
 type Props = {
@@ -71,7 +70,9 @@ async function ParkLoader({ params, searchParams }: Props) {
     currentProfiles(now),
   ]);
   const profile = profiles.get(detail.park.slug);
-  const month = Number(pacific(now).date.slice(5, 7));
+  // One month for the one-liner and the stickers (SEASON_MONTH pins it
+  // in local dev).
+  const month = seasonMonth(now);
   // The traits one-liner when there is one; otherwise the at-a-glance line
   // (not "No playground: ..." once the park's play says otherwise).
   const glance = glanceFor(profile, month);
@@ -112,8 +113,9 @@ async function ParkLoader({ params, searchParams }: Props) {
         justAdded={sp.added === "1"}
         weekendPick={isThisWeekendsPick(featured, new Date()) ? featured : null}
         oneLiner={oneLiner}
-        month={seasonMonth(now)}
+        month={month}
         seasons={parkSeasons(profile?.traits)}
+        traits={traitStickers(profile?.traits, month)}
       />
       <HappeningNearby park={detail.park} />
       <PairingNearby slug={detail.park.slug} />

@@ -5,7 +5,8 @@ import { db } from "@/db";
 import { getBucketList, type ParkSummary } from "./data";
 import { attributeScores, isCrossedOff, playOf } from "./features";
 import { townSlug } from "./towns";
-import { monthsLabel, sharedMonths } from "./season-labels";
+import { featureMonthsLabel, monthsLabel, sharedMonths } from "./season-labels";
+import { listWords } from "./park-facts";
 import { WARM } from "./season";
 
 /**
@@ -98,6 +99,21 @@ export function splashWhen(parks: PublicPark[]): string | null {
   return m
     ? `Open ${m}.`
     : "Each one runs on its own months, listed in the table.";
+}
+
+/**
+ * A town FAQ's splash-pad answer (no table there): "Alpenglow Park. Open
+ * May to September.", or each park with its own months.
+ */
+export function splashFaq(parks: PublicPark[]): string {
+  const m = sharedMonths("splash_pad", parks);
+  const more = parks.length > 5 ? ` and ${parks.length - 5} more` : "";
+  const names = parks
+    .slice(0, 5)
+    .map((p) =>
+      m ? p.name : `${p.name} (${featureMonthsLabel("splash_pad", p.seasons)})`,
+    );
+  return `${listWords(names)}${more}.${m ? ` Open ${m}.` : ""}`;
 }
 
 const s = (p: PublicPark, k: string) => (scoresOf(p)[k] ?? 0) > 0;

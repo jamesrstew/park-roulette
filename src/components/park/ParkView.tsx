@@ -7,7 +7,7 @@ import { CrossedOffBanner, CrossOffFooter, PlaySign } from "./CrossOff";
 import { MyReview } from "./MyReview";
 import { ParkActions } from "./ParkActions";
 import { ParkHero } from "./ParkHero";
-import { ReportCard } from "./ReportCard";
+import { ReportCard, type TraitStickerData } from "./ReportCard";
 import { ReviewCard } from "./ReviewCard";
 import { NewParkBanner, ParkFixes } from "./ParkFixes";
 import { ReportButton } from "./ReportButton";
@@ -27,6 +27,7 @@ export function ParkView({
   oneLiner = null,
   month,
   seasons,
+  traits = [],
 }: {
   detail: Detail;
   fixes: PendingFix[];
@@ -42,6 +43,8 @@ export function ParkView({
   month: number;
   /** The park's own months for its seasonal features (lib/season-labels). */
   seasons: Record<string, number[]>;
+  /** Seasonal trait stickers (a sledding hill), lib/season-labels traitStickers. */
+  traits?: TraitStickerData[];
 }) {
   const { park, reviews, myVisits, stats, unseen, otherRatings } = detail;
   /** Park fixes and reports count from grown-ups who sign in with a number. */
@@ -139,6 +142,7 @@ export function ParkView({
         signedIn={signedIn}
         month={month}
         seasons={seasons}
+        traits={traits}
       />
 
       <section

@@ -30,6 +30,7 @@ import { offSeason, seasonSort } from "@/lib/season-labels";
 import {
   ATTRIBUTES,
   smartFiltersFor,
+  filterNote,
   attributeScores,
   hasPlayground,
   isCrossedOff,
@@ -116,6 +117,7 @@ export function SpinScreen({
   const [milestone, setMilestone] = useState<Milestone | null>(null);
   const closeMilestone = useCallback(() => setMilestone(null), []);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const restingNote = filterNote(filters.features, month, parks);
   const [here, setHere] = useState<LatLng | null>(null);
   const [locating, setLocating] = useState(false);
   const [wheelItems, setWheelItems] = useState<ParkSummary[]>([]);
@@ -423,7 +425,7 @@ export function SpinScreen({
                 <Icon name="park" size={22} /> Parks without playgrounds too
               </button>
               <div className="flex flex-wrap gap-2">
-                {smartFiltersFor(month).map(({ key: k, label, off }) => (
+                {smartFiltersFor(month).map(({ key: k, label }) => (
                   <button
                     key={k}
                     className="chip"
@@ -442,13 +444,16 @@ export function SpinScreen({
                         SMART_FILTER_ICONS[k as keyof typeof SMART_FILTER_ICONS]
                       }
                       size={22}
-                      className={off ? OFF_SEASON_ICON : undefined}
                     />{" "}
                     {label}
-                    {off && <SeasonMonths months={off} />}
                   </button>
                 ))}
               </div>
+              {restingNote && (
+                <p className="font-hand text-lg leading-tight text-ink-soft">
+                  {restingNote}
+                </p>
+              )}
               <p className="text-sm text-ink-soft">
                 These come from maps and your reviews, so they get smarter every
                 time you rate a park.
@@ -847,7 +852,7 @@ function ReportCard({ park, month }: { park: ParkSummary; month: number }) {
             >
               <Icon name={attrIcon(k)} size={20} className={OFF_SEASON_ICON} />{" "}
               {ATTRIBUTES[k].label}{" "}
-              <SeasonMonths months={offSeason(k, month, park.seasons)!} />
+              <SeasonMonths text={offSeason(k, month, park.seasons)!} />
             </li>
           ))}
         </ul>

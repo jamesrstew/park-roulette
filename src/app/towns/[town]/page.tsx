@@ -26,7 +26,7 @@ import {
   longDate,
   newest,
   publicParks,
-  splashWhen,
+  splashFaq,
   topRated,
   townsOf,
 } from "@/lib/seo-data";
@@ -107,7 +107,7 @@ async function Town({ params }: Props) {
     {
       q: `Which ${town.name} parks have a splash pad?`,
       a: splash.length
-        ? `${nameList(splash)}. ${splashWhen(splash)}`
+        ? splashFaq(splash)
         : `None that families have reported yet. Know one? Add it on its park page.`,
     },
     {

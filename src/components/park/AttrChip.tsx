@@ -1,21 +1,50 @@
 import type { ButtonHTMLAttributes } from "react";
-import { Icon, attrIcon } from "@/components/icons";
+import { Icon, attrIcon, type IconName } from "@/components/icons";
 import { ATTRIBUTES } from "@/lib/features";
 
 const HEADS_UP_BG =
   "bg-[color-mix(in_srgb,var(--color-crayon-orange)_22%,#fffdf7)]";
 
-/** An out-of-season feature's icon: still there, colored in softly. */
-export const OFF_SEASON_ICON = "opacity-60 grayscale";
+/** A resting feature's icon: still there, in its own crayons, softly. */
+export const OFF_SEASON_ICON = "opacity-50";
 
-/** The months after an out-of-season feature's label: "· June to September". */
-export function SeasonMonths({ months }: { months: string }) {
+/** After a resting feature's label: "· back in June". */
+export function SeasonMonths({ text }: { text: string }) {
   return (
-    <span className="text-[0.85em] text-ink-soft">
+    <span className="text-[0.9em] text-ink-soft">
       <span aria-hidden>· </span>
-      <span className="sr-only">, open </span>
-      {months}
+      <span className="sr-only">, </span>
+      {text}
     </span>
+  );
+}
+
+/** A report-card sticker for a seasonal trait (a sledding hill). */
+export function TraitSticker({
+  label,
+  icon,
+  off,
+  tilt = 0,
+}: {
+  label: string;
+  icon: IconName;
+  /** Resting: "back in December", shown muted. */
+  off: string | null;
+  tilt?: number;
+}) {
+  return (
+    <li
+      className={`chip text-[1.05rem] ${off ? "border-ink/40 bg-transparent text-ink-soft" : ""}`}
+      style={{ rotate: `${tilt}deg` }}
+    >
+      <Icon
+        name={icon}
+        size={22}
+        className={off ? OFF_SEASON_ICON : undefined}
+      />
+      {label}
+      {off && <SeasonMonths text={off} />}
+    </li>
   );
 }
 
@@ -33,7 +62,7 @@ export function AttrSticker({
   /** Shown only because the map says so (not checked yet). */
   fromMap: boolean;
   tilt?: number;
-  /** Out of season: its months ("June to September"), shown muted. */
+  /** Resting: "back in June", shown muted. */
   off?: string | null;
 }) {
   const a = ATTRIBUTES[k];
@@ -55,7 +84,7 @@ export function AttrSticker({
         className={off ? OFF_SEASON_ICON : undefined}
       />
       {a.label}
-      {off && <SeasonMonths months={off} />}
+      {off && <SeasonMonths text={off} />}
       {count > 1 && (
         <span
           className={`-mr-1 ml-0.5 rounded-full px-1.5 text-sm leading-5 font-bold text-white ${heads ? "bg-crayon-red" : "bg-ink"}`}

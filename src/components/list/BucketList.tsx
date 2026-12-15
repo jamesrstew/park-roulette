@@ -19,6 +19,7 @@ import {
   CROSS_OFF_REASONS,
   PLAY_TYPES,
   smartFiltersFor,
+  filterNote,
   attributeScores,
   hasPlayground,
   isCrossedOff,
@@ -32,7 +33,6 @@ import { formatStars } from "@/lib/rating";
 import { MilestoneCard } from "../Milestone";
 import { PageTitle } from "../PageTitle";
 import { sfx } from "@/lib/sound";
-import { OFF_SEASON_ICON, SeasonMonths } from "../park/AttrChip";
 
 type Show = "all" | "todo" | "done" | "crossed";
 type Sort = "town" | "near";
@@ -66,6 +66,7 @@ export function BucketList({
   const [show, setShow] = useState<Show>("all");
   const [sort, setSort] = useState<Sort>("town");
   const [smart, setSmart] = useState<string[]>([]);
+  const restingNote = filterNote(smart, month, parks);
   const [here, setHere] = useState<LatLng | null>(null);
   const [menuFor, setMenuFor] = useState<ParkSummary | null>(null);
   const [toast, setToast] = useState<{ text: string; href?: string } | null>(
@@ -278,13 +279,16 @@ export function BucketList({
                   SMART_FILTER_ICONS[f.key as keyof typeof SMART_FILTER_ICONS]
                 }
                 size={20}
-                className={f.off ? OFF_SEASON_ICON : undefined}
               />{" "}
               {f.label}
-              {f.off && <SeasonMonths months={f.off} />}
             </button>
           ))}
         </div>
+        {restingNote && (
+          <p className="font-hand text-lg leading-tight text-ink-soft">
+            {restingNote}
+          </p>
+        )}
       </div>
 
       {groups.length === 0 && (

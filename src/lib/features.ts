@@ -1,4 +1,4 @@
-import { featureSeasonLabel } from "./season-labels";
+import { offSeason, restingLine } from "./season-labels";
 
 /**
  * The park vocabulary. One list serves three jobs:
@@ -253,16 +253,40 @@ export const SMART_FILTERS: {
 ];
 
 /**
- * The smart filters as they read this month. One out of season stays
- * (never hide it), with its default months in `off` ("May to
- * September"), after the rest.
+ * The smart filters as they read this month. One whose feature is
+ * resting stays (never hide it), in full color, after the rest.
  */
 export function smartFiltersFor(month: number) {
-  const all = SMART_FILTERS.map((f) => {
-    const s = f.season ? featureSeasonLabel(f.season, month) : null;
-    return { ...f, off: s && !s.inSeason ? s.months : null };
-  });
-  return [...all.filter((f) => !f.off), ...all.filter((f) => f.off)];
+  const all = SMART_FILTERS.map((f) => ({
+    ...f,
+    resting: !!f.season && !!offSeason(f.season, month),
+  }));
+  return [...all.filter((f) => !f.resting), ...all.filter((f) => f.resting)];
+}
+
+/**
+ * The line under the filters while a picked one is resting: "Splash pads
+ * rest till May", from the soonest of these parks' own months.
+ */
+export function filterNote(
+  picked: readonly string[],
+  month: number,
+  parks: readonly {
+    features: string[];
+    reports: Record<string, number>;
+    seasons?: Record<string, number[]>;
+  }[],
+): string | null {
+  for (const f of SMART_FILTERS) {
+    if (!f.season || !picked.includes(f.key)) continue;
+    const key = f.season;
+    const has = parks.filter(
+      (p) => (attributeScores(p.features, p.reports)[key] ?? 0) > 0,
+    );
+    const line = restingLine(key, month, has);
+    if (line) return line;
+  }
+  return null;
 }
 
 /** Signal per attribute: a mapped feature counts once, each explorer report counts once. */

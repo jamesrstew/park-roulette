@@ -333,21 +333,22 @@ function ActiveBody({
               <Icon name={attrIcon(k)} size={20} /> {ATTRIBUTES[k].label}
             </li>
           ))}
-          {resting.map((k) => (
-            <li
-              key={k}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-dark/50 py-0.5 pr-2.5 pl-1.5 text-sm text-ink-soft"
-            >
-              <Icon name={attrIcon(k)} size={20} className={OFF_SEASON_ICON} />{" "}
-              {ATTRIBUTES[k].label}{" "}
-              <SeasonMonths months={offSeason(k, month, park.seasons)!} />
-            </li>
-          ))}
           {fresh.length > MAX_STICKERS && (
             <li className="shrink-0 px-1 py-0.5 text-sm text-ink-soft">
               +{fresh.length - MAX_STICKERS} more
             </li>
           )}
+          {resting.map((k) => (
+            <li
+              key={k}
+              data-resting
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-dark/50 py-0.5 pr-2.5 pl-1.5 text-sm text-ink-soft"
+            >
+              <Icon name={attrIcon(k)} size={20} className={OFF_SEASON_ICON} />{" "}
+              {ATTRIBUTES[k].label}{" "}
+              <SeasonMonths text={offSeason(k, month, park.seasons)!} />
+            </li>
+          ))}
         </ul>
       )}
       {park.confidence !== "confirmed" && play === "playground" && (
