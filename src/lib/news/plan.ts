@@ -189,15 +189,18 @@ async function buildPlan(
   );
   // Season draws on (/admin): sell only what's worth it in the weekend's
   // months (a Thursday, September 30 issue is for October).
+  // Stamped on the plan (season_draws), so the Friday text keeps the rule.
   const draws = (await getSeasonDrawsOn())
     ? outingMonths(issueDate)
     : undefined;
+  const live = await currentProfiles(new Date());
   const pick = wheelPick(parks, history, issueDate, labels, CATALOG.parks, {
     exclude: closed,
     profiles: PROFILES,
     // One park a week: not the park a pairing or reel just featured.
     onInstagram,
     draws,
+    drawProfiles: live,
   });
   const forDay = badDays[0] ?? null;
   const venues = forDay
@@ -216,6 +219,8 @@ async function buildPlan(
   return {
     issue_date: issueDate,
     generated_at: now.toISOString(),
+    // Season draws were on for this plan (the Friday text reuses it).
+    ...(draws ? { season_draws: true as const } : {}),
     calendar: ((c) => ({ ...c, hello: weekHello(issueDate, c.greeting) }))(
       calendarFlags(issueDate, CATALOG),
     ),
@@ -290,16 +295,14 @@ async function buildPlan(
           url: `${SITE_URL}/parks/${pick.park.slug}`,
           features: await (async () => {
             if (!draws) return pick.park.features;
-            const traits =
-              (await currentProfiles(new Date())).get(pick.park.slug)?.traits ??
-              [];
+            const traits = live.get(pick.park.slug)?.traits ?? [];
             return pick.park.features.filter((f) =>
               featureDraw(f, draws, traits),
             );
           })(),
           // Lead with the signature trait (data/park-profiles.json).
           profile: planProfile(
-            (await currentProfiles(new Date())).get(pick.park.slug),
+            live.get(pick.park.slug),
             draws ? draws[0] : month,
             draws,
           ),

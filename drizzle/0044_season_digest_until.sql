@@ -1,0 +1,1 @@
+ALTER TABLE "news_settings" ADD COLUMN "season_digest_until" date;

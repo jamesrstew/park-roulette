@@ -147,6 +147,8 @@ export const ReelItem = z.strictObject({
       sheltered: z.boolean(),
       href: z.string(),
       anchorIcon: z.string(),
+      // Season draws on: the card's evergreen line, fixed at make time.
+      cardLine: z.string().optional(),
       // Google's texts about the place: facts for its line, never shown.
       google: z
         .strictObject({

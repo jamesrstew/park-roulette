@@ -396,6 +396,8 @@ export function wheelPick(
     onInstagram?: ReadonlySet<string>;
     /** Season draws on: the outing's months (lib/season.ts). */
     draws?: Draws;
+    /** The live profiles the plan shows (currentProfiles), for draws. */
+    drawProfiles?: ReadonlyMap<string, Pick<ParkProfile, "traits">>;
   } = {},
 ): {
   park: PickPark;
@@ -434,25 +436,28 @@ export function wheelPick(
   let pool = eligible.filter((p) => townRing(p.city) === ring);
   const fresh = pool.filter((p) => !o.onInstagram?.has(p.slug));
   if (fresh.length) pool = fresh;
-  const narrow = (why: string, test: (p: PickPark) => boolean) => {
+  /** Keep the parks that pass, if any do; `why` (when given) tells readers. */
+  const narrow = (why: string | null, test: (p: PickPark) => boolean) => {
     const fit = pool.filter(test);
     if (fit.length) {
       pool = fit;
-      reasons.push(why);
+      if (why) reasons.push(why);
     }
   };
-  // Season draws on: a park with something worth the trip this month
-  // first (soft: Harmon in December, all river gate and shade, waits).
+  // Season draws on: a park whose traits are all out of season waits
+  // (Harmon in December: a river gate and shade). Soft, and a park with
+  // no traits stays in. Internal: no reason for readers.
   if (o.draws) {
     const draws = o.draws;
-    narrow("Something there worth the trip this time of year", (p) =>
-      (o.profiles?.get(p.slug)?.traits ?? []).some(
-        (t) =>
-          !CONTEXT_KINDS.has(t.kind) &&
-          inSeason(t, month) &&
-          drawHolds(t, draws),
-      ),
-    );
+    const live = o.drawProfiles ?? o.profiles;
+    narrow(null, (p) => {
+      const ts = (live?.get(p.slug)?.traits ?? []).filter(
+        (t) => !CONTEXT_KINDS.has(t.kind),
+      );
+      return (
+        !ts.length || ts.some((t) => inSeason(t, month) && drawHolds(t, draws))
+      );
+    });
   }
   // A splash pad counts while it runs: with draws on, by the park's own
   // sourced season (Stryker June to September, Alpenglow May to
@@ -460,7 +465,11 @@ export function wheelPick(
   // September (SPLASH_CATALOG), as before.
   const splashOn = (p: PickPark) =>
     o.draws
-      ? featureDraw("splash_pad", o.draws, o.profiles?.get(p.slug)?.traits)
+      ? featureDraw(
+          "splash_pad",
+          o.draws,
+          (o.drawProfiles ?? o.profiles)?.get(p.slug)?.traits,
+        )
       : SPLASH_CATALOG.has(month);
   if (labels.includes("hot"))
     narrow("A hot week, so a park with shade or water", (p) =>

@@ -61,6 +61,8 @@ export type PlanIndoorVenue = PlanVenue & {
 export type Plan = {
   issue_date: string;
   generated_at: string;
+  /** Season draws were on when it was made (lib/season.ts): the Friday text keeps the rule. */
+  season_draws?: true;
   calendar: CalendarFlags;
   weather: {
     /** False when the forecast couldn't be fetched (labels are then empty). */

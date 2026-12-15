@@ -10,12 +10,12 @@ import {
   PROFILES,
 } from "./park-profiles";
 import { parkCandidates, type ParkRow } from "./reels/draft";
-import { evergreenRow } from "./reels/pairing";
+import { cardRow } from "./reels/pairing";
 import { anchorFacts } from "./reels/pairing-lines";
 import { featureDraw, outingMonths } from "./season";
 import { seasonDigest, seasonPool } from "./season-pool";
 import type { MashupRow } from "./social/compose";
-import { mashupPark, parkLine } from "./social/mashup";
+import { mashupPark, parkLine, withCardLines } from "./social/mashup";
 import { fitWords } from "./weekend-pick";
 
 const P = (slug: string) => PROFILES.get(slug)!;
@@ -144,8 +144,27 @@ describe("season draws on recommending surfaces", () => {
         draws: outingMonths(day),
       })!;
       expect(r.park.slug).toBe("al-moody-park-bend");
-      expect(r.reasons.join(" ")).toMatch(/worth the trip/);
+      // Internal: readers never see why.
+      expect(r.reasons.join(" ")).not.toMatch(/season|worth|trip/i);
     }
+    // A park with no traits stays neutral (it isn't skipped).
+    const bare = pick("no-traits-park-bend");
+    const seen = new Set(
+      [
+        "2027-12-02",
+        "2027-12-09",
+        "2027-12-16",
+        "2027-12-23",
+        "2027-12-30",
+      ].map(
+        (day) =>
+          wheelPick([bare, pick("al-moody-park-bend")], [], day, [], [], {
+            profiles: PROFILES,
+            draws: [12],
+          })!.park.slug,
+      ),
+    );
+    expect(seen.has("no-traits-park-bend")).toBe(true);
     // Soft: with only Harmon, it's still the pick.
     expect(
       wheelPick([pick("harmon-park-bend")], [], "2027-12-02", [], [], {
@@ -179,17 +198,31 @@ describe("season draws on recommending surfaces", () => {
     expect(hot("2027-06-10", [6])).toBe(true);
   });
 
-  it("gives an evergreen pairing card only an all-year draw, or nothing", () => {
-    const row = (slug: string, trait: string) =>
-      ({ kind: "park", parkSlug: slug, trait }) as MashupRow;
-    expect(
-      evergreenRow(row("harmon-park-bend", "A small river access gate"), 7)
-        .trait,
-    ).toBe("");
-    expect(
-      evergreenRow(row("al-moody-park-bend", "A winter sledding area"), 1)
-        .trait,
-    ).toBe("Tree-house play garden and a train engine for preschoolers");
+  it("fixes each park's evergreen card line at make time, and drops a park with none", () => {
+    const anchors = ["harmon-park-bend", "al-moody-park-bend"].map((slug) =>
+      mashupPark(park(slug), P(slug), 7, { ...open, draws: [7] })!,
+    );
+    // July: Harmon is postable, but its gate and shade are seasonal, so
+    // an evergreen card would be blank: it sits out.
+    expect(anchors.map((a) => a.slug)).toEqual([
+      "harmon-park-bend",
+      "al-moody-park-bend",
+    ]);
+    const kept = withCardLines(anchors, PROFILES, 7);
+    expect(kept.map((a) => [a.slug, a.cardLine])).toEqual([
+      [
+        "al-moody-park-bend",
+        "Tree-house play garden and a train engine for preschoolers",
+      ],
+    ]);
+    // The card shows the stored line, never today's profile.
+    const row = {
+      kind: "park",
+      parkSlug: "al-moody-park-bend",
+      trait: "A winter sledding area",
+      cardLine: "Stored at make time",
+    } as MashupRow;
+    expect(cardRow(row).trait).toBe("Stored at make time");
   });
 
   it("keeps Stone Creek's water trough out of an evergreen card's facts", () => {

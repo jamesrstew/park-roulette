@@ -942,6 +942,8 @@ export type MashupRow = {
   sheltered: boolean;
   href: string;
   anchorIcon: string;
+  /** Season draws on: the evergreen reel card's line, fixed at make time. */
+  cardLine?: string;
   /** Google's texts about the place (model.ts pair slide `google`). */
   google?: PlaceTexts;
   event?: {
@@ -976,6 +978,7 @@ export function mashupRows(
     sheltered: p.park.sheltered,
     href: p.park.href,
     anchorIcon: p.park.icon,
+    ...(p.park.cardLine !== undefined ? { cardLine: p.park.cardLine } : {}),
     ...(p.place.google ? { google: p.place.google } : {}),
     ...(p.park.event
       ? {
@@ -1048,6 +1051,7 @@ export function rowsOf(spec: PostSpec): MashupRow[] {
         sheltered: s.sheltered ?? false,
         href: s.href ?? `/parks/${s.parkSlug}`,
         anchorIcon: s.anchorIcon ?? "playground",
+        ...(f?.cardLine !== undefined ? { cardLine: f.cardLine } : {}),
         ...(s.google ? { google: s.google } : {}),
         ...(f?.event ? { event: f.event } : {}),
       },
@@ -1240,6 +1244,7 @@ export function composeMashup(
           placeId: r.placeId,
           park: r.parkSlug,
           kind: r.kind,
+          ...(r.cardLine !== undefined ? { cardLine: r.cardLine } : {}),
           ...(r.event ? { event: r.event } : {}),
         })),
       },

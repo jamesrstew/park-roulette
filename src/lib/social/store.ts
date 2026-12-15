@@ -53,6 +53,7 @@ import {
   MASHUP_THEMES,
   mashupParity,
   postableParks,
+  withCardLines,
   THEME_LABEL,
 } from "./mashup";
 import { makeMashup } from "./mashup-make";
@@ -184,6 +185,7 @@ import {
   facebookOn,
   getReelsMode,
   getSeasonDrawsOn,
+  seasonDrawsState,
   getSocialSettings,
   graphOpts,
   pageIdEnv,
@@ -1802,7 +1804,13 @@ export async function ensureMashup(
   const month = Number(date.slice(5, 7));
   // Season draws on (/admin): anchors sell only what's worth it on the
   // weekend's days; the post is stamped so its reel keeps the rule.
-  const seasonDraws = await getSeasonDrawsOn();
+  // Unreadable twice: no make this run (never an unstamped carousel made
+  // by mistake); the next run reads it again.
+  let drawsState = await seasonDrawsState();
+  if (drawsState === "unknown") drawsState = await seasonDrawsState();
+  if (drawsState === "unknown")
+    return "Season draws couldn't be read: trying again next run.";
+  const seasonDraws = drawsState === "on";
   const draws = seasonDraws ? outingMonths(date) : undefined;
   const spend = placesBudget(now);
   // Well inside the cron's 300 s: rendering and storing come after.
@@ -1814,7 +1822,7 @@ export async function ensureMashup(
     recentPosts(),
     instagramCooling(date, { kind: "mashup", slotDate: date }),
   ]);
-  const vetted = postableParks(
+  const postable = postableParks(
     points.map((p) => ({
       ...p,
       approved: p.approvedAt != null,
@@ -1825,6 +1833,10 @@ export async function ensureMashup(
     cooling,
     draws,
   );
+  // Each park's evergreen reel line, fixed now; a park without one sits out.
+  const vetted = seasonDraws
+    ? withCardLines(postable, profiles, month)
+    : postable;
   const [rows, weather] = await Promise.all([
     eventRows(),
     weekendWeatherNow(date, forecastFetch),

@@ -18,12 +18,9 @@ import {
   NO_DRINKS,
   PAIRS_MAX,
   PAIRS_MIN,
-  parkLine,
   THEME_ICON,
   setPhrase,
 } from "@/lib/social/mashup";
-import { PROFILES } from "@/lib/park-profiles";
-import { EVERGREEN } from "@/lib/season";
 import { type PostSpec, type SlideSpec, slotFor } from "@/lib/social/model";
 import { MENTION_LINE } from "@/lib/social/handles";
 import { clock } from "@/lib/events/model";
@@ -331,14 +328,14 @@ export function pairCard(r: MashupRow) {
 }
 
 /**
- * A park row as an evergreen reel card has it: its line is the park's
- * first all-year draw (mashup.ts parkLine over every month), or empty.
- * Indoor places and events keep theirs.
+ * A park row as an evergreen reel card has it: the all-year line fixed
+ * when its carousel was made (mashup.ts withCardLines), never the
+ * month's, and never read from today's profiles (a profile edit between
+ * draft and publish can't change it). Indoor places and events keep
+ * theirs.
  */
-export function evergreenRow(r: MashupRow, month: number): MashupRow {
-  if (r.kind !== "park") return r;
-  const line = parkLine(PROFILES.get(r.parkSlug), month, EVERGREEN);
-  return { ...r, trait: line?.text ?? "" };
+export function cardRow(r: MashupRow): MashupRow {
+  return r.kind === "park" ? { ...r, trait: r.cardLine ?? "" } : r;
 }
 
 /** A number never parts from the two words after it ("6 and under"). */
@@ -457,7 +454,7 @@ export function pairingFields(o: {
     items: o.rows.map((r, i) => {
       // With season draws on (stamped on its carousel), a park's card
       // says only an all-year draw, or nothing: never the month's line.
-      const row = m.seasonDraws ? evergreenRow(r as MashupRow, month) : r;
+      const row = m.seasonDraws ? cardRow(r as MashupRow) : r;
       const c = pairCard(row as MashupRow);
       // What a play line may say about a park, as it stands now (the
       // server checks the line against this, never its own profiles).

@@ -194,7 +194,9 @@ export async function refreshPairingGuides(
     CATALOG,
     month,
     new Set(),
-    // Season draws on (/admin): only parks worth it this month.
+    // Season draws on (/admin): only parks worth it this month. A guide
+    // isn't about one weekend (it's rebuilt daily and read any day), so
+    // it uses today's month, not an outing month.
     (await getSeasonDrawsOn()) ? [month] : undefined,
   );
   const anchors = [...parks, ...indoorAnchors()];

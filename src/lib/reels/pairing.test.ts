@@ -9,6 +9,7 @@ import { openerFor } from "@/lib/social/greeting";
 import { CATALOG } from "@/lib/news/catalog";
 import { mashupCopy } from "@/lib/social/mashup";
 import type { PostSpec } from "@/lib/social/model";
+import type { ParkProfile } from "@/lib/park-profiles";
 import {
   CAROUSEL_MADE,
   fixtureCarousel,
@@ -821,5 +822,52 @@ describe("its pairing page", () => {
     expect(pairingLine(spec.items[0])).toBe(
       "1. Thump Coffee + Farewell Bend Park, Bend (6-minute walk)",
     );
+  });
+});
+
+describe("a pairing reel made with season draws on", () => {
+  const CARD: Record<string, string> = {
+    "farewell-bend-park-bend":
+      "A playground themed on the city's lumber mill days",
+    "al-moody-park-bend":
+      "Tree-house play garden and a train engine for preschoolers",
+    "compass-park-bend": "A Wildside zone where kids build their own forts",
+    "canal-row-park-bend": "Easy access to the canal trail",
+  };
+  const stamped = () => {
+    const rows = fixtureRows().map((r) => ({
+      ...r,
+      cardLine: CARD[r.parkSlug],
+    }));
+    const post = fixtureCarousel(rows);
+    post.spec.facts.mashup!.seasonDraws = true;
+    return parsed(pairingSpec({ week: PAIRING_WEEK, ...pairingSource(post)! }));
+  };
+
+  it("says each park's card line as fixed when the carousel was made", () => {
+    const spec = stamped();
+    expect(spec.pairing?.seasonDraws).toBe(true);
+    // Canal Row's carousel line is its water trough; its card isn't.
+    expect(spec.items[3].say.replace(/\s/g, " ")).toBe(
+      "Easy access to the canal trail",
+    );
+    expect(spec.items[3].pair?.trait).toMatch(/water trough/);
+    expect(pairingProblems(spec, isIconName)).toEqual([]);
+  });
+
+  it("is never refused because a profile changed after it was drafted", async () => {
+    const spec = stamped();
+    const { PROFILES } = await import("@/lib/park-profiles");
+    const map = PROFILES as Map<string, ParkProfile>;
+    const before = map.get("canal-row-park-bend")!;
+    map.set("canal-row-park-bend", {
+      ...before,
+      traits: before.traits.filter((t) => t.kind !== "trail"),
+    });
+    try {
+      expect(pairingProblems(spec, isIconName)).toEqual([]);
+    } finally {
+      map.set("canal-row-park-bend", before);
+    }
   });
 });

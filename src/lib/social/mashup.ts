@@ -1,7 +1,7 @@
 import type { Catalog } from "@/lib/news/catalog";
 import { addDays, daysBetween, weekdayOf } from "@/lib/news/time";
 import { clock } from "@/lib/events/model";
-import { COLD, type Draws, WARM } from "@/lib/season";
+import { COLD, type Draws, EVERGREEN, WARM } from "@/lib/season";
 import { INDOOR, INDOOR_LABEL, type IndoorType } from "./indoor";
 import {
   CONTEXT_KINDS,
@@ -525,6 +525,11 @@ export type MashupPark = {
   href: string;
   /** The slide's icon for it. */
   icon: string;
+  /**
+   * Season draws on: the park's evergreen reel card line (its first
+   * all-year draw), fixed when the carousel is made (withCardLines).
+   */
+  cardLine?: string;
   /** An indoor place: Google's id (for its hours) and its own site. */
   placeId?: string | null;
   site?: string | null;
@@ -900,6 +905,23 @@ export function postableParks(
         draws,
       }) ?? [],
   );
+}
+
+/**
+ * Season draws on: each park with its evergreen card line (its first
+ * all-year draw, for the pairing reel), fixed now so a profile edit later
+ * never changes it. A park with none sits out: no card with an empty
+ * line (Harmon's river gate and shade are both seasonal).
+ */
+export function withCardLines(
+  parks: readonly MashupPark[],
+  profiles: ReadonlyMap<string, ParkProfile>,
+  month: number,
+): MashupPark[] {
+  return parks.flatMap((p) => {
+    const line = parkLine(profiles.get(p.slug), month, EVERGREEN);
+    return line ? [{ ...p, cardLine: line.text }] : [];
+  });
 }
 
 // --- Distance ----------------------------------------------------------------

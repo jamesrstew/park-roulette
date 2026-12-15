@@ -13,9 +13,8 @@ import {
   smsProgramSends,
 } from "@/db/schema";
 import { alertLater } from "./alerts";
-import { PROFILES } from "./park-profiles";
+import { currentProfiles } from "./park-profiles-check";
 import { featureDraw, monthOf } from "./season";
-import { getSeasonDrawsOn } from "./social/settings";
 import { type CardInput, storeCard } from "./news/preview-store";
 import { SITE_URL } from "./site";
 import { conditionFromNws } from "@/components/news/WeatherCard";
@@ -428,13 +427,17 @@ export async function weekText(
       return [];
     }),
     fresh: await fresh(sent.date).catch(() => null),
-    // Season draws on (/admin): fit words only for what's worth it on
-    // the day to go (a splash pad by its park's own season).
-    ...((await getSeasonDrawsOn())
-      ? {
-          featureDraw: (f: string, day: string) =>
-            featureDraw(f, [monthOf(day)], PROFILES.get(slug)?.traits),
-        }
+    // Season draws, as the issue's plan was made (never today's switch):
+    // fit words only for what's worth it on the day to go, from the same
+    // live profiles the plan read.
+    ...(sent.plan?.season_draws
+      ? await (async () => {
+          const traits = (await currentProfiles(new Date())).get(slug)?.traits;
+          return {
+            featureDraw: (f: string, day: string) =>
+              featureDraw(f, [monthOf(day)], traits),
+          };
+        })()
       : {}),
   });
   if (!week)

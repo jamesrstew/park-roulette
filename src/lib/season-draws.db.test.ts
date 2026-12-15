@@ -22,7 +22,7 @@ describe.skipIf(!local)("season draws' switch, against Postgres", () => {
   });
   afterAll(async () => {
     await q("update news_settings set season_draws_on = false where id = 1");
-    await q("delete from alert_log where key = 'season:digest'");
+    await q("delete from alert_log where key like 'season:digest%'");
   });
 
   it("is off until it's turned on, and turns back off", async () => {
@@ -34,30 +34,32 @@ describe.skipIf(!local)("season draws' switch, against Postgres", () => {
     expect(await settings.getSeasonDrawsOn()).toBe(false);
   });
 
-  it("sends the digest only on a Monday, and only while draws are off", async () => {
-    const { seasonDigestWeekly } = await import("./season-digest");
-    const count = async () =>
-      Number(
-        (
-          (await q(
-            "select count(*)::int as n from alert_log where key = 'season:digest'",
-          )) as unknown as { n: number }[]
-        )[0]?.n ?? 0,
-      );
-    await q("delete from alert_log where key = 'season:digest'");
-    // Tuesday, Dec 7, 2027: no digest.
-    await seasonDigestWeekly(new Date("2027-12-07T19:00:00Z"));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await count()).toBe(0);
-    // Monday, with draws on: none either.
-    await settings.setSeasonDrawsOn(true);
-    await seasonDigestWeekly(new Date("2027-12-06T19:00:00Z"));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(await count()).toBe(0);
-    // Monday, draws off: one.
+  it("previews on three Mondays while off, the third marked last, then stops", async () => {
+    const { seasonDigestWeekly, digestEmail } = await import("./season-digest");
+    const mon = (d: string) => new Date(`${d}T19:00:00Z`);
+    await q(
+      "delete from alert_log where key like 'season:digest%' or key = '_hour'",
+    );
     await settings.setSeasonDrawsOn(false);
-    await seasonDigestWeekly(new Date("2027-12-06T19:00:00Z"));
-    await new Promise((r) => setTimeout(r, 200));
-    expect(await count()).toBe(1);
+    expect(await seasonDigestWeekly(mon("2027-12-07"))).toBe("not monday");
+    await settings.setSeasonDrawsOn(true);
+    expect(await seasonDigestWeekly(mon("2027-12-06"))).toBe("draws on");
+    // Touching the switch starts three previews over.
+    await settings.setSeasonDrawsOn(false);
+    expect(await seasonDigestWeekly(mon("2027-12-06"))).toBe("sent");
+    expect(await settings.getSeasonDigestUntil()).toBe("2027-12-20");
+    expect(await seasonDigestWeekly(mon("2027-12-13"))).toBe("sent");
+    expect(await seasonDigestWeekly(mon("2027-12-20"))).toBe("sent");
+    expect(await seasonDigestWeekly(mon("2027-12-27"))).toBe("ended");
+    expect(digestEmail(["x"], "2027-12-13", "2027-12-20").subject).not.toMatch(
+      /Last preview/,
+    );
+    expect(digestEmail(["x"], "2027-12-20", "2027-12-20").subject).toMatch(
+      /^Last preview/,
+    );
+    // Touched again: it starts over.
+    await settings.setSeasonDrawsOn(false);
+    expect(await settings.getSeasonDigestUntil()).toBeNull();
+    expect(await seasonDigestWeekly(mon("2027-12-27"))).toBe("sent");
   });
 });

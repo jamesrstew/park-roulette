@@ -703,6 +703,8 @@ export const newsSettings = pgTable(
     bendNewsOn: boolean("bend_news_on").notNull().default(false),
     /** Season draws on recommending surfaces (lib/season.ts, step 1b). */
     seasonDrawsOn: boolean("season_draws_on").notNull().default(false),
+    /** The weekly season preview's last Monday (null: not started yet). */
+    seasonDigestUntil: date("season_digest_until"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

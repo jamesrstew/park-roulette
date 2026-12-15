@@ -865,6 +865,8 @@ export type PostFacts = {
       placeId: string;
       park: string;
       kind?: "park" | "indoor" | "event";
+      /** Season draws on: the evergreen reel card's line, fixed at make time. */
+      cardLine?: string;
       event?: {
         slug: string;
         day: string;

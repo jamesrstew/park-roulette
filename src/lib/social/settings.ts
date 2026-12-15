@@ -154,24 +154,51 @@ export async function setBendNewsOn(on: boolean): Promise<void> {
  * outing's month. Off until James turns it on in /admin; off (or
  * unreadable, as before migration 0043) means today's behavior exactly.
  */
-export async function getSeasonDrawsOn(): Promise<boolean> {
+export async function seasonDrawsState(): Promise<"on" | "off" | "unknown"> {
   try {
-    await getSocialSettings();
+    // A plain read (no insert): no settings row yet means off.
     const [s] = await db
       .select({ on: newsSettings.seasonDrawsOn })
       .from(newsSettings)
       .where(eq(newsSettings.id, 1));
-    return s?.on === true;
+    return s?.on === true ? "on" : "off";
   } catch {
-    return false;
+    return "unknown";
   }
 }
 
+/** Are season draws on? (Unknown counts as off: today's behavior.) */
+export async function getSeasonDrawsOn(): Promise<boolean> {
+  return (await seasonDrawsState()) === "on";
+}
+
+/** Turning it either way also starts the weekly preview over (3 more). */
 export async function setSeasonDrawsOn(on: boolean): Promise<void> {
   await getSocialSettings();
   await db
     .update(newsSettings)
-    .set({ seasonDrawsOn: on, updatedAt: sql`now()` })
+    .set({
+      seasonDrawsOn: on,
+      seasonDigestUntil: null,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(newsSettings.id, 1));
+}
+
+/** The weekly preview's last day (null: not started since the switch moved). */
+export async function getSeasonDigestUntil(): Promise<string | null> {
+  const [s] = await db
+    .select({ until: newsSettings.seasonDigestUntil })
+    .from(newsSettings)
+    .where(eq(newsSettings.id, 1));
+  return s?.until ?? null;
+}
+
+export async function setSeasonDigestUntil(day: string): Promise<void> {
+  await getSocialSettings();
+  await db
+    .update(newsSettings)
+    .set({ seasonDigestUntil: day })
     .where(eq(newsSettings.id, 1));
 }
 

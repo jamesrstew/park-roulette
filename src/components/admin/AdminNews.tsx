@@ -80,6 +80,19 @@ export function AdminNews({
     <section className="flex flex-col gap-3">
       <h2 className="font-hand text-3xl">Bend Playground Passport</h2>
       <div className="doodle-box-alt flex flex-col gap-2 p-3">
+        <h3 className="font-hand text-2xl">All channels</h3>
+        <Switch
+          which="seasonDraws"
+          on={social.seasonDraws}
+          label="Only sell what's in season"
+          confirmOn="Turn this on? From the next post made, Instagram, the email and the Friday text only recommend what's good that month. Queued posts stay as they are."
+          line={
+            social.seasonDraws
+              ? "On: Instagram, the email and the Friday text only recommend what's good that month, from the next post made. Queued posts never change."
+              : "Off: recommendations work as they always have. On, Instagram, the email and the Friday text only recommend what's good that month, from the next post made (queued posts never change). A Monday email previews it for three weeks after the switch moves."
+          }
+        />
+        <h3 className="mt-2 font-hand text-2xl">The Thursday email</h3>
         <Switch
           which="paused"
           on={paused}
@@ -153,16 +166,6 @@ export function AdminNews({
             social.bendNews
               ? "On: Monday's news carousel is checked against each source and goes out at 7:30 am (dry run and the kill switch still apply)."
               : "Off: no Monday news carousel. The routine's drafts are refused and a queued one is skipped."
-          }
-        />
-        <Switch
-          which="seasonDraws"
-          on={social.seasonDraws}
-          label="Season draws"
-          line={
-            social.seasonDraws
-              ? "On: posts, reels, the email and the Friday text only sell what's good this time of year (no river gate in December)."
-              : "Off: recommendations work as they always have. A weekly email says what would change with this on."
           }
         />
         <div className="doodle-box flex flex-col gap-3 p-3">
@@ -282,6 +285,7 @@ function Switch({
   on,
   label,
   line,
+  confirmOn,
 }: {
   which:
     | "paused"
@@ -295,6 +299,8 @@ function Switch({
   on: boolean;
   label: string;
   line: string;
+  /** Asked before turning it on (cancel leaves it off). */
+  confirmOn?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -306,13 +312,15 @@ function Switch({
           className="size-6"
           checked={on}
           disabled={pending}
-          onChange={(e) =>
+          onChange={(e) => {
+            const next = e.target.checked;
+            if (next && confirmOn && !window.confirm(confirmOn)) return;
             start(async () => {
               setError(null);
-              const r = await setNewsSwitch(which, e.target.checked);
+              const r = await setNewsSwitch(which, next);
               if (!r.ok) setError(r.error);
-            })
-          }
+            });
+          }}
         />
         <span className="font-hand text-xl">{label}</span>
       </label>
