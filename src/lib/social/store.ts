@@ -2703,7 +2703,9 @@ async function tellReel(
   post: PostRow,
   what: string,
   text: string,
-  o: { now?: Date; carousel?: false; runbook?: false } = {},
+  // The run's own time: whether the carousel still goes reads it (never
+  // the clock, which a slow run or a test has moved past).
+  o: { now: Date; carousel?: false; runbook?: false },
 ) {
   if (!isPairingPost(post)) {
     // A reel that may be up has no runbook: every resend refuses it.
@@ -2713,9 +2715,10 @@ async function tellReel(
   const c =
     o.carousel === false
       ? { goes: false as const, why: "Meta's daily limit stops it too" }
-      : await carouselGoes(post.slotDate, o.now ?? new Date()).catch(
-          (e: Error) => ({ goes: false as const, why: e.message }),
-        );
+      : await carouselGoes(post.slotDate, o.now).catch((e: Error) => ({
+          goes: false as const,
+          why: e.message,
+        }));
   tell(
     post,
     `pairing reel ${what}`,
@@ -2947,6 +2950,7 @@ async function reelStep(
         post,
         "skipped",
         `The weekly reel was over 2 hours late${post.reason ? ` (last error: ${post.reason})` : ""}, so it was skipped. Nothing went out.`,
+        { now },
       );
       notes.push(`${post.id}: skipped (late)`);
       return;
@@ -2960,6 +2964,7 @@ async function reelStep(
         post,
         "failed",
         "The reel post has no video. Nothing went out.",
+        { now },
       );
       return;
     }
@@ -2988,6 +2993,7 @@ async function reelStep(
           post,
           "skipped",
           `Skipped just before it went out. ${broken} Nothing went out. The 2:37 pm re-draft on James's Mac normally catches this; re-draft and publish again with --at now if there's still time.`,
+          { now },
         );
         notes.push(`${post.id}: skipped (facts)`);
         return;
@@ -3004,6 +3010,7 @@ async function reelStep(
           post,
           "not sent",
           "IG_ACCESS_TOKEN or IG_USER_ID is missing in Vercel's production env, so the weekly reel wasn't sent. Nothing went out.",
+          { now },
         );
         notes.push(`${post.id}: not sent (no token)`);
         return;
@@ -3022,7 +3029,7 @@ async function reelStep(
         post,
         "skipped",
         `Meta's publishing limit is used up (${used} in 24 hours).`,
-        { carousel: false },
+        { now, carousel: false },
       );
       notes.push(`${post.id}: skipped (quota)`);
       return;
@@ -3056,6 +3063,7 @@ async function reelStep(
       post,
       "skipped",
       "Meta hadn't finished the weekly reel 2 hours after its time, so it was skipped. Nothing went out.",
+      { now },
     );
     return;
   }
@@ -3108,6 +3116,7 @@ async function reelStep(
       post,
       "failed",
       `Meta couldn't process the weekly reel (${status.code}${status.detail ? `: ${status.detail}` : ""}). Nothing went out.`,
+      { now },
     );
     return;
   }
@@ -3318,6 +3327,7 @@ async function reelCreate(
       post,
       "failed",
       `Making the weekly reel on Instagram failed: ${err?.message}. Nothing went out.`,
+      { now },
     );
     notes.push(`${post.id}: failed`);
   }
