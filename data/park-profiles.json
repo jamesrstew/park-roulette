@@ -1085,9 +1085,23 @@
         "verified_on": "2026-11-21"
       },
       {
-        "text": "A shade structure and wide paths at the playground",
-        "keys": ["shade structure", "wide paths"],
+        "text": "A shade structure at the playground",
+        "keys": ["shade structure"],
         "kind": "shade",
+        "source": "official",
+        "evidence": [
+          {
+            "url": "https://www.bendparksandrec.org/park/juniper-park/",
+            "quote": "shade structure, wide pathways, accessible parking and a new restroom"
+          }
+        ],
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
+      },
+      {
+        "text": "Wide paths around the playground",
+        "keys": ["wide paths"],
+        "kind": "all_abilities",
         "source": "official",
         "evidence": [
           {
@@ -2076,7 +2090,7 @@
     "place_id": "ChIJK2rImU3GuFQRGYDAsi7vizY",
     "traits": [
       {
-        "text": "A mini excavator, sandboxes, log steppers and a water trough",
+        "text": "A mini excavator, sandboxes and log steppers",
         "keys": ["excavator", "digger", "sandbox", "log steppers"],
         "kind": "nature_play",
         "source": "official",
@@ -2113,6 +2127,20 @@
           }
         ],
         "verified_on": "2026-11-21"
+      },
+      {
+        "text": "A water trough in the natural play area",
+        "keys": ["water trough"],
+        "kind": "nature_play",
+        "source": "official",
+        "evidence": [
+          {
+            "url": "https://www.bendparksandrec.org/park/stone-creek/",
+            "quote": "The natural play areas feature sand boxes with \"log steppers,\" a water trough, a mini \"excavator\""
+          }
+        ],
+        "verified_on": "2026-11-21",
+        "draw": [5, 6, 7, 8, 9]
       }
     ],
     "one_liner": "A mini excavator, sandboxes and a water trough, with views to China Hat Butte",
