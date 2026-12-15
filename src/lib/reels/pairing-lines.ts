@@ -7,6 +7,7 @@ import {
 } from "@/lib/park-profiles";
 import { ABOUT_DRINKS, NO_DRINKS, type PlaceTexts } from "@/lib/social/mashup";
 import { textProblems } from "@/lib/social/validate";
+import { COLD } from "@/lib/season";
 
 /**
  * A pairing reel's lines (James, December 15, 2026), written on the
@@ -429,7 +430,6 @@ const PLACE_CLAIMS = new Set([
   "a restroom claim",
   "a water-activity claim",
 ]);
-const COLD_MONTHS = new Set([11, 12, 1, 2, 3]);
 
 /**
  * What a play line may say about a park, snapshotted into the reel when
@@ -448,7 +448,7 @@ export function anchorFacts(
 ): string | null {
   if (row.kind !== "park") return null;
   const p = PROFILES.get(row.parkSlug);
-  const cold = COLD_MONTHS.has(month);
+  const cold = COLD.has(month);
   const traits = (p?.traits ?? []).filter(
     (t) =>
       !t.season &&

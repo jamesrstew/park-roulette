@@ -52,6 +52,7 @@ import { fileURLToPath } from "node:url";
 import type { Tier } from "../../src/lib/familiarity";
 import type { EventRow } from "../../src/lib/events/model";
 import { PROFILES } from "../../src/lib/park-profiles";
+import { monthOf } from "../../src/lib/season";
 import {
   comingWeekend,
   weekendPicks,
@@ -446,8 +447,11 @@ async function main() {
   if (count !== 5)
     fail(`--count must be 5 for a countdown (got "${arg("count")}")`);
   const now = new Date();
-  const month = now.getMonth() + 1;
   const week = arg("week") ?? nextMonday(now);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week))
+    fail(`--week is the Monday, YYYY-MM-DD (got "${week}")`);
+  // The month it airs (its --week), never the machine's clock.
+  const month = monthOf(week);
   const id = arg("id") ?? `${week}-${slugify(topic)}`;
   if (!REEL_ID.test(id))
     fail(`--id is lowercase letters, digits and dashes (got "${id}")`);

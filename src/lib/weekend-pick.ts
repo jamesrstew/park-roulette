@@ -1,5 +1,6 @@
 import type { ForecastDay } from "./news/issue";
 import type { Hazard, Tier } from "./news/tiers";
+import { greetingSeason, RESTROOMS, WARM } from "./season";
 import { isGsm7, septets, toGsmAscii } from "./texts";
 
 /**
@@ -230,7 +231,7 @@ export function weatherWords(
  */
 export function fitWords(features: readonly string[], month: number): string[] {
   const f = new Set(features);
-  const summer = month >= 5 && month <= 9;
+  const summer = WARM.has(month);
   const kids: string[] = [];
   if (f.has("toddler_area") && f.has("fenced"))
     kids.push("a fenced toddler area");
@@ -240,7 +241,7 @@ export function fitWords(features: readonly string[], month: number): string[] {
       if (!f.has(key)) return [];
       if (key === "slides" && f.has("great_slides")) return [];
       if ((key === "splash_pad" || key === "shade") && !summer) return [];
-      if (key === "restrooms" && (month < 4 || month > 10)) return [];
+      if (key === "restrooms" && !RESTROOMS.has(month)) return [];
       return [words];
     });
   kids.push(
@@ -623,19 +624,11 @@ const HELLO = [
   "", // the season's own line (SEASON), filled in below
 ];
 /** One seasonal greeting in the rotation, by the Friday's month. */
-const SEASON: Record<number, string> = {
-  12: "Hello from the high desert!",
-  1: "Hello from the high desert!",
-  2: "Hello from the high desert!",
-  3: "Spring Friday, finally!",
-  4: "Spring Friday, finally!",
-  5: "Spring Friday, finally!",
-  6: "Summer Friday!",
-  7: "Summer Friday!",
-  8: "Summer Friday!",
-  9: "Hello, fall!",
-  10: "Hello, fall!",
-  11: "Hello, fall!",
+const SEASON = {
+  winter: "Hello from the high desert!",
+  spring: "Spring Friday, finally!",
+  summer: "Summer Friday!",
+  fall: "Hello, fall!",
 };
 
 /** The nth weekday (0 = Sunday) of a month, as YYYY-MM-DD; n = -1 is the last. */
@@ -721,7 +714,7 @@ export function greetingFor(issueDate: string): string {
   if (holiday) return holiday;
   const line = (slot: number) =>
     HELLO[((slot % HELLO.length) + HELLO.length) % HELLO.length] ||
-    SEASON[Number(addDays(issueDate, 1).slice(5, 7))];
+    SEASON[greetingSeason(Number(addDays(issueDate, 1).slice(5, 7)))];
   // A holiday can borrow a rotation line (Memorial Day's "Happy Friday,
   // Central Oregon!"): the week next to it steps away from that line,
   // toward the holiday's side, so it never meets its other neighbor.

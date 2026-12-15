@@ -3,6 +3,7 @@ import { milesBetween } from "./geo";
 import { listWords, parkFacts } from "./park-facts";
 import type { ParkProfile, Trait } from "./park-profiles";
 import { inSeason } from "./park-profiles";
+import { COLD, HOLIDAY_GUIDE, SLEDDING, SPLASH } from "./season";
 import {
   type EventRow,
   type StoredEvent,
@@ -81,7 +82,7 @@ export const GUIDES: readonly GuideDef[] = [
     slug: "sledding-hills-bend",
     name: "Sledding hills near Bend",
     blurb: "Park sledding hills for kids, from the parks' own pages.",
-    months: [12, 1, 2, 3],
+    months: [...SLEDDING],
   },
   {
     slug: "holiday-events-central-oregon",
@@ -93,13 +94,13 @@ export const GUIDES: readonly GuideDef[] = [
     slug: "indoor-play-bend",
     name: "Indoor play in Bend",
     blurb: "Indoor places and events for snowy days in Bend.",
-    months: [11, 12, 1, 2, 3],
+    months: [...COLD],
   },
   {
     slug: "splash-pads-bend",
     name: "Splash pads near Bend",
     blurb: "Splash pads in and around Bend, and when they run.",
-    months: [5, 6, 7, 8, 9],
+    months: [...SPLASH],
   },
 ];
 
@@ -473,9 +474,9 @@ export function holidaySeason(today: string): {
   inSeason: boolean;
 } {
   const y = Number(today.slice(0, 4));
-  const year = today <= `${y}-01-01` ? y - 1 : y;
-  const from = `${year}-11-01`;
-  const to = `${year + 1}-01-01`;
+  const year = today <= `${y}-${HOLIDAY_GUIDE.to}` ? y - 1 : y;
+  const from = `${year}-${HOLIDAY_GUIDE.from}`;
+  const to = `${year + 1}-${HOLIDAY_GUIDE.to}`;
   return { year, from, to, inSeason: today >= from && today <= to };
 }
 

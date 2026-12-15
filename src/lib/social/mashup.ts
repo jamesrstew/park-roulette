@@ -1,6 +1,7 @@
 import type { Catalog } from "@/lib/news/catalog";
 import { addDays, daysBetween, weekdayOf } from "@/lib/news/time";
 import { clock } from "@/lib/events/model";
+import { COLD, WARM } from "@/lib/season";
 import { INDOOR, INDOOR_LABEL, type IndoorType } from "./indoor";
 import {
   CONTEXT_KINDS,
@@ -47,13 +48,9 @@ import { MASHUP_THEMES, type MashupTheme } from "./model";
 /** The first four mashups go in this order (James, Nov 25, 2026). */
 export const THEME_ORDER: readonly MashupTheme[] = MASHUP_THEMES;
 
-/** Months that count as warm (ice cream, patios) and as winter (short outings). */
-export const WARM_MONTHS = new Set([5, 6, 7, 8, 9]);
-export const WINTER_MONTHS = new Set([11, 12, 1, 2, 3]);
-
 /** How well a theme suits a month (0 to 1). */
 export function seasonFit(theme: MashupTheme, month: number): number {
-  const winter = WINTER_MONTHS.has(month);
+  const winter = COLD.has(month);
   switch (theme) {
     case "coffee":
       return 1;
@@ -82,7 +79,7 @@ export function themeQueries(theme: MashupTheme, month: number): string[] {
     case "breweries":
       return ["brewery"];
     case "treats":
-      return ["bakery", ...(WARM_MONTHS.has(month) ? ["ice cream"] : [])];
+      return ["bakery", ...(WARM.has(month) ? ["ice cream"] : [])];
   }
 }
 
@@ -103,7 +100,7 @@ export function themeTypes(theme: MashupTheme, month: number): string[] {
         "bakery",
         "donut_shop",
         "dessert_shop",
-        ...(WARM_MONTHS.has(month) ? ["ice_cream_shop"] : []),
+        ...(WARM.has(month) ? ["ice_cream_shop"] : []),
       ];
   }
 }
@@ -579,7 +576,7 @@ export function parkLine(
         !CONTEXT_KINDS.has(x.kind) &&
         x.text.length <= TRAIT_MAX &&
         // Shade is no draw in the cold months.
-        !(WINTER_MONTHS.has(month) && x.kind === "shade"),
+        !(COLD.has(month) && x.kind === "shade"),
     )
     .sort((a, b) => rank(a.x.kind) - rank(b.x.kind) || a.i - b.i)[0]?.x;
   return t ? { text: t.text.replace(/[.\s]+$/, ""), kind: t.kind } : null;
@@ -770,7 +767,7 @@ export function mashupPayoff(
 ): { you: string; them: string; word: string } {
   const you =
     theme === "coffee"
-      ? WINTER_MONTHS.has(month)
+      ? COLD.has(month)
         ? "Warm cups"
         : "Coffee"
       : theme === "food_trucks"
@@ -965,8 +962,8 @@ export function pairScore(
 ): number {
   const a = apart(mi);
   if (!a) return -Infinity;
-  const winter = WINTER_MONTHS.has(month);
-  const warm = WARM_MONTHS.has(month);
+  const winter = COLD.has(month);
+  const warm = WARM.has(month);
   let s = a.walk ? 2.5 - a.minutes / 10 : 1.2 - mi / 5;
   // Winter: short outings first (a walk, not a drive).
   if (winter && a.walk) s += 0.5;
@@ -1379,7 +1376,7 @@ export function mashupCopy(
   // the slot date, so the carousel and its reel agree).
   const one = comboWord(slotDate).slice(0, -1);
   const allWalk = f.walks === k;
-  const winter = WINTER_MONTHS.has(month);
+  const winter = COLD.has(month);
   const pick = <T>(xs: readonly T[]) => xs[Math.abs(variant) % xs.length];
   // What the kids get, as the anchors allow.
   // An event isn't "somewhere to play": then "something for the kids".

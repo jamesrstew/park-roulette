@@ -6,9 +6,11 @@ import { buildGuide, type GuidePark } from "./guides";
 import {
   glanceFor,
   oneLinerFor,
+  oneLinerIn,
   planProfile,
   postKinds,
   postTraits,
+  postTraitsIn,
   PROFILES,
 } from "./park-profiles";
 import { anchorFacts } from "./reels/pairing-lines";
@@ -126,8 +128,8 @@ function month(m: number) {
           // The Instagram plan's park entry (social/store.ts socialPlan).
           igPlan: {
             features: p.features,
-            signature: oneLinerFor(prof, m),
-            traits: postTraits(prof, m).map((t) => ({
+            signature: oneLinerIn(prof, [m]),
+            traits: postTraitsIn(prof, [m]).map((t) => ({
               text: t.text,
               keys: t.keys,
               kind: t.kind,

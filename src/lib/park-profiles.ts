@@ -80,6 +80,11 @@ export const Trait = z
     verified_on: Day,
     /** Months it's there (a summer sprayground, a sledding hill); omit: all year. */
     season: z.array(Month).min(1).max(11).optional(),
+    /**
+     * Months it's worth recommending (lib/season isDraw): a river beach
+     * June to September, a view "all" year. Omit: its kind's default.
+     */
+    draw: z.union([z.literal("all"), z.array(Month).min(1).max(12)]).optional(),
   })
   .refine((t) => t.source === "google_places" || t.evidence.length > 0, {
     message: "An official, news or OSM trait needs {url, quote} evidence",
@@ -320,6 +325,23 @@ export function postKinds(
       .filter((t) => !CONTEXT_KINDS.has(t.kind))
       .map((t) => t.kind),
   ).size;
+}
+
+/** Traits in season in every one of these months (a plan for several air dates). */
+export function postTraitsIn(
+  p: ParkProfile | null | undefined,
+  months: readonly number[],
+): Trait[] {
+  return (p?.traits ?? []).filter((t) => months.every((m) => inSeason(t, m)));
+}
+
+/** The one_liner, when it shows in every one of these months. */
+export function oneLinerIn(
+  p: ParkProfile | null | undefined,
+  months: readonly number[],
+): string | null {
+  const lines = months.map((m) => oneLinerFor(p, m));
+  return lines.every((l) => l === lines[0]) ? (lines[0] ?? null) : null;
 }
 
 /** The one_liner to show this month (none while its lead trait is out of season). */

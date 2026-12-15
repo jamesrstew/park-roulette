@@ -1,3 +1,4 @@
+import { greetingSeason } from "@/lib/season";
 import { holidayHello, weekIndex } from "@/lib/weekend-pick";
 import type { Greeting } from "./time";
 
@@ -30,19 +31,11 @@ const ROTATION = [
   "", // the season's line (SEASON)
 ];
 
-const SEASON: Record<number, string> = {
-  12: "Good morning from the high desert!",
-  1: "Good morning from the high desert!",
-  2: "Good morning from the high desert!",
-  3: "Happy spring, Central Oregon!",
-  4: "Happy spring, Central Oregon!",
-  5: "Happy spring, Central Oregon!",
-  6: "Happy summer, Central Oregon!",
-  7: "Happy summer, Central Oregon!",
-  8: "Happy summer, Central Oregon!",
-  9: "Happy fall, Central Oregon!",
-  10: "Happy fall, Central Oregon!",
-  11: "Happy fall, Central Oregon!",
+const SEASON = {
+  winter: "Good morning from the high desert!",
+  spring: "Happy spring, Central Oregon!",
+  summer: "Happy summer, Central Oregon!",
+  fall: "Happy fall, Central Oregon!",
 };
 
 /** The text's Friday-only lines, said on a Thursday. */
@@ -67,7 +60,8 @@ export function weekHello(
   const n = ROTATION.length;
   const slot = ((weekIndex(issueDate) % n) + n) % n;
   return {
-    opener: ROTATION[slot] || SEASON[Number(issueDate.slice(5, 7))],
+    opener:
+      ROTATION[slot] || SEASON[greetingSeason(Number(issueDate.slice(5, 7)))],
     occasion: null,
   };
 }

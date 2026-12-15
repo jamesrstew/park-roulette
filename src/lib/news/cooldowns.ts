@@ -10,6 +10,7 @@ import type { Issue } from "./issue";
 import { addDays, daysBetween } from "./time";
 import { townRing } from "./rings";
 import type { ParkProfile } from "@/lib/park-profiles";
+import { SPLASH_CATALOG } from "@/lib/season";
 
 /**
  * No repeats. History is the issues we actually sent (never a file the
@@ -439,7 +440,7 @@ export function wheelPick(
         (f) =>
           f === "shade" ||
           f === "water_view" ||
-          (f === "splash_pad" && month >= 6 && month <= 9),
+          (f === "splash_pad" && SPLASH_CATALOG.has(month)),
       ),
     );
   if (labels.includes("snow"))
