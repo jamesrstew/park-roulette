@@ -4,6 +4,7 @@ import {
   type MashupPark,
   type MashupTheme,
   type Place,
+  type PlaceTexts,
   themeQueries,
 } from "./mashup";
 
@@ -15,8 +16,8 @@ import {
  *
  * Terms: we read factual fields (open, good for children, kids' menu,
  * patio, sit-down, where it is, its name and website) and use the rating
- * and review count only to choose. No review text, no photos, no rating
- * is ever shown. The key is GOOGLE_PLACES_KEY (never logged, never
+ * and review count only to choose. No photos and no rating are ever
+ * shown; a chosen place's description is (placeTexts). The key is GOOGLE_PLACES_KEY (never logged, never
  * committed).
  *
  * The project's quota is small (about 100 searches a day), so a theme
@@ -139,6 +140,51 @@ export async function placeHours(
     );
   }
   return body.regularOpeningHours?.periods ?? null;
+}
+
+/**
+ * Google's texts about a place by its id (Place Details, one request,
+ * counted like any other): its editorial summary and generated overview,
+ * for its description on the pairing reel's card
+ * (mashup.ts placeAbout). James, December 15, 2026: shown without Google
+ * attribution, a risk he chose to take. Kept on the post (the slide's
+ * `about`), cleaned of drinks talk.
+ */
+export async function placeTexts(
+  placeId: string,
+  { key, fetchImpl = fetch, spend, deadline }: PlacesOpts,
+): Promise<PlaceTexts> {
+  if (deadline != null && Date.now() > deadline)
+    throw new PlacesError("Places: out of time for this run", false, true);
+  await spend?.();
+  const res = await fetchImpl(
+    `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+    {
+      headers: {
+        "x-goog-api-key": key,
+        "x-goog-fieldmask": "editorialSummary,generativeSummary.overview",
+      },
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    },
+  );
+  const body = (await res.json().catch(() => null)) as {
+    editorialSummary?: { text?: string };
+    generativeSummary?: { overview?: { text?: string } };
+    error?: { status?: string };
+  } | null;
+  if (!res.ok || !body || body.error) {
+    const daily = JSON.stringify(body?.error ?? "").includes("PerDay");
+    throw new PlacesError(
+      `Places details failed (${res.status} ${body?.error?.status ?? ""})`.trim(),
+      res.status === 429 || res.status >= 500,
+      daily || (res.status >= 400 && res.status < 500 && res.status !== 429),
+    );
+  }
+  return {
+    editorial: body.editorialSummary?.text ?? null,
+    generative: body.generativeSummary?.overview?.text ?? null,
+  };
 }
 
 /**

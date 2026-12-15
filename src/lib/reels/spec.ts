@@ -129,6 +129,8 @@ export const ReelItem = z.strictObject({
       sheltered: z.boolean(),
       href: z.string(),
       anchorIcon: z.string(),
+      // Google's description of the place (mashup.ts placeAbout).
+      about: z.string().max(90).optional(),
       event: z
         .strictObject({
           slug: z.string(),

@@ -105,13 +105,15 @@ both, by each one's day:
   carries a silent AAC track: without an audio stream, a container with
   music goes to ERROR 2207082.
 - **The song** (`src/lib/reels/music.ts`), picked when the container is
-  made: the week's search (`musicKeyword`, the spec's `songMood`: "ukulele
-  happy", "playful acoustic", "whistle cheerful", "glockenspiel playful",
-  "acoustic sunny" by ISO week, and "holiday instrumental" on even weeks
-  from December 1 to 24) through `GET /ig_audio` (the list is under
-  `audio`). The first track that passes goes: music (not an original
-  sound); no feat, remix, vocal, explicit, lyric, sad, dark or epic in its
-  title or artist; no holiday words (christmas, xmas, santa, jingle,
+  made: the week's search (`musicKeyword`, the spec's `songMood`: upbeat
+  searches since December 15, 2026, when James found the music "really
+  low energy": "upbeat", "feel good", "fun energetic", "good vibes" and
+  "party" by ISO week, and "jingle bell rock" on even weeks from December
+  1 to 24) through `GET /ig_audio` (the list is under `audio`). The first
+  track that passes goes: music (not an original sound); no feat, remix,
+  vocal, explicit, lyric, sad, dark or epic, and no sleepy word (calm,
+  chill, lofi, sleep, relax, lullaby, peaceful, meditation, ambient) in
+  its title or artist; no holiday words (christmas, xmas, santa, jingle,
   sleigh, holiday, herald, noel) outside November 25 to December 31; not
   `is_ads_eligible: false` (licensed pop); at least the reel's length and
   at most 4 minutes; and not used by the last 8 reel posts (every
@@ -238,7 +240,12 @@ gui/$(id -u)/quest.parkroulette.reels-pairing` before 6 pm.
 - **A deploy on a pairing Monday** that changes anything a pairing reel says
   (`src/lib/reels/pairing.ts`, the carousel's caption or copy) makes that
   week's queued reel differ from what its rows now make: it's skipped at
-  7:15 pm and the carousel goes. Deploy such changes another day.
+  7:15 pm and the carousel goes. Deploy such changes another day. The
+  same holds for a Thursday list reel after its draft: a change to its
+  words or its music search (`musicKeyword`) skips it that evening. And
+  a rollback to code older than a field a spec now carries (a pair's
+  `about`, December 15, 2026) can't parse that spec: roll back only
+  between drafts.
 - **Stop reels now:** Off on /admin/reels (or `REELS_MODE=off` in
   Vercel, then redeploy), or **Don't post this one** for just this week.
   The Instagram kill switch stops everything.
@@ -504,11 +511,14 @@ pairing week's Wednesday has no carousel. No line is written by anyone,
 so no Claude step makes it (`src/lib/reels/pairing.ts`).
 
 - **Bend first** (James, December 2026: locals rarely see content made
-  for Bend, and @park_roulette doesn't say it). The kicker on the hook,
-  the cards' tab and the cover says "Bend park combos" when every pair
-  is in Bend ("Bend-area combos" when Bend leads other towns; "Rainy
-  Bend combos" on a bad weekend all in Bend; the plain "Park combos"
-  when Bend isn't in it: never a Redmond or Sisters spot called Bend).
+  for Bend, and @park_roulette doesn't say it). The hook and the cover
+  open on where, huge: "Bend" (James, December 15, 2026: "someone's
+  scrolling, they want to see content about where they live. The first
+  0.5 seconds is crucial!"; see "The shape"). The reel's title (admin
+  only) is "Bend park combos" when every pair is in Bend ("Bend-area
+  combos" when Bend leads other towns; the plain "Park combos" when Bend
+  isn't in it: never a Redmond or Sisters spot called Bend), never with
+  the weather.
   "Pairings" is our internal name only (code, admin, URLs); everything
   people see says "combos" or "mashups", one word per post, by turns
   from one combo week to the next (`comboWord`, from the week, so the
@@ -516,10 +526,7 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   The caption's first line leads with it ("Bend parents: coffee for
   you, playgrounds for them."; "Bend and nearby: ..." with other towns),
   on the carousel too, with no greeting above it (`mashupKicker`,
-  `townLead`, `payoffLine`, `pairsLine`). The cover's small towns line
-  shows only for a mixed set ("Bend · Redmond"), and the hook's pill says
-  "4 spots in Bend" ("in Bend & Redmond"); the tab and pill never shrink
-  below 48 and 46 px.
+  `townLead`, `payoffLine`, `pairsLine`).
 - **Made Monday, for the weekend:** parks and indoor places only, no
   weekend events (from Monday an event is more likely to change by
   Saturday: `eventAnchorsAllowed`); the weather mix reads that morning's
@@ -580,50 +587,83 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   or that Business Discovery couldn't answer just then, drops, and the
   caption goes without it (only an unexpected error retries the tag
   check at the next run); the video's words never change.
-- **The shape** (about 22 s for 4 pairs, never over 26 s): the hook
-  (2 s) leads with the payoff in two short lines of 8 words at most, what
-  the grown-ups get and what the kids get (`pairingHook`: "Coffee for
-  you." or, in winter, "Warm cups for you."; "Food trucks for you.";
-  "Brewery lunch for you."; "Treats for you."; then "Playgrounds",
-  "Indoor play", "Fun stuff" or "Play spots" "for them.", as the pairs
-  allow), the yellow highlighter swiping
-  under the kids' word from 0.4 s, the kicker and the weekend's dates on
-  a taped tab ("Bend park combos · Dec 18–20", or "Rainy Bend combos"),
-  and a pill with where ("4 spots in Bend"). The theme's doodle stamps on
-  at 0 s, the "+" at 0.25 s and the kids' doodle at 0.45 s (scale 0.6 to
-  1 with a small overshoot). Then one card per pair, thrown on top of the
-  last (from 160 px up, turned 9 degrees past its tilt and 5% big,
-  landing over 0.28 s with a small overshoot and a two-frame shadow
-  "thud"; clipped to the safe zone while it flies; settling on its own
-  tilt: -1.5, +1, -0.5 degrees in turn), never an empty card between
-  them, under the kicker's tab ("Bend park combos"). Each holds 3 s plus 0.09 s a word on
-  it (4 to 6.5 s; past 26 s in all, every hold is squeezed by one share,
-  never below 3.6 s). A card: "2 of 4"; the theme's doodle, the place's
-  name and its town; a dashed crayon path down to the anchor with the
-  chip on it (sneaker prints and "6-minute walk", or the car and "Quick
-  drive": our data has no drive minutes); the anchor's doodle, its label
-  (none for a park, whose name says it; "At the library", "If it clears
-  up", or an event's "Sat 10:30 am" and its place on the next line) and
-  its name; and its line on a tinted card (an event's line without the
-  day and place the label has). Both names share one size per card, the
-  largest from 92 px down to 64 that keeps each to as few lines as it
-  can take at 64 (an event's long title may take three lines, down to
-  52); "Park" never sits alone on a line. The place's name drops a
+- **The shape** (James, December 15, 2026, after the first one: "the
+  intro is way too fast for humans", "just give the spots, we don't need
+  this extra commentary", "why aren't we using more vertical space", a
+  blurb about the food place, no weather, and Bend big in the first half
+  second; about 31 to 36 s for 4 pairs, never over 40 s). The hook (5 s)
+  has three things, all there on the first frame: where, huge and
+  highlighted ("Bend", with "& Redmond" or "& nearby" on a smaller line
+  under it; with no Bend, the town or "Central Oregon": `pairingWhere`),
+  the payoff in two short lines of 8 words at most, what the grown-ups
+  get and what the kids get (`pairingHook`: "Coffee for you." or, in
+  winter, "Warm cups for you."; "Food trucks for you."; "Brewery lunch
+  for you."; "Treats for you."; then "Playgrounds", "Indoor play", "Fun
+  stuff" or "Play spots" "for them.", as the pairs allow), with the yellow
+  highlighter swiping under the kids' word from 0.4 s, and the theme's
+  doodle + the kids' doodle (a playground, or a house when every anchor
+  is indoors; never a rain cloud), drawn from the first frame and
+  hopping once at 0.3, 0.55 and 0.75 s. No kicker, no dates, no "4 spots"
+  pill. Then one card per pair, thrown on top of the last (from 160 px
+  up, turned 9 degrees past its tilt and 5% big, landing over 0.28 s with
+  a small overshoot and a two-frame shadow "thud"; clipped to the safe
+  zone while it flies; settling on its own tilt: -1.5, +1, -0.5 degrees
+  in turn; its tape left and right by turns), never an empty card between
+  them, and no tab over them. Each holds 3 s plus 0.12 s a word on it
+  (4.5 to 7 s; past 40 s in all, every hold is squeezed by one share,
+  never below 4.5 s). A card: "2 of 4"; the theme's doodle, the place's
+  name and its town; Google's description of the place in a tinted box
+  (below); a short dotted path in the pair's crayon down to the anchor,
+  "6-minute walk" beside it for a walk (a drive says nothing: our data
+  has no drive minutes, and "Short drive" told nobody anything); the
+  anchor's doodle, its label (only an event's "Sat 10:30 am" and its
+  place on the next line: a park's or a play gym's name says what it is,
+  and the weather never shows) and its name; and its line in a tinted
+  box (an event's line without the day and place the label has). Both
+  boxes start at the names' column. Each name is sized on its own, the
+  largest from 110 px down to 84 that keeps it to as few lines as it
+  takes at 84, else two lines down to 68, else (an anchor) three down to
+  60; a card taller than the safe zone brings its names down together.
+  "Park" never sits alone on a line, "&" stays with the word after it, a
+  short last word (4 letters or fewer) with the one before ("Yacht
+  Club"), a number with the two words after it ("6 and under"), and a
+  hyphenated word never breaks at its hyphen. The place's name drops a
   business suffix on screen ("Megaphone Coffee Company and Roastery" is
   "Megaphone Coffee"; "Company", "and Roastery", "Roasters", "Co.",
   "Coffee House" is "Coffee") and a branch's part of town ("Northwest
   Crossing", "NWX", "Old Mill", "Downtown", "Eastside", "Westside",
   "Midtown", "The Box Factory", a last "Bend") while two words are left;
-  the caption keeps the whole name. The line on its tinted card never
-  leaves one word alone on its last line. The card is sized to what it holds and centered under
-  the tab. Each pair takes its own crayon (red, blue, green, purple,
-  orange). Then the list reel's end card (3 s): "Save this for the
-  weekend.", "Send it to a friend.", "New combos every other
-  Monday." and the arrow to the save button; it fades out over its
+  the caption keeps the whole name. The card is as tall as what it holds
+  and centered in the safe zone. Each pair takes its own crayon (red,
+  blue, green, purple, orange). Then the list reel's end card (4 s):
+  "Save this for the weekend.", "Send it to a friend.", "New spots every
+  other Monday." and the arrow to the save button; it fades out over its
   last 0.3 s, so the replay's cut back to the hook is soft. All ink in x
   96 to 904, y 262 to 1556, checked on every overlay frame. A place, a
   brand or an anchor is never in two pairs (the carousel picks them that
   way, `pickPairs`, and the spec is refused otherwise).
+- **The place's description** (James, December 15, 2026: "I want place
+  descriptions from Google"): when the server makes the carousel, it
+  reads each chosen place's editorial summary and generated overview
+  (Place Details, one request a place, from the make's Places budget;
+  any trouble is just no description) and keeps one on the pair slide
+  (`about`, `placeAbout`): the editorial summary, else the overview,
+  cut back to the nearest clause before any drinks word, by `NO_DRINKS`
+  and the stricter `ABOUT_DRINKS` for Google's free text ("ciders",
+  "microbrews", "margaritas", "growlers", "flights"...): "Chill outdoor
+  hub with food carts, lots of draft beer & ..." is "Chill outdoor hub
+  with food carts"; only with 4 words or more left and at most 56
+  characters, with no end period, and only when it passes every text
+  rule (`textProblems`). The descriptions are read only once a set
+  passes its checks (so a theme that fails never spends the budget on
+  them); a refusal that won't pass by itself (a field, the key) tells
+  James. The server refuses a reel whose description has a drinks word,
+  and one whose words (a description too) aren't its carousel's
+  (`carouselMismatch`). A description that won't fit its three lines,
+  or a card too tall with it, is left off that card, never the reel.
+  Google's review summary isn't used (it reads as filler). Shown with no
+  Google attribution: James's call, knowing Google's terms ask for one.
+  The carousel doesn't show it yet.
 - **B-roll:** the list reel's library, cut on each card's deal: the hook
   on the week's pairing clip (half the approved list away from that
   week's list reel's), each card on the other approved clips in turn
@@ -631,11 +671,12 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   on the same scene; a clip that comes back starts a card's length
   later), `brollCuts`.
 - **The cover:** solid paper in a scribbled frame of the week's crayon:
-  the kicker, the theme's word huge ("Coffee", "Food trucks"), its doodle
-  and the kids' doodle with a plus between them, a pill with what it is
-  ("4 coffee stops + playgrounds"; "fun stuff" when an anchor is an event,
-  "indoor play" when every one is indoors, else "play spots";
-  never the dates, so it doesn't look stale on the grid) and the towns.
+  where, huge, on the yellow highlighter as the hook has it ("Bend", "&
+  Redmond" smaller under it), the theme's doodle and the kids' doodle
+  with a plus between them, and a pill with what it is ("4 coffee stops +
+  playgrounds"; "fun stuff" when an anchor is an event, "indoor play"
+  when every one is indoors, else "play spots"; never the dates, so it
+  doesn't look stale on the grid).
 - **The caption:** the carousel's, byte for byte, but "Link in bio." where
   the carousel says "Comment PARK..." (a reel has no keyword DMs). Line
   one is Bend and the payoff ("Bend parents: warm cups for you,
@@ -647,11 +688,10 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   Park, Bend (6-minute walk)" and its "At the park: ..." line), the hours
   line, the verified tags ("On this list: @bendparks"), the closing line
   and the three hashtags.
-- **Music:** `pickAudio`'s rules with its own search: "holiday
-  instrumental" from December 1 to 24 (or "holiday piano" when that's the
-  list reel's that week), else "acoustic cafe", "ukulele happy", "playful
-  acoustic" or "whistle cheerful" by pairing week, never the list reel's
-  search the same week.
+- **Music:** `pickAudio`'s rules with its own search: "jingle bell rock"
+  from December 1 to 24 (or "festive upbeat" when that's the list reel's
+  that week), else the list reel's upbeat searches by pairing week, never
+  the list reel's search the same week.
 - **Its pairing page** (`/guides/pairings/<slug>`) is born from the
   published reel's pairs as it would be from the carousel's slides, its
   names counted from the carousel's make. The rotation and the cooldown

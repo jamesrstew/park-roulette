@@ -227,7 +227,77 @@ export type Place = {
   domain: string | null;
   /** regularOpeningHours, for choosing only (never printed or kept). */
   hours?: Hours | null;
+  /**
+   * Google's description, cleaned (placeAbout), read for the chosen
+   * pairs only, for the pairing reel's card.
+   */
+  about?: string | null;
 };
+
+/** Google's texts about a place (Place Details), any of them missing. */
+export type PlaceTexts = {
+  editorial?: string | null;
+  generative?: string | null;
+};
+
+/**
+ * A description longer than this is more than a glance (about 9 words),
+ * and may not fit its card's three lines.
+ */
+export const ABOUT_MAX = 56;
+
+/**
+ * Drinks words in Google's free text, beyond NO_DRINKS: plurals and
+ * every kind of drink or drinks place ("ciders", "microbrews",
+ * "margaritas", "growlers", "flights"). Only for a place's description.
+ */
+export const ABOUT_DRINKS =
+  /\b(\w*brew\w*|cider\w*|ciders?|margaritas?|mimosas?|sangrias?|seltzers?|meads?|sake|whiske?y\w*|bourbons?|tequilas?|vodkas?|gins?|rum|growlers?|flights?|sours?|libations?|beverages?|drafts?|craft beers?|kegs?|nightlife|21\+|adults? only|happy hours?|wine\w*|beer\w*|cocktail\w*|spirit\w*|booze\w*|liquor\w*|taproom\w*|taphouse\w*|brewpub\w*|pubs?|bars?|lounges?)\b/i;
+const drinksIn = (s: string) => {
+  const a = NO_DRINKS.exec(s);
+  const b = ABOUT_DRINKS.exec(s);
+  if (!a) return b;
+  if (!b) return a;
+  return a.index <= b.index ? a : b;
+};
+
+/**
+ * Google's one-line description of a place for the pairing reel's card
+ * (James, December 15, 2026: "place descriptions from Google"): its
+ * editorial summary, else its generated overview. (Its review summary
+ * reads as filler: "Food truck park offers a wide variety of food
+ * trucks.") Drinks talk is never shown (NO_DRINKS): a text with a drinks
+ * word keeps only what comes before the clause it's in ("Chill outdoor
+ * hub with food carts, lots of draft beer & ..." is "Chill outdoor hub
+ * with food carts"), if 4 words or more are left. The first that's clean
+ * and at most ABOUT_MAX characters, with no end period (as the anchors'
+ * lines); else null (the card shows no description). Pure.
+ */
+export function placeAbout(t: PlaceTexts): string | null {
+  for (const raw of [t.editorial, t.generative]) {
+    const text = raw?.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    let s = text.replace(/[.!\s]+$/, "");
+    const hit = drinksIn(s);
+    if (hit) {
+      // Back to the clause's start: a comma, "&", "and", "with",
+      // "featuring", "plus" or "serving" before the drinks word.
+      const head = s.slice(0, hit.index);
+      // The nearest one (the greedy start), so as much as can stay does.
+      const cut =
+        /^(.*)(?:,|\s&|\s+and|\s+with|\s+featuring|\s+plus|\s+serving|\s+offering)\s+(?:\S+\s+){0,4}$/i.exec(
+          head,
+        );
+      if (!cut) continue;
+      s = cut[1].replace(/[,&\s]+$/, "");
+    }
+    if (s.split(/\s+/).length < 4 || drinksIn(s)) continue;
+    s = s[0].toUpperCase() + s.slice(1);
+    if (s.length > ABOUT_MAX) continue;
+    return s;
+  }
+  return null;
+}
 
 /** Google's regularOpeningHours periods (day 0 is Sunday), in memory only. */
 export type Hours = {

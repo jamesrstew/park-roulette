@@ -19,11 +19,18 @@ import {
   themeOrder,
   type Weather,
   weekendOf,
+  placeAbout,
+  type PlaceTexts,
 } from "./mashup";
 import type { PostSpec } from "./model";
 import { PlacesError } from "./places";
 import { weekdayOf } from "@/lib/news/time";
-import { mashupProblems, pairProblems, type RecentPost } from "./validate";
+import {
+  mashupProblems,
+  pairProblems,
+  type RecentPost,
+  textProblems,
+} from "./validate";
 import { type GreetingBreak, openerFor, previousOpener } from "./greeting";
 
 /**
@@ -78,6 +85,12 @@ export async function makeMashup(o: {
   places: (theme: MashupTheme) => Promise<Place[]>;
   /** An indoor place's opening hours by its place id (null: unknown). */
   indoorHours?: (placeId: string) => Promise<Hours | null>;
+  /**
+   * Google's texts about a chosen place (null: none, or they didn't
+   * load): its description on the pairing reel's card (placeAbout).
+   * Never throws; a place without one has no description.
+   */
+  placeTexts?: (placeId: string) => Promise<PlaceTexts | null>;
   weather?: Weather;
   /** Only this theme (the sample script); default: the rotation. */
   only?: MashupTheme;
@@ -154,7 +167,9 @@ export async function makeMashup(o: {
       } else clean = parksOnly;
       // The cycle over what can really run (after the hours check).
       const { cycle, used } = cycleFor(o.history, theme, clean, weather);
-      const { mix, pairs } = chooseMix(clean, used, weather);
+      const chosen = chooseMix(clean, used, weather);
+      const mix = chosen.mix;
+      let pairs = chosen.pairs;
       if (pairs.length < PAIRS_MIN) {
         tried.push({
           theme,
@@ -175,7 +190,7 @@ export async function makeMashup(o: {
             : [],
         ),
       );
-      const rows = mashupRows(pairs, sites);
+      let rows = mashupRows(pairs, sites);
       const opener = openerFor("mashup", o.slotDate, {
         breaks: o.breaks ?? [],
         previous: previousOpener(o.recent, o.slotDate),
@@ -202,6 +217,34 @@ export async function makeMashup(o: {
       if (problems.length) {
         tried.push({ theme, why: problems.join(" ") });
         continue;
+      }
+      // The set runs: each chosen place's description, read together
+      // (one request each, only now, so a theme that fails never spends
+      // the make's Places budget on them). A description goes only
+      // through every text rule; a set that then breaks one keeps none.
+      if (o.placeTexts) {
+        const texts = await Promise.all(
+          pairs.map((p) => o.placeTexts!(p.place.placeId).catch(() => null)),
+        );
+        const withAbout = pairs.map((p, i) => {
+          const about = texts[i] ? placeAbout(texts[i]) : null;
+          const ok =
+            about &&
+            !textProblems(about, {
+              month: o.month,
+              label: "A place's description",
+              plural: false,
+            }).length;
+          return ok ? { ...p, place: { ...p.place, about } } : p;
+        });
+        if (withAbout.some((p, i) => p !== pairs[i])) {
+          const keep = { rows, spec };
+          rows = mashupRows(withAbout, sites);
+          spec = compose(spec.tags ?? []);
+          if (mashupProblems(spec, withAbout, o).length)
+            ({ rows, spec } = keep);
+          else pairs = withAbout;
+        }
       }
       return { ok: true, theme, mix, spec, pairs, tried, out: found.out };
     }

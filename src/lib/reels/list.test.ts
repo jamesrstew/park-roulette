@@ -25,6 +25,7 @@ import {
   listDates,
   listSeconds,
   metaOptions,
+  HOLIDAY_KEYWORD,
   musicKeyword,
   nameCuts,
   nameOrder,
@@ -267,9 +268,9 @@ describe("the list's words", () => {
     expect(isoWeek("2027-01-01")).toBe(53);
     expect(isoWeek("2027-01-04")).toBe(1);
     // December 1 to 24: the holiday search every other week.
-    expect(musicKeyword("2026-11-30")).toBe("acoustic sunny");
-    expect(musicKeyword("2026-12-07")).toBe("holiday instrumental");
-    expect(musicKeyword("2026-12-28")).not.toBe("holiday instrumental");
+    expect(musicKeyword("2026-11-30")).toBe("party");
+    expect(musicKeyword("2026-12-07")).toBe(HOLIDAY_KEYWORD);
+    expect(musicKeyword("2026-12-28")).not.toBe(HOLIDAY_KEYWORD);
   });
 
   it("a name is its title or a cut of it, never retitled", () => {

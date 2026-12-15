@@ -387,6 +387,51 @@ describe("the mix", () => {
 
 describe("the post", () => {
   const P1 = park("alpha-park-bend", 44.05, -121.31);
+
+  it("keeps each chosen place's Google description, drinks cut, on its slide and row (December 15, 2026)", async () => {
+    const P2b = park("beta-park-bend", 44.08, -121.28);
+    const P3 = park("gamma-park-bend", 44.02, -121.33);
+    const anchors = [P1, P2b, P3];
+    const asked: string[] = [];
+    const made = await makeMashup({
+      month: 12,
+      slotDate: WED,
+      parks: anchors,
+      history: [],
+      recent: [],
+      dms: true,
+      only: "coffee",
+      places: async () => anchors.map((a, i) => cafe(`c${i}`, north(a, 0.1))),
+      placeTexts: async (id) => {
+        asked.push(id);
+        if (id === "c0")
+          return {
+            editorial:
+              "Chill outdoor hub with food carts, lots of draft beer & covered seating.",
+          };
+        if (id === "c1") throw new Error("Places details failed (500)");
+        return null;
+      },
+    });
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    // Only the chosen places are asked; a failure is just no description.
+    expect(asked.sort()).toEqual(made.pairs.map((p) => p.place.placeId).sort());
+    const abouts = Object.fromEntries(
+      made.spec.slides.flatMap((s) =>
+        s.t === "pair" ? [[s.placeId, s.about ?? null]] : [],
+      ),
+    );
+    expect(abouts).toEqual({
+      c0: "Chill outdoor hub with food carts",
+      c1: null,
+      c2: null,
+    });
+    // The reel reads it back from the carousel's slides.
+    expect(rowsOf(made.spec).find((r) => r.placeId === "c0")?.about).toBe(
+      "Chill outdoor hub with food carts",
+    );
+  });
   const P2 = park("beta-park-bend", 44.08, -121.28);
   const lib = indoorAnchors().find((x) => x.indoorType === "library")!;
   const ev = eventAnchors(

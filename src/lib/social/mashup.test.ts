@@ -19,6 +19,9 @@ import {
   mashupParity,
   miles,
   NO_DRINKS,
+  placeAbout,
+  ABOUT_MAX,
+  ABOUT_DRINKS,
   pairPlaces,
   type Pairing,
   pickPairs,
@@ -1031,5 +1034,75 @@ describe("making one", () => {
     expect(made.ok).toBe(false);
     expect(calls[0]).toBe("coffee");
     expect(new Set(calls)).toEqual(new Set(MASHUP_THEMES));
+  });
+});
+
+describe("a place's Google description (December 15, 2026)", () => {
+  it("takes the editorial summary, else the overview, with no end period", () => {
+    expect(
+      placeAbout({
+        editorial: "Cozy bakery with a reading nook.",
+        generative: "Busy cafe.",
+      }),
+    ).toBe("Cozy bakery with a reading nook");
+    expect(
+      placeAbout({
+        editorial: null,
+        generative: "Bright cafe with big windows",
+      }),
+    ).toBe("Bright cafe with big windows");
+  });
+
+  it("cuts drinks talk back to its clause, and never shows a drinks word", () => {
+    expect(
+      placeAbout({
+        editorial:
+          "Tree-studded open-air food-cart pod with a lively vibe & an indoor bar serving local beers & ciders.",
+      }),
+    ).toBe("Tree-studded open-air food-cart pod with a lively vibe");
+    expect(
+      placeAbout({
+        generative:
+          "Lively food cart pod and tap house featuring a diverse range of food trucks.",
+      }),
+    ).toBe("Lively food cart pod");
+    // Too little left before the drinks word: the next text, else none.
+    expect(
+      placeAbout({
+        editorial: "Community-focused taphouse with food trucks.",
+        generative: "Food cart pod with picnic tables and fire pits.",
+      }),
+    ).toBe("Food cart pod with picnic tables and fire pits");
+    expect(placeAbout({ generative: "Craft beer bar." })).toBeNull();
+    // Google's free text says drinks in more ways than our posts do: the
+    // stricter rule cuts or drops every one (scrutinize, December 15).
+    for (const t of [
+      "Family-friendly cidery pouring ciders alongside wood-fired pizzas",
+      "Laid-back spot for microbrews, burgers and a big kids' play area",
+      "Food cart pod with margaritas, fire pits and picnic tables",
+      "Casual brewpub with growlers to go and a grassy lawn for kids",
+      "Brewery with sours, seltzers & mead plus a kids' corner",
+      "Rustic hangout with whiskey flights, BBQ and a playground",
+    ]) {
+      const got = placeAbout({ editorial: t });
+      expect(got === null || !ABOUT_DRINKS.test(got), `${t} -> ${got}`).toBe(
+        true,
+      );
+    }
+    expect(
+      placeAbout({
+        editorial: "Food cart pod with margaritas, fire pits and picnic tables",
+      }),
+    ).toBeNull();
+  });
+
+  it("is a glance, or none", () => {
+    const long = `Big ${"sunny ".repeat(20)}cafe.`;
+    expect(placeAbout({ editorial: long })).toBeNull();
+    expect(placeAbout({})).toBeNull();
+    const got = placeAbout({
+      editorial: "Lively food cart pod with picnic tables and heaters.",
+    })!;
+    expect(got.length).toBeLessThanOrEqual(ABOUT_MAX);
   });
 });
