@@ -1059,6 +1059,50 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(await store.checkedPhoto("larkspur-park-bend")).toBeNull();
   });
 
+  it("a photo tagged for another season is never used for that weekend; no tag is any time", async () => {
+    // No tag: any time.
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    expect(await store.checkedPhoto("larkspur-park-bend", [7])).not.toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend", [1])).not.toBeNull();
+    // Tagged winter (snow on the ground): January yes, July no.
+    await saveChecks([
+      {
+        src: LARKSPUR_PHOTO,
+        sha256: "d".repeat(64),
+        verdict: "clear",
+        season: "winter",
+      },
+    ]);
+    const [row] = await q(
+      `select season from social_photo_checks where src = '${LARKSPUR_PHOTO}'`,
+    );
+    expect(row.season).toBe("winter");
+    expect(await store.checkedPhoto("larkspur-park-bend", [1])).not.toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend", [7])).toBeNull();
+    // And the other way round: a summer shot sits out December.
+    await saveChecks([
+      {
+        src: LARKSPUR_PHOTO,
+        sha256: "d".repeat(64),
+        verdict: "clear",
+        season: "summer",
+      },
+    ]);
+    expect(await store.checkedPhoto("larkspur-park-bend", [7])).not.toBeNull();
+    expect(await store.checkedPhoto("larkspur-park-bend", [12])).toBeNull();
+    // A weekend across two months needs both.
+    expect(await store.checkedPhoto("larkspur-park-bend", [9, 10])).toBeNull();
+    // With no months asked, the season never matters (as before).
+    expect(await store.checkedPhoto("larkspur-park-bend")).not.toBeNull();
+    // The same tag reaches the email's smaller copy (either size).
+    const { photoSeasons } = await import("./public");
+    expect((await photoSeasons([LARKSPUR_EMAIL])).get(LARKSPUR_EMAIL)).toBe(
+      "summer",
+    );
+  });
+
   it("a clear photo is drawn with its credit; one that doesn't load falls back to the card", async () => {
     await saveChecks([
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },

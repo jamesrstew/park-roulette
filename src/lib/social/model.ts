@@ -590,6 +590,17 @@ export const PhotoCheckInput = z.strictObject({
         note: Words(200).optional(),
         /** The graded link's X-Graded-Receipt header, as served. */
         receipt: z.string().max(200).optional(),
+        /**
+         * When it looks right: "winter" (snow on the ground), "summer" (a
+         * running splash pad, full summer green), else "any" (or leave it
+         * out). A month list works too.
+         */
+        season: z
+          .union([
+            z.enum(["any", "summer", "winter"]),
+            z.array(z.number().int().min(1).max(12)).min(1).max(12),
+          ])
+          .optional(),
       }),
     )
     .min(1)

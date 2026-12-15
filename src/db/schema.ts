@@ -1284,6 +1284,12 @@ export const socialPhotoChecks = pgTable(
      * a new post; older rows (null) still count as flags.
      */
     method: text("method"),
+    /**
+     * When the photo looks right (lib/season.ts mediaMonths): "summer",
+     * "winter" or a month list ("12,1"); null is any time. A photo out of
+     * season for the outing is never used (the crayon card goes instead).
+     */
+    season: text("season"),
   },
   (t) => [
     primaryKey({ columns: [t.src, t.sha256] }),

@@ -74,6 +74,34 @@ export async function verdictRows(srcs?: string[]): Promise<VerdictRow[]> {
     .orderBy(desc(socialPhotoChecks.checkedAt));
 }
 
+/**
+ * Each photo's season tag (social_photo_checks.season), by URL at either
+ * size, from its newest look: null is any time. Empty when the column
+ * isn't there yet (code ahead of its migration): every photo is any.
+ */
+export async function photoSeasons(
+  srcs: string[],
+): Promise<Map<string, string | null>> {
+  const all = [...new Set(srcs.flatMap(photoUrls))];
+  const out = new Map<string, string | null>();
+  if (!all.length) return out;
+  try {
+    const rows = await db
+      .select({
+        src: socialPhotoChecks.src,
+        season: socialPhotoChecks.season,
+      })
+      .from(socialPhotoChecks)
+      .where(inArray(socialPhotoChecks.src, all))
+      .orderBy(desc(socialPhotoChecks.checkedAt));
+    for (const r of rows)
+      for (const u of photoUrls(r.src)) if (!out.has(u)) out.set(u, r.season);
+  } catch (e) {
+    console.error("[social] photo seasons unreadable", (e as Error)?.name);
+  }
+  return out;
+}
+
 /** Every photo verdict, as the public filter reads them (slides already out). */
 export async function readVerdicts(): Promise<PhotoVerdicts> {
   return verdictsOf(await verdictRows());

@@ -330,6 +330,13 @@
       "when": 1797360494727,
       "tag": "0046_season_phrases_handed_in",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797361417801,
+      "tag": "0047_photo_season",
+      "breakpoints": true
     }
   ]
 }
