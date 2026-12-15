@@ -107,6 +107,8 @@ export type NewsSlideSpec =
       /** One title and body size for every detail slide, px. */
       titleSize?: number;
       body?: number;
+      /** The topic's doodle, drawn under the words of a sparse slide. */
+      icon?: string;
     }
   | {
       /**

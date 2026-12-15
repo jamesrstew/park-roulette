@@ -17,6 +17,7 @@ import type { NewsSlideSpec } from "@/lib/social/bend-news-types";
 import { CONTENT, SPACE, textWidth } from "./fit";
 import {
   DETAIL,
+  detailHeight,
   detailSizes,
   mastheadRest,
   mastheadRestSize,
@@ -26,6 +27,7 @@ import {
   sourceLine,
   TEASER,
   teaserFit,
+  teaserFoot,
 } from "./news-fit";
 import {
   CARD,
@@ -287,7 +289,7 @@ export function NewsTeaserSlide({
   page,
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsteaser" }> }) {
-  const size = s.size ?? teaserFit(s.title, s.headline).size;
+  const size = s.size ?? teaserFit(s.title, s.headline, s.when).size;
   // "Just in" sits beside the date chip when both stay big; else it takes
   // the icon's corner. Either way the stamp replaces the doodle.
   const stampRoom = justInWidth(50) + SPACE.m;
@@ -324,7 +326,7 @@ export function NewsTeaserSlide({
             justifyContent: "flex-end",
             gap: SPACE.m,
             flexShrink: 0,
-            height: TEASER.foot,
+            height: teaserFoot(s.when),
           }}
         >
           {beside ? (
@@ -392,7 +394,6 @@ export function NewsDetailSlide({
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsdetail" }> }) {
   const color = DETAIL_CRAYONS[(s.n - 1) % DETAIL_CRAYONS.length];
-  const sparse = s.sections.length === 1 && s.sections[0].points.length <= 2;
   const fit =
     s.titleSize && s.body
       ? { title: s.titleSize, body: s.body }
@@ -405,10 +406,35 @@ export function NewsDetailSlide({
             chips: s.chips,
           },
         ]);
+  // A slide with little to say even at the biggest type (one short point)
+  // gets the story's doodle under its words, so it never floats in a
+  // hollow card.
+  const used = detailHeight(
+    {
+      sections: s.sections,
+      when: s.when,
+      town: s.town,
+      source: sourceLine(s.source, s.checked),
+      chips: s.chips,
+    },
+    fit.title,
+    fit.body,
+  );
+  const doodle =
+    s.icon && used < CONTENT.height * DETAIL.sparse
+      ? Math.min(
+          DETAIL.doodle,
+          Math.round(CONTENT.height - used - SPACE.xl - SPACE.l),
+        )
+      : 0;
   return (
     <Frame page={page} color={color} story={story}>
-      {/* Top-aligned, unless it's sparse (one or two points): then centered. */}
-      {sparse ? <Gap /> : null}
+      {/*
+       * One rule on every detail slide: the type as big as the post's
+       * fullest detail slide allows (news-fit.ts), and the words centered,
+       * so a set sits alike and never top-heavy over a half-empty card.
+       */}
+      <Gap />
       <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
         {s.sections.map((sec, k) => (
           <div
@@ -512,6 +538,20 @@ export function NewsDetailSlide({
           </div>
         ) : null}
       </div>
+      {doodle ? (
+        <div
+          style={{
+            display: "flex",
+            // In the corner, as on the teaser.
+            justifyContent: "flex-end",
+            flexShrink: 0,
+            marginTop: SPACE.xl,
+            transform: "rotate(-6deg)",
+          }}
+        >
+          <Icon name={s.icon!} size={doodle} />
+        </div>
+      ) : null}
       <Gap />
     </Frame>
   );

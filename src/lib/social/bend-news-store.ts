@@ -47,7 +47,7 @@ import { HASHTAGS, type PostSpec, slotFor } from "./model";
 import { mainPage } from "./news-page";
 import { expireSocial } from "./public";
 import { bendNewsState } from "./settings";
-import { upsertPost } from "./store";
+import { layoutAlert, upsertPost } from "./store";
 import { venueHosts } from "./validate";
 import { NEWS_PIN_DAYS } from "./links";
 
@@ -386,7 +386,24 @@ export async function handleNewsDraft(
     };
   r.spec = kept;
   const R = await render();
-  const media = await R.storeMedia(await R.renderPost(r.spec));
+  let slides: Awaited<ReturnType<typeof R.renderPost>>;
+  try {
+    slides = await R.renderPost(r.spec);
+  } catch (e) {
+    if (!(e instanceof R.LayoutError)) throw e;
+    // Drawn with a big empty band or lopsided: held, never stored.
+    layoutAlert("bend_news", slotDate, e.message);
+    return {
+      status: 422,
+      body: {
+        ...r,
+        ok: false,
+        stored: false,
+        error: `${e.message} Nothing is stored. Say the headline or the points shorter or longer, and hand it in again; James has heard.`,
+      },
+    };
+  }
+  const media = await R.storeMedia(slides);
   const id = await upsertPost({
     kind: "bend_news",
     slotDate,

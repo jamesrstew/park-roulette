@@ -1056,17 +1056,18 @@ export function composeBendNews(
 ): PostSpec {
   const title = newsTitle(story.town);
   const topic = NEWS_TOPICS[story.topic as NewsTopic];
+  // A short verb keeps slide 1's chip big ("Opens Tue, Dec 8 · 6 am").
+  const when = whenLabel(story.when, slotDate, story.topic, true);
   const teaser: SlideSpec = {
     t: "newsteaser",
     title,
     headline: story.headline,
     topic: topic?.label ?? "News",
     icon: topic?.icon ?? "heads_up",
-    // A short verb keeps slide 1's chip big ("Opens Tue, Dec 8 · 6 am").
-    when: whenLabel(story.when, slotDate, story.topic, true),
+    when,
     town: story.town,
     isNew: story.isNew,
-    size: teaserFit(title, story.headline).size,
+    size: teaserFit(title, story.headline, when).size,
   };
   const checked = story.whenLabel ? undefined : checkedLabel(slotDate);
   const named = sourceName(story.source.name);
@@ -1106,6 +1107,7 @@ export function composeBendNews(
     ...(checked ? { checked } : {}),
     titleSize: sizes.title,
     body: sizes.body,
+    icon: topic?.icon ?? "heads_up",
   }));
   const close: SlideSpec = {
     t: "newsclose",
@@ -1707,7 +1709,7 @@ export async function validateBendNews(
 export function specProblems(spec: PostSpec): string[] {
   const out: string[] = [];
   for (const s of spec.slides) {
-    if (s.t === "newsteaser" && !teaserFit(s.title, s.headline).fits)
+    if (s.t === "newsteaser" && !teaserFit(s.title, s.headline, s.when).fits)
       out.push(`"${s.headline}": too long for the teaser; say it shorter.`);
     if (
       s.t === "newsdetail" &&

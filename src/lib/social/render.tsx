@@ -6,6 +6,7 @@ import sharp, { type Sharp } from "sharp";
 import { handFont } from "@/components/me/og-card";
 import { type Box, photoFit } from "@/components/social/fit";
 import {
+  FRAME,
   photoBox,
   Slide,
   type SlideFrame,
@@ -13,6 +14,11 @@ import {
   slideSize,
 } from "@/components/social/Slides";
 import { fetchImage } from "@/lib/news/fetcher";
+import {
+  type LayoutMetrics,
+  measureLayout,
+  postLayoutProblems,
+} from "./layout-check";
 import {
   mediaPath,
   type PhotoRef,
@@ -353,18 +359,67 @@ export async function toJpeg(pngBytes: Buffer): Promise<Buffer> {
 export type Rendered = { bytes: Buffer; file: MediaFile };
 
 /**
+ * A post whose drawn slides fail the layout check (lib/social/layout-check):
+ * a big empty band or a lopsided card. It's never stored or posted: the
+ * caller holds it and James hears why.
+ */
+export class LayoutError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`The slides failed the layout check. ${problems.join(" ")}`);
+    this.name = "LayoutError";
+  }
+}
+
+/** Where the ink sits on one drawn slide, in its card's content box. */
+export async function slideLayout(png: Buffer): Promise<LayoutMetrics> {
+  const { data, info } = await sharp(png)
+    .flatten({ background: "#fffaf0" })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  // A 9:16 Story frame or a 4:5 feed slide, at any scale (Slides.tsx Frame:
+  // the content box is 90 px in from the left, 100 from the right).
+  const f = info.height / info.width > 1.5 ? FRAME.story : FRAME.feed;
+  const k = info.width / f.width;
+  return measureLayout(
+    { data, width: info.width, height: info.height, channels: info.channels },
+    [
+      Math.round(90 * k),
+      Math.round(f.content.top * k),
+      Math.round(info.width - 100 * k),
+      Math.round(info.height - f.content.bottom * k),
+    ],
+  );
+}
+
+/** A post's drawn slides against the layout rules: the problems, in words. */
+export async function layoutCheck(
+  slides: readonly SlideSpec[],
+  pngs: readonly Buffer[],
+): Promise<string[]> {
+  const measured: { t: string; m: LayoutMetrics }[] = [];
+  for (let i = 0; i < pngs.length; i++)
+    measured.push({ t: slides[i].t, m: await slideLayout(pngs[i]) });
+  return postLayoutProblems(measured);
+}
+
+/**
  * Every slide of a post as a JPEG. `photos` are the photos the caller
  * already loaded (photosFor), one per slide, null for the crayon card.
+ * The drawn slides pass the layout check first, or it throws a
+ * LayoutError and nothing is made.
  */
 export async function renderPost(
   spec: PostSpec,
   photos: (SlidePhoto | null)[] = [],
 ): Promise<Rendered[]> {
+  const pngs: Buffer[] = [];
+  for (let i = 0; i < spec.slides.length; i++)
+    pngs.push(await slidePng(spec.slides, i, photos[i] ?? null));
+  const problems = await layoutCheck(spec.slides, pngs);
+  if (problems.length) throw new LayoutError(problems);
   const out: Rendered[] = [];
   for (let i = 0; i < spec.slides.length; i++) {
-    const bytes = await toJpeg(
-      await slidePng(spec.slides, i, photos[i] ?? null),
-    );
+    const bytes = await toJpeg(pngs[i]);
     out.push({
       bytes,
       file: {

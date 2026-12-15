@@ -722,6 +722,19 @@ function previewUrls(id: number, n: number): string[] {
 }
 
 /**
+ * A hand-in whose drawn slides failed the layout check (render.tsx
+ * LayoutError): James hears what the check saw, once a day per slot.
+ */
+export function layoutAlert(kind: string, slotDate: string, why: string) {
+  alertLater({
+    key: `social:layout:${kind}:${slotDate}`,
+    subject: `Instagram ${kind} for ${slotDate}: held by the layout check`,
+    text: `${why}\n\nNothing was stored or posted. The writer was told to change the copy and hand it in again. If the slides would have looked fine, the check needs loosening (src/lib/social/layout-check.ts LIMITS).`,
+    everyMinutes: 24 * 60,
+  });
+}
+
+/**
  * Validate each post on its own; store the good ones (rendered and in
  * Blob first), replacing a queued post in the same slot. A photo that
  * doesn't load with the hash the vision check saw is dropped before
@@ -770,7 +783,20 @@ export async function handleDrafts(
         });
     } catch (e) {
       console.error("[social] draft render failed", (e as Error)?.message);
-      out.push({ ...r, stored: false, error: "Rendering failed; try again." });
+      if ((e as Error)?.name === "LayoutError") {
+        // Drawn with a big empty band or lopsided: held, never stored.
+        layoutAlert(r.type, r.slotDate, (e as Error).message);
+        out.push({
+          ...r,
+          stored: false,
+          error: `${(e as Error).message} Nothing is stored. Change the copy's length (more or fewer words) and hand it in again; James has heard.`,
+        });
+      } else
+        out.push({
+          ...r,
+          stored: false,
+          error: "Rendering failed; try again.",
+        });
     }
   }
   return out;

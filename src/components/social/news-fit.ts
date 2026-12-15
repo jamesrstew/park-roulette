@@ -22,6 +22,8 @@ export function lines(text: string, size: number, width: number): number {
   let cur = 0;
   for (const w of newsWords(text)) {
     const ww = textWidth(w.replace(/\u00a0/g, " "), size);
+    // A word wider than the box never fits at this size (it would run off).
+    if (ww > width) return Infinity;
     if (cur === 0) cur = ww;
     else if (cur + space + ww <= width) cur += space + ww;
     else {
@@ -49,13 +51,20 @@ export const TEASER = {
   rest: [60, 56, 52, 48, 44, 40],
   /** The double crayon rule under the masthead. */
   rule: 34,
-  /** The hero headline, largest first. */
-  head: [152, 144, 136, 128, 120, 112, 104, 96, 88],
+  /**
+   * The hero headline, largest first: a short one grows to fill the card
+   * (no hollow between the headline and the foot).
+   */
+  head: [
+    240, 220, 200, 184, 168, 160, 152, 144, 136, 128, 120, 112, 104, 96, 88,
+  ],
   headLine: 1.06,
   /** The date chip's type (1.3x a detail chip). */
   chip: 64,
-  /** The foot row: the stamp, the chips, "Swipe", beside the big icon. */
-  foot: 360,
+  /** The foot: the date chip (and stamp) over the row of "Swipe" and the icon. */
+  foot: 300,
+  /** The foot with no date chip: the one row, "Swipe" beside the icon. */
+  footBare: 170,
   icon: 150,
 } as const;
 
@@ -82,27 +91,40 @@ export function mastheadFits(title: string): boolean {
   return textWidth(mastheadRest(title), mastheadRestSize(title)) <= room;
 }
 
-export function teaserHeight(title: string, headline: string, size: number) {
+/** The foot's height: shorter when there's no date chip to hold. */
+export const teaserFoot = (when: string) =>
+  when ? TEASER.foot : TEASER.footBare;
+
+export function teaserHeight(
+  title: string,
+  headline: string,
+  size: number,
+  when = "x",
+) {
   return (
     TEASER.bend * 1.05 +
     TEASER.rule +
     SPACE.l +
     lines(headline, size, CONTENT.width) * size * TEASER.headLine +
     SPACE.l +
-    TEASER.foot
+    teaserFoot(when)
   );
 }
 
-/** The hero's type: the largest at which the teaser fits. */
+/**
+ * The hero's type: the largest at which the teaser fits. `when` is the
+ * date chip ("" for none: the foot is one row, so the hero gets its room).
+ */
 export function teaserFit(
   title: string,
   headline: string,
+  when = "x",
   height: number = CONTENT.height,
 ): { size: number; fits: boolean } {
   if (!mastheadFits(title))
     return { size: TEASER.head[TEASER.head.length - 1], fits: false };
   for (const size of TEASER.head)
-    if (teaserHeight(title, headline, size) <= height)
+    if (teaserHeight(title, headline, size, when) <= height)
       return { size, fits: true };
   return { size: TEASER.head[TEASER.head.length - 1], fits: false };
 }
@@ -110,8 +132,13 @@ export function teaserFit(
 // --- The detail slides ------------------------------------------------------------
 
 export const DETAIL = {
-  title: [84, 78, 72, 66, 60],
-  body: [58, 55, 52, 49, 46, 43],
+  /**
+   * The ladder, a title and a body size a step, largest first: a slide
+   * with little to say sets it big and fills the card (James, 2026-12-15:
+   * three short points used to sit at the top of a half-empty card).
+   */
+  title: [120, 112, 108, 100, 94, 88, 84, 84, 78, 72, 66, 60, 60],
+  body: [96, 88, 80, 76, 71, 66, 62, 58, 55, 52, 49, 46, 43],
   titleLine: 1.06,
   bodyLine: 1.22,
   /** A point's dot column. */
@@ -120,6 +147,12 @@ export const DETAIL = {
   chip: 48,
   chipH: 48 * 1.25 + 16 + 10,
   source: 40,
+  /**
+   * Under this share of the card (at the biggest type), a slide is sparse:
+   * the story's doodle goes under its words, this big at most.
+   */
+  sparse: 0.62,
+  doodle: 240,
   chipIcon: 48 + 12,
   chipPad: 22 * 2 + 10,
 } as const;
