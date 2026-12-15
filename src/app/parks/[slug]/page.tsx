@@ -21,6 +21,8 @@ import { SITE_URL } from "@/lib/site";
 import { townSlug } from "@/lib/towns";
 import { isCrossedOff, playOf } from "@/lib/features";
 import { formatStars } from "@/lib/rating";
+import { parkSeasons } from "@/lib/season-labels";
+import { seasonMonth } from "@/lib/season-month";
 
 type Props = {
   params: Promise<{ slug: string }>;
@@ -110,6 +112,8 @@ async function ParkLoader({ params, searchParams }: Props) {
         justAdded={sp.added === "1"}
         weekendPick={isThisWeekendsPick(featured, new Date()) ? featured : null}
         oneLiner={oneLiner}
+        month={seasonMonth(now)}
+        seasons={parkSeasons(profile?.traits)}
       />
       <HappeningNearby park={detail.park} />
       <PairingNearby slug={detail.park.slug} />

@@ -25,6 +25,8 @@ export function ParkView({
   justAdded,
   weekendPick = null,
   oneLiner = null,
+  month,
+  seasons,
 }: {
   detail: Detail;
   fixes: PendingFix[];
@@ -36,6 +38,10 @@ export function ParkView({
   weekendPick?: string | null;
   /** The park's signature one-liner this month (data/park-profiles.json). */
   oneLiner?: string | null;
+  /** This month (Pacific), for seasonal features. */
+  month: number;
+  /** The park's own months for its seasonal features (lib/season-labels). */
+  seasons: Record<string, number[]>;
 }) {
   const { park, reviews, myVisits, stats, unseen, otherRatings } = detail;
   /** Park fixes and reports count from grown-ups who sign in with a number. */
@@ -131,6 +137,8 @@ export function ParkView({
         confidence={park.confidence}
         reports={reports}
         signedIn={signedIn}
+        month={month}
+        seasons={seasons}
       />
 
       <section

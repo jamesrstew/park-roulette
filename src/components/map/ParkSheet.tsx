@@ -14,6 +14,8 @@ import {
 import { CRAYONS, townCrayon } from "@/lib/crayons";
 import type { ParkSummary } from "@/lib/data";
 import { sfx } from "@/lib/sound";
+import { offSeason, seasonSort } from "@/lib/season-labels";
+import { OFF_SEASON_ICON, SeasonMonths } from "@/components/park/AttrChip";
 import {
   ATTRIBUTES,
   CROSS_OFF_REASONS,
@@ -54,10 +56,13 @@ export function ParkSheet({
   onClose,
   onHeight,
   onStamped,
+  month,
 }: {
   park: ParkSummary;
   signedIn: boolean;
   here: LatLng | null;
+  /** This month (Pacific), for seasonal features. */
+  month: number;
   onClose: () => void;
   onHeight: (h: number) => void;
   /** Return true if the parent is throwing its own (bigger) party. */
@@ -138,6 +143,7 @@ export function ParkSheet({
               signedIn={signedIn}
               here={here}
               onStamped={onStamped}
+              month={month}
             />
           )}
         </article>
@@ -198,11 +204,13 @@ function ActiveBody({
   signedIn,
   here,
   onStamped,
+  month,
 }: {
   park: ParkSummary;
   signedIn: boolean;
   here: LatLng | null;
   onStamped?: (parkId: number) => boolean;
+  month: number;
 }) {
   const [pending, start] = useTransition();
   const [logged, setLogged] = useState(false);
@@ -212,7 +220,15 @@ function ActiveBody({
   const keys = Object.keys(scores)
     .filter((k) => ATTRIBUTES[k] && scores[k] > 0)
     .sort((a, b) => scores[b] - scores[a]);
-  const good = keys.filter((k) => ATTRIBUTES[k].kind === "good");
+  // In-season good stuff first; one resting for the season always shows,
+  // muted with its months, after the rest.
+  const good = seasonSort(
+    keys.filter((k) => ATTRIBUTES[k].kind === "good"),
+    month,
+    park.seasons,
+  );
+  const resting = good.filter((k) => offSeason(k, month, park.seasons));
+  const fresh = good.filter((k) => !resting.includes(k));
   const headsUp = keys.filter((k) => ATTRIBUTES[k].kind === "heads_up");
   const visited = !!park.lastVisit || logged;
   const play = playOf(park);
@@ -309,7 +325,7 @@ function ActiveBody({
               <Icon name={attrIcon(k)} size={20} /> {ATTRIBUTES[k].label}
             </li>
           ))}
-          {good.slice(0, MAX_STICKERS).map((k) => (
+          {fresh.slice(0, MAX_STICKERS).map((k) => (
             <li
               key={k}
               className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-dark py-0.5 pr-2.5 pl-1.5 text-sm"
@@ -317,9 +333,19 @@ function ActiveBody({
               <Icon name={attrIcon(k)} size={20} /> {ATTRIBUTES[k].label}
             </li>
           ))}
-          {good.length > MAX_STICKERS && (
+          {resting.map((k) => (
+            <li
+              key={k}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-dark/50 py-0.5 pr-2.5 pl-1.5 text-sm text-ink-soft"
+            >
+              <Icon name={attrIcon(k)} size={20} className={OFF_SEASON_ICON} />{" "}
+              {ATTRIBUTES[k].label}{" "}
+              <SeasonMonths months={offSeason(k, month, park.seasons)!} />
+            </li>
+          ))}
+          {fresh.length > MAX_STICKERS && (
             <li className="shrink-0 px-1 py-0.5 text-sm text-ink-soft">
-              +{good.length - MAX_STICKERS} more
+              +{fresh.length - MAX_STICKERS} more
             </li>
           )}
         </ul>

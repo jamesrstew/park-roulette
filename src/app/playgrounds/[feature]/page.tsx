@@ -67,7 +67,7 @@ async function Feature({ params }: Props) {
     .filter((x) => x.parks.length > 0);
   const lead = `Families on Park Roulette know of ${parks.length} ${f.plural} in Central Oregon: ${byTown
     .map((x) => `${x.parks.length} in ${x.t.name}`)
-    .join(", ")}. ${f.blurb}`;
+    .join(", ")}. ${f.blurb}${f.when?.(parks) ? ` ${f.when(parks)}` : ""}`;
   const url = `${SITE_URL}/playgrounds/${f.slug}`;
   const more = FEATURE_PAGES.filter(
     (x) =>

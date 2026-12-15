@@ -3,6 +3,8 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { crews, explorers, media, parks, reviews, visits } from "@/db/schema";
 import { isCrossedOff, normalizePlay } from "./features";
+import { PROFILES } from "./park-profiles";
+import { parkSeasons } from "./season-labels";
 import { readSession, trusted } from "./session";
 import {
   authorName,
@@ -151,6 +153,11 @@ export type ParkSummary = {
   statusNote: string | null;
   /** False for a family-added park nobody else has confirmed yet. */
   approved: boolean;
+  /**
+   * The park's own months for its seasonal features, from its traits
+   * ({ splash_pad: [6, 7, 8, 9] }); lib/season-labels.
+   */
+  seasons: Record<string, number[]>;
 };
 
 /** Every park still on the list (not closed/private), with ratings and my crew's visits. */
@@ -249,6 +256,7 @@ async function summaries(
       status: park.status,
       statusNote: park.statusNote,
       approved: park.approvedAt != null,
+      seasons: parkSeasons(PROFILES.get(park.slug)?.traits),
     }),
   );
   return includeCrossedOff ? all : all.filter((p) => !isCrossedOff(p));

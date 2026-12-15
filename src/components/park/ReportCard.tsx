@@ -8,6 +8,7 @@ import { ATTR_GROUPS, ATTRIBUTES, attributeScores } from "@/lib/features";
 import { AttrSticker, AttrToggle } from "./AttrChip";
 import { JoinNudge } from "./JoinNudge";
 import { sfx } from "@/lib/sound";
+import { offSeason, seasonSort } from "@/lib/season-labels";
 
 const TILTS = [-1.5, 1, -0.5, 1.8, -1, 0.6];
 
@@ -17,6 +18,8 @@ export function ReportCard({
   confidence,
   reports,
   signedIn,
+  month,
+  seasons,
 }: {
   parkId: number;
   features: string[];
@@ -24,6 +27,10 @@ export function ReportCard({
   /** How many reviews tagged each attribute. */
   reports: Record<string, number>;
   signedIn: boolean;
+  /** This month (Pacific), for seasonal features. */
+  month: number;
+  /** The park's own months for its seasonal features (lib/season-labels). */
+  seasons: Record<string, number[]>;
 }) {
   const [editing, setEditing] = useState(false);
   const [nudge, setNudge] = useState(false);
@@ -34,7 +41,11 @@ export function ReportCard({
     .filter((k) => ATTRIBUTES[k] && scores[k] > 0)
     .sort((a, b) => scores[b] - scores[a]);
   const headsUp = keys.filter((k) => ATTRIBUTES[k].kind === "heads_up");
-  const good = keys.filter((k) => ATTRIBUTES[k].kind === "good");
+  const good = seasonSort(
+    keys.filter((k) => ATTRIBUTES[k].kind === "good"),
+    month,
+    seasons,
+  );
   const sticker = (k: string, i: number) => (
     <AttrSticker
       key={k}
@@ -42,6 +53,7 @@ export function ReportCard({
       count={reports[k] ?? 0}
       fromMap={unchecked && !reports[k]}
       tilt={TILTS[i % TILTS.length]}
+      off={offSeason(k, month, seasons)}
     />
   );
 

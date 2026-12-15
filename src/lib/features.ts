@@ -1,3 +1,5 @@
+import { featureSeasonLabel } from "./season-labels";
+
 /**
  * The park vocabulary. One list serves three jobs:
  *  - park.features: what a park has (seeded from maps, crowd-fixed on the park page)
@@ -211,6 +213,8 @@ export const SMART_FILTERS: {
   emoji: string;
   any?: string[];
   none?: string[];
+  /** A seasonal feature key (lib/season-labels): muted and last out of season. */
+  season?: string;
 }[] = [
   {
     key: "littles",
@@ -218,7 +222,13 @@ export const SMART_FILTERS: {
     emoji: "🧸",
     any: ["toddler_area", "baby_swings", "fenced"],
   },
-  { key: "splash", label: "Splash pad", emoji: "💦", any: ["splash_pad"] },
+  {
+    key: "splash",
+    label: "Splash pad",
+    emoji: "💦",
+    any: ["splash_pad"],
+    season: "splash_pad",
+  },
   {
     key: "dogs",
     label: "Bring the dog",
@@ -241,6 +251,19 @@ export const SMART_FILTERS: {
   },
   { key: "safe", label: "Away from roads", emoji: "🛡️", none: ["busy_road"] },
 ];
+
+/**
+ * The smart filters as they read this month. One out of season stays
+ * (never hide it), with its default months in `off` ("May to
+ * September"), after the rest.
+ */
+export function smartFiltersFor(month: number) {
+  const all = SMART_FILTERS.map((f) => {
+    const s = f.season ? featureSeasonLabel(f.season, month) : null;
+    return { ...f, off: s && !s.inSeason ? s.months : null };
+  });
+  return [...all.filter((f) => !f.off), ...all.filter((f) => f.off)];
+}
 
 /** Signal per attribute: a mapped feature counts once, each explorer report counts once. */
 export function attributeScores(

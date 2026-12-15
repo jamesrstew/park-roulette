@@ -18,7 +18,7 @@ import {
   CROSS_OFF_KEYS,
   CROSS_OFF_REASONS,
   PLAY_TYPES,
-  SMART_FILTERS,
+  smartFiltersFor,
   attributeScores,
   hasPlayground,
   isCrossedOff,
@@ -32,6 +32,7 @@ import { formatStars } from "@/lib/rating";
 import { MilestoneCard } from "../Milestone";
 import { PageTitle } from "../PageTitle";
 import { sfx } from "@/lib/sound";
+import { OFF_SEASON_ICON, SeasonMonths } from "../park/AttrChip";
 
 type Show = "all" | "todo" | "done" | "crossed";
 type Sort = "town" | "near";
@@ -49,9 +50,12 @@ function state(p: ParkSummary): "todo" | "done" | "crossed" {
 export function BucketList({
   parks: allParks,
   signedIn,
+  month,
 }: {
   parks: ParkSummary[];
   signedIn: boolean;
+  /** This month (Pacific), for seasonal filters. */
+  month: number;
 }) {
   const [mode, setMode] = useState<"playgrounds" | "all">("playgrounds");
   const parks = useMemo(
@@ -256,7 +260,7 @@ export function BucketList({
           </button>
         </div>
         <div className="-mx-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-1">
-          {SMART_FILTERS.map((f) => (
+          {smartFiltersFor(month).map((f) => (
             <button
               key={f.key}
               className="chip text-base"
@@ -274,8 +278,10 @@ export function BucketList({
                   SMART_FILTER_ICONS[f.key as keyof typeof SMART_FILTER_ICONS]
                 }
                 size={20}
+                className={f.off ? OFF_SEASON_ICON : undefined}
               />{" "}
               {f.label}
+              {f.off && <SeasonMonths months={f.off} />}
             </button>
           ))}
         </div>
