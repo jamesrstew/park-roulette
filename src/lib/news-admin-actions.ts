@@ -10,6 +10,7 @@ import { SITE_URL } from "./site";
 import {
   REELS_MODES,
   setBendNewsOn,
+  setSeasonDrawsOn,
   setReelsMode,
   setSocialSettings,
 } from "./social/settings";
@@ -21,7 +22,8 @@ export type NewsSwitch =
   | "textsDryRun"
   | "socialPaused"
   | "socialDryRun"
-  | "bendNews";
+  | "bendNews"
+  | "seasonDraws";
 
 /**
  * /admin's two switches for Bend Playground Passport: the kill switch
@@ -43,6 +45,7 @@ export async function setNewsSwitch(
         "socialPaused",
         "socialDryRun",
         "bendNews",
+        "seasonDraws",
       ])
       .parse(which);
     const value = z.boolean().parse(on);
@@ -51,6 +54,8 @@ export async function setNewsSwitch(
     else if (key === "socialDryRun") await setSocialSettings({ dryRun: value });
     // Bend family news: its own switch, on means it runs.
     else if (key === "bendNews") await setBendNewsOn(value);
+    // Season draws: on means recommendations sell only in-season draws.
+    else if (key === "seasonDraws") await setSeasonDrawsOn(value);
     else await setNewsSettings({ [key]: value });
     refresh();
     return { ok: true };

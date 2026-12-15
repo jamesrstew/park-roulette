@@ -281,6 +281,17 @@ async function draftListReel() {
   process.exit(0);
 }
 
+/**
+ * Season draws (/admin), read from the database when there is one;
+ * --season-draws turns them on for a run without it. Off otherwise.
+ */
+async function seasonDrawsOn(): Promise<boolean> {
+  if (process.argv.includes("--season-draws")) return true;
+  if (!process.env.DATABASE_URL) return false;
+  const { getSeasonDrawsOn } = await import("../../src/lib/social/settings");
+  return getSeasonDrawsOn();
+}
+
 /** This week's carousel: a test file (a social_posts row), or the database. */
 async function carouselRow(week: string) {
   const file = arg("carousel-file");
@@ -465,7 +476,12 @@ async function main() {
   const cands =
     source === "indoor"
       ? indoorCandidates(json<IndoorRow[]>("data/indoor-places.json"))
-      : parkCandidates(json<ParkRow[]>("data/parks.json"), PROFILES, month);
+      : parkCandidates(
+          json<ParkRow[]>("data/parks.json"),
+          PROFILES,
+          month,
+          (await seasonDrawsOn()) ? [month] : undefined,
+        );
   const o = { topic: readTopic(topic), favorites: favorites[source] ?? [] };
   // Tiers only break ties, so at most 20 lookups a draft: the best fits
   // past the favorites (who lead anyway). The rest stay unknown.

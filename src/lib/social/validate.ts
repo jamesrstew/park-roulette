@@ -7,6 +7,7 @@ import {
 import { addDays, daysBetween, holidays, weekdayOf } from "@/lib/news/time";
 import { unsafeText } from "@/lib/news/safety";
 import {
+  featureDraw,
   type MonthSet,
   RESTROOMS as RESTROOM_MONTHS,
   SPLASH,
@@ -160,6 +161,12 @@ export type SocialCtx = {
    * item is cut.
    */
   evidence?: (url: string, quote: string) => Promise<boolean>;
+  /**
+   * Season draws on (lib/season.ts): a park item's traits, chips and icon
+   * sell only what's worth it in its post's month. Stamped on the post
+   * (PostSpec.seasonDraws), and a redraw keeps the post's own.
+   */
+  seasonDraws?: boolean;
 };
 
 export type PostReport = {
@@ -918,6 +925,11 @@ const FEATURE_ICON: [string, ItemIcon][] = [
   ["toddler_area", "toddler_area"],
 ];
 
+/** Item icons that name a seasonal park feature (lib/season.ts featureDraw). */
+const ICON_FEATURE: Partial<Record<ItemIcon, string>> = {
+  splash_pad: "splash_pad",
+};
+
 function venueIcon(v: Venue): ItemIcon {
   if (/library/i.test(v.kind)) return "book";
   if (/museum/i.test(v.kind)) return "mountains";
@@ -1090,20 +1102,31 @@ async function resolveItem(
     return { ok: false, cut: `${it.ref}: not an open park on the map.` };
   if (isClosedPark(p.slug, ctx.catalog))
     return { ok: false, cut: `${p.name} is closed for now (catalog).` };
-  const traits = postTraits(ctx.profiles.get(p.slug), month);
-  const claims = unbackedClaims(it.what, p.features, traits, month);
+  // Season draws on: only what's worth it this month (a splash pad by
+  // its park's own season, shade in the warm months).
+  const draws = ctx.seasonDraws ? [month] : undefined;
+  const profile = ctx.profiles.get(p.slug);
+  const traits = postTraits(profile, month, draws);
+  const features = p.features.filter((f) =>
+    featureDraw(f, draws, profile?.traits),
+  );
+  const claims = unbackedClaims(it.what, features, traits, month);
   const off = ungrounded(
     it.what,
-    `${p.name} ${featureChips(p.features, month, 99).join(" ")} ${traits.map((t) => `${t.text} ${t.keys.join(" ")}`).join(" ")} playground park`,
+    `${p.name} ${featureChips(features, month, 99).join(" ")} ${traits.map((t) => `${t.text} ${t.keys.join(" ")}`).join(" ")} playground park`,
   );
   if (claims.length || off.length)
     return {
       ok: false,
       cut: `${p.name}: ${[...claims, ...off].join(", ")} isn't in the park's record.`,
     };
+  // A chosen icon that names something out of its draw gives way.
+  const iconOk = (i: ItemIcon) =>
+    !draws ||
+    !(ICON_FEATURE[i] && !featureDraw(ICON_FEATURE[i], draws, profile?.traits));
   const icon =
-    it.icon ??
-    FEATURE_ICON.find(([f]) => p.features.includes(f))?.[1] ??
+    (it.icon && iconOk(it.icon) ? it.icon : undefined) ??
+    FEATURE_ICON.find(([f]) => features.includes(f))?.[1] ??
     "playground";
   return {
     ok: true,
@@ -1112,7 +1135,7 @@ async function resolveItem(
       name: p.name,
       what: it.what,
       icon,
-      facts: [...featureChips(p.features, month), p.city],
+      facts: [...featureChips(features, month), p.city],
       town: p.city,
     },
     fact: { parks: [p.slug] },
@@ -1909,8 +1932,14 @@ export async function validatePost(
   weekOf: string,
   ctx: SocialCtx,
 ): Promise<PostReport> {
-  if (d.type === "at_home") return validateAtHome(d, weekOf, ctx);
-  return validateUnpack(d, weekOf, ctx);
+  const r =
+    d.type === "at_home"
+      ? await validateAtHome(d, weekOf, ctx)
+      : await validateUnpack(d, weekOf, ctx);
+  // The rule it was checked under goes with it (a redraw keeps it).
+  return ctx.seasonDraws && r.spec
+    ? { ...r, spec: { ...r.spec, seasonDraws: true } }
+    : r;
 }
 
 /**

@@ -90,6 +90,8 @@ export async function makeMashup(o: {
   only?: MashupTheme;
   /** Stop starting themes after this instant (ms); default: 120 s from now. */
   deadline?: number;
+  /** Season draws were on for its anchors (stamped on the post). */
+  seasonDraws?: boolean;
 }): Promise<MashupMade> {
   const deadline = o.deadline ?? Date.now() + MAKE_BUDGET_MS;
   const weather = o.weather ?? { bad: false };
@@ -200,6 +202,7 @@ export async function makeMashup(o: {
           shops: facts.shops,
           slotDate: o.slotDate,
           opener,
+          seasonDraws: o.seasonDraws,
         });
       let spec = compose(tags);
       let problems = mashupProblems(spec, pairs, o);

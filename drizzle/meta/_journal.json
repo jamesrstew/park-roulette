@@ -302,6 +302,20 @@
       "when": 1796909182806,
       "tag": "0042_suggestion_checked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797356536117,
+      "tag": "0043_season_draws",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797357904261,
+      "tag": "0044_season_digest_until",
+      "breakpoints": true
     }
   ]
 }

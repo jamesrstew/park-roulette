@@ -55,6 +55,8 @@ export function AdminNews({
     envOff: boolean;
     /** Bend family news (Monday's news carousel) is on. */
     bendNews: boolean;
+    /** Season draws on recommendations (lib/season.ts). */
+    seasonDraws: boolean;
     /** IG_ACCESS_TOKEN and IG_USER_ID are set (preflight can run). */
     canPreflight: boolean;
     posts: {
@@ -78,6 +80,19 @@ export function AdminNews({
     <section className="flex flex-col gap-3">
       <h2 className="font-hand text-3xl">Bend Playground Passport</h2>
       <div className="doodle-box-alt flex flex-col gap-2 p-3">
+        <h3 className="font-hand text-2xl">All channels</h3>
+        <Switch
+          which="seasonDraws"
+          on={social.seasonDraws}
+          label="Only sell what's in season"
+          confirmOn="Turn this on? From the next post made, Instagram, the email and the Friday text only recommend what's good that month. Queued posts stay as they are."
+          line={
+            social.seasonDraws
+              ? "On: Instagram, the email and the Friday text only recommend what's good that month, from the next post made. Queued posts never change."
+              : "Off: recommendations work as they always have. On, Instagram, the email and the Friday text only recommend what's good that month, from the next post made (queued posts never change). A Monday email previews it for three weeks after the switch moves."
+          }
+        />
+        <h3 className="mt-2 font-hand text-2xl">The Thursday email</h3>
         <Switch
           which="paused"
           on={paused}
@@ -270,6 +285,7 @@ function Switch({
   on,
   label,
   line,
+  confirmOn,
 }: {
   which:
     | "paused"
@@ -278,10 +294,13 @@ function Switch({
     | "textsDryRun"
     | "socialPaused"
     | "socialDryRun"
-    | "bendNews";
+    | "bendNews"
+    | "seasonDraws";
   on: boolean;
   label: string;
   line: string;
+  /** Asked before turning it on (cancel leaves it off). */
+  confirmOn?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -293,13 +312,15 @@ function Switch({
           className="size-6"
           checked={on}
           disabled={pending}
-          onChange={(e) =>
+          onChange={(e) => {
+            const next = e.target.checked;
+            if (next && confirmOn && !window.confirm(confirmOn)) return;
             start(async () => {
               setError(null);
-              const r = await setNewsSwitch(which, e.target.checked);
+              const r = await setNewsSwitch(which, next);
               if (!r.ok) setError(r.error);
-            })
-          }
+            });
+          }}
         />
         <span className="font-hand text-xl">{label}</span>
       </label>

@@ -147,6 +147,8 @@ export const ReelItem = z.strictObject({
       sheltered: z.boolean(),
       href: z.string(),
       anchorIcon: z.string(),
+      // Season draws on: the card's evergreen line, fixed at make time.
+      cardLine: z.string().optional(),
       // Google's texts about the place: facts for its line, never shown.
       google: z
         .strictObject({
@@ -223,6 +225,8 @@ export const ReelSpec = z.strictObject({
       weather: z.enum(["wet", "snow", "cold"]).nullable(),
       shops: z.string().nullable(),
       opener: z.string().nullable(),
+      /** Its carousel was made with season draws on (lib/season.ts). */
+      seasonDraws: z.literal(true).optional(),
       tags: z.array(
         z.strictObject({
           domain: z.string(),

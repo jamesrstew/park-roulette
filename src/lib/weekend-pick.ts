@@ -229,8 +229,17 @@ export function weatherWords(
  * splash pad and shade only count May to September, restrooms April to
  * October (many close for the winter).
  */
-export function fitWords(features: readonly string[], month: number): string[] {
-  const f = new Set(features);
+export function fitWords(
+  features: readonly string[],
+  month: number,
+  /**
+   * Season draws on: is this feature worth selling this weekend
+   * (lib/season.ts featureDraw, with the park's own traits)? Absent: the
+   * month rules above, as always.
+   */
+  draw?: (feature: string) => boolean,
+): string[] {
+  const f = new Set(draw ? features.filter(draw) : features);
   const summer = WARM.has(month);
   const kids: string[] = [];
   if (f.has("toddler_area") && f.has("fenced"))
@@ -364,6 +373,11 @@ export type WeekInput = {
     tiers: Partial<Record<string, Tier>>;
     hazards?: Hazards;
   } | null;
+  /**
+   * Season draws on: is a park feature worth selling on this day (the
+   * text's day to go)? Absent: off, as always.
+   */
+  featureDraw?: (feature: string, day: string) => boolean;
 };
 
 /**
@@ -484,7 +498,11 @@ export function weekendText(input: WeekInput): WeekText | null {
     date,
     name: textName(input.park.name),
     city: textName(input.park.city),
-    fit: fitWords(input.park.features, Number(date.slice(5, 7))),
+    fit: fitWords(
+      input.park.features,
+      Number(date.slice(5, 7)),
+      input.featureDraw && ((f) => input.featureDraw!(f, date)),
+    ),
   };
   return done(
     composeText({

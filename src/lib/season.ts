@@ -157,3 +157,47 @@ export function isDraw(t: DrawTrait, month: number): boolean {
   if (t.season && !t.season.includes(month)) return false;
   return drawMonths(t).has(month);
 }
+
+// --- Season draws on recommending surfaces (step 1b) --------------------------
+
+/**
+ * The months a recommendation must hold in while season draws are on
+ * (/admin; news_settings.season_draws_on), or undefined while they're off.
+ * Every surface that takes it does exactly what it did before when it's
+ * undefined.
+ */
+export type Draws = readonly number[] | undefined;
+
+/** Every month of the year, as Draws: an evergreen card's test. */
+export const EVERGREEN: readonly number[] = [...ALL_YEAR];
+
+/** Is a trait a draw in every one of these months? (Off: always.) */
+export const drawHolds = (t: DrawTrait, draws: Draws) =>
+  !draws || draws.every((m) => isDraw(t, m));
+
+/** Is a trait a draw all year (an evergreen card may say it)? */
+export const allYearDraw = (t: DrawTrait) => drawHolds(t, EVERGREEN);
+
+/**
+ * Is a park feature (data/parks.json features) worth selling in these
+ * months? A splash pad by the park's own splash trait (its sourced
+ * season), else SPLASH; shade by the park's shade trait's draw, else
+ * WARM; restrooms April to October. Everything else holds all year.
+ */
+export function featureDraw(
+  feature: string,
+  draws: Draws,
+  traits: readonly DrawTrait[] = [],
+): boolean {
+  if (!draws) return true;
+  const own = (kind: string, fallback: MonthSet) => {
+    const t = traits.filter((x) => x.kind === kind);
+    return t.length
+      ? draws.every((m) => t.some((x) => isDraw(x, m)))
+      : draws.every((m) => fallback.has(m));
+  };
+  if (feature === "splash_pad") return own("splash_pad", SPLASH);
+  if (feature === "shade") return own("shade", WARM);
+  if (feature === "restrooms") return draws.every((m) => RESTROOMS.has(m));
+  return true;
+}

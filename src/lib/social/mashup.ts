@@ -1,7 +1,7 @@
 import type { Catalog } from "@/lib/news/catalog";
 import { addDays, daysBetween, weekdayOf } from "@/lib/news/time";
 import { clock } from "@/lib/events/model";
-import { COLD, WARM } from "@/lib/season";
+import { COLD, type Draws, EVERGREEN, WARM } from "@/lib/season";
 import { INDOOR, INDOOR_LABEL, type IndoorType } from "./indoor";
 import {
   CONTEXT_KINDS,
@@ -525,6 +525,11 @@ export type MashupPark = {
   href: string;
   /** The slide's icon for it. */
   icon: string;
+  /**
+   * Season draws on: the park's evergreen reel card line (its first
+   * all-year draw), fixed when the carousel is made (withCardLines).
+   */
+  cardLine?: string;
   /** An indoor place: Google's id (for its hours) and its own site. */
   placeId?: string | null;
   site?: string | null;
@@ -563,13 +568,14 @@ export const TRAIT_MAX = 72;
 export function parkLine(
   profile: ParkProfile | null | undefined,
   month: number,
+  draws?: Draws,
 ): { text: string; kind: string } | null {
   // Play first: a pairing sells the playground, not the river gate.
   const rank = (k: string) => {
     const i = PLAY_KINDS.indexOf(k);
     return i < 0 ? PLAY_KINDS.length : i;
   };
-  const t = postTraits(profile, month)
+  const t = postTraits(profile, month, draws)
     .map((x, i) => ({ x, i }))
     .filter(
       ({ x }) =>
@@ -596,15 +602,15 @@ export function mashupPark(
   },
   profile: ParkProfile | null | undefined,
   month: number,
-  o: { closed: boolean; noPick: boolean; cooling: boolean },
+  o: { closed: boolean; noPick: boolean; cooling: boolean; draws?: Draws },
 ): MashupPark | null {
   if (!p.approved || p.status !== "active" || o.closed || o.noPick) return null;
   // Every pairing's copy says "playground": a park without one never pairs.
   if (p.play !== "playground") return null;
   if (!(MASHUP_TOWNS as readonly string[]).includes(p.city)) return null;
-  const kinds = postKinds(profile, month);
+  const kinds = postKinds(profile, month, o.draws);
   if (kinds < MIN_POST_TRAITS) return null;
-  const line = parkLine(profile, month);
+  const line = parkLine(profile, month, o.draws);
   if (!line) return null;
   return {
     kind: "park",
@@ -887,6 +893,7 @@ export function postableParks(
   catalog: Pick<Catalog, "parks">,
   month: number,
   cooling: ReadonlySet<string> = new Set(),
+  draws?: Draws,
 ): MashupPark[] {
   const entry = (slug: string) => catalog.parks.find((c) => c.slug === slug);
   return [...parks].flatMap(
@@ -895,8 +902,26 @@ export function postableParks(
         closed: !!entry(p.slug)?.closed,
         noPick: !!entry(p.slug)?.no_pick,
         cooling: cooling.has(p.slug),
+        draws,
       }) ?? [],
   );
+}
+
+/**
+ * Season draws on: each park with its evergreen card line (its first
+ * all-year draw, for the pairing reel), fixed now so a profile edit later
+ * never changes it. A park with none sits out: no card with an empty
+ * line (Harmon's river gate and shade are both seasonal).
+ */
+export function withCardLines(
+  parks: readonly MashupPark[],
+  profiles: ReadonlyMap<string, ParkProfile>,
+  month: number,
+): MashupPark[] {
+  return parks.flatMap((p) => {
+    const line = parkLine(profiles.get(p.slug), month, EVERGREEN);
+    return line ? [{ ...p, cardLine: line.text }] : [];
+  });
 }
 
 // --- Distance ----------------------------------------------------------------

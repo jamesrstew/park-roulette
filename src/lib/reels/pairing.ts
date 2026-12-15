@@ -327,6 +327,17 @@ export function pairCard(r: MashupRow) {
   };
 }
 
+/**
+ * A park row as an evergreen reel card has it: the all-year line fixed
+ * when its carousel was made (mashup.ts withCardLines), never the
+ * month's, and never read from today's profiles (a profile edit between
+ * draft and publish can't change it). Indoor places and events keep
+ * theirs.
+ */
+export function cardRow(r: MashupRow): MashupRow {
+  return r.kind === "park" ? { ...r, trait: r.cardLine ?? "" } : r;
+}
+
 /** A number never parts from the two words after it ("6 and under"). */
 const keepNumbers = (s: string) =>
   s.replace(/\b(\d+) (\S+) (\S+)/g, "$1\u00a0$2\u00a0$3");
@@ -441,13 +452,17 @@ export function pairingFields(o: {
     headline: copy.headline,
     highlight: hook.highlight,
     items: o.rows.map((r, i) => {
-      const c = pairCard(r as MashupRow);
+      // With season draws on (stamped on its carousel), a park's card
+      // says only an all-year draw, or nothing: never the month's line.
+      const row = m.seasonDraws ? cardRow(r as MashupRow) : r;
+      const c = pairCard(row as MashupRow);
       // What a play line may say about a park, as it stands now (the
       // server checks the line against this, never its own profiles).
       const playFacts = anchorFacts(
-        r as MashupRow,
+        row as MashupRow,
         month,
         new Date(`${wed}T12:00:00Z`),
+        { evergreen: m.seasonDraws === true },
       );
       return {
         n: i + 1,
@@ -519,6 +534,7 @@ export function pairingSource(post: {
       weather: m.weather ?? null,
       shops: m.shops ?? null,
       opener: spec.opener ?? null,
+      ...(m.seasonDraws === true ? { seasonDraws: true as const } : {}),
       tags: (spec.tags ?? []).map((t) => ({
         domain: t.domain,
         handle: t.handle,
@@ -557,6 +573,12 @@ export function carouselMismatch(
     return "The carousel's theme changed since the reel was made.";
   if (theirs.join("|") !== ours.join("|"))
     return "The carousel's pairs changed since the reel was made (an event moved or a pair dropped).";
+  // Made with the season switch on or off, as its carousel was.
+  if (
+    (spec.pairing?.seasonDraws === true) !==
+    (carousel.facts?.mashup?.seasonDraws === true)
+  )
+    return "The carousel's season stamp isn't the reel's.";
   // Every word the reel shows from its rows is the carousel's, and so
   // are the facts its place lines were written from: a spec drafted from
   // a stale copy is out of date.
@@ -568,6 +590,8 @@ export function carouselMismatch(
       r.apart,
       r.trait,
       r.label,
+      // The evergreen card line, fixed when the carousel was made.
+      r.cardLine ?? null,
       // By value: the carousel's jsonb keeps its keys in its own order.
       r.google
         ? [

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import raw from "../../data/park-profiles.json";
+import { type Draws, drawHolds } from "./season";
 
 /**
  * Signature traits per park (data/park-profiles.json): the 2 to 5 things
@@ -318,21 +319,28 @@ export function liveProfiles(
   return out;
 }
 
-/** Traits a post may lead with this month (in season). */
+/**
+ * Traits a post may lead with this month (in season), and with season
+ * draws on, only those worth the trip in every month of `draws`.
+ */
 export function postTraits(
   p: ParkProfile | null | undefined,
   month: number,
+  draws?: Draws,
 ): Trait[] {
-  return (p?.traits ?? []).filter((t) => inSeason(t, month));
+  return (p?.traits ?? []).filter(
+    (t) => inSeason(t, month) && drawHolds(t, draws),
+  );
 }
 
-/** Distinct kinds of in-season traits, nearby and history aside. */
+/** Distinct kinds of in-season traits (draws, when on), nearby and history aside. */
 export function postKinds(
   p: ParkProfile | null | undefined,
   month: number,
+  draws?: Draws,
 ): number {
   return new Set(
-    postTraits(p, month)
+    postTraits(p, month, draws)
       .filter((t) => !CONTEXT_KINDS.has(t.kind))
       .map((t) => t.kind),
   ).size;
@@ -342,29 +350,39 @@ export function postKinds(
 export function postTraitsIn(
   p: ParkProfile | null | undefined,
   months: readonly number[],
+  draws?: Draws,
 ): Trait[] {
-  return (p?.traits ?? []).filter((t) => months.every((m) => inSeason(t, m)));
+  return (p?.traits ?? []).filter(
+    (t) => months.every((m) => inSeason(t, m)) && drawHolds(t, draws),
+  );
 }
 
 /** The one_liner, when it shows in every one of these months. */
 export function oneLinerIn(
   p: ParkProfile | null | undefined,
   months: readonly number[],
+  draws?: Draws,
 ): string | null {
-  const lines = months.map((m) => oneLinerFor(p, m));
+  const lines = months.map((m) => oneLinerFor(p, m, draws));
   return lines.every((l) => l === lines[0]) ? (lines[0] ?? null) : null;
 }
 
-/** The one_liner to show this month (none while its lead trait is out of season). */
+/**
+ * The one_liner to show this month (none while its lead trait is out of
+ * season). With season draws on (recommending surfaces only: park pages
+ * never pass them), also none while a trait it names isn't a draw.
+ */
 export function oneLinerFor(
   p: ParkProfile | null | undefined,
   month: number,
+  draws?: Draws,
 ): string | null {
   if (!p?.one_liner || !p.traits[0]) return null;
-  // Hidden while any trait it names (the lead included) is out of season.
-  // TODO(season 1b): on recommending surfaces, also hide it while a trait
-  // it names is out of its draw (Stone Creek's names the water trough).
-  const off = p.traits.filter((t) => !inSeason(t, month));
+  // Hidden while any trait it names (the lead included) is out of season,
+  // or (draws on) out of its draw: Stone Creek's names the water trough.
+  const off = p.traits.filter(
+    (t) => !inSeason(t, month) || !drawHolds(t, draws),
+  );
   if (!inSeason(p.traits[0], month) || traitIn(p.one_liner, off)) return null;
   return p.one_liner;
 }
@@ -545,18 +563,22 @@ export function allEvidence(
  * our words, the keys a post must use and the evidence links, plus the
  * facts (never Google's text: there is none to show).
  */
-export function planProfile(p: ParkProfile | undefined | null, month: number) {
+export function planProfile(
+  p: ParkProfile | undefined | null,
+  month: number,
+  draws?: Draws,
+) {
   if (!p) return null;
   return {
-    one_liner: oneLinerFor(p, month),
-    traits: postTraits(p, month).map((t) => ({
+    one_liner: oneLinerFor(p, month, draws),
+    traits: postTraits(p, month, draws).map((t) => ({
       text: t.text,
       keys: t.keys,
       kind: t.kind,
       source: t.source,
       evidence: t.evidence.map((e) => e.url),
     })),
-    post_ready: postKinds(p, month) >= MIN_POST_TRAITS,
+    post_ready: postKinds(p, month, draws) >= MIN_POST_TRAITS,
     facts: p.facts,
   };
 }
