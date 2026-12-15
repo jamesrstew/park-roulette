@@ -9,6 +9,7 @@ import {
 } from "vitest";
 import { SITE_URL as SITE } from "@/lib/site";
 import type { NewsDeps, NewsPage } from "./bend-news";
+import type { LayoutProblem } from "./layout-check";
 import type { PostSpec } from "./model";
 
 /**
@@ -36,29 +37,41 @@ vi.mock("@/lib/alerts", () => ({
 let renders = 0;
 /** Runs while a hand-in's slides are drawn (a veto landing mid-hand-in). */
 let onRender: (() => Promise<unknown>) | null = null;
-vi.mock("./render", () => ({
-  renderPost: async (spec: { slides: unknown[] }) => {
-    renders++;
-    if (onRender) {
-      const f = onRender;
-      onRender = null;
-      await f();
-    }
-    return spec.slides.map((_, i) => ({
-      bytes: Buffer.from(String(i)),
-      file: {
-        sha: `${renders % 10}${i}`.repeat(32),
-        ext: "jpg",
-        role: "slide",
-        width: 1080,
-        height: 1350,
-        alt: `slide ${i + 1}`,
-      },
-    }));
-  },
-  storeMedia: async (files: { file: unknown }[]) => files.map((f) => f.file),
-  photosFor: async () => [],
-}));
+/** What the stub layout check finds on a post (a test sets it). */
+let layoutNext: (spec: { slides: unknown[] }) => LayoutProblem[] = () => [];
+vi.mock("./render", () => {
+  const R = {
+    renderPost: async (spec: { slides: unknown[] }) => {
+      renders++;
+      if (onRender) {
+        const f = onRender;
+        onRender = null;
+        await f();
+      }
+      return spec.slides.map((_, i) => ({
+        bytes: Buffer.from(String(i)),
+        file: {
+          sha: `${renders % 10}${i}`.repeat(32),
+          ext: "jpg",
+          role: "slide",
+          width: 1080,
+          height: 1350,
+          alt: `slide ${i + 1}`,
+        },
+      }));
+    },
+    storeMedia: async (files: { file: unknown }[]) => files.map((f) => f.file),
+    photosFor: async () => [],
+  };
+  return {
+    ...R,
+    // The layout check: what a test sets in layoutNext (else clean).
+    renderChecked: async (spec: { slides: unknown[] }) => ({
+      files: await R.renderPost(spec),
+      problems: layoutNext(spec),
+    }),
+  };
+});
 const echoes: number[] = [];
 vi.mock("./echo-render", () => ({
   renderFrame: async (_slides: unknown[], i: number) => {
@@ -161,6 +174,7 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
   beforeEach(async () => {
     await q("truncate social_posts restart identity cascade");
     await q("delete from alert_log where key like 'bend_news:%'");
+    layoutNext = () => [];
     await q(
       "update news_settings set social_lock_until = null, social_lock_owner = null",
     );
@@ -267,6 +281,46 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     expect((row.spec as PostSpec).facts.news?.items).toHaveLength(1);
     expect(String(row.reason)).toMatch(/postponed/);
     expect(alerts.some((a) => /redrawn/.test(a.subject))).toBe(true);
+  });
+
+  /** The story a drawn news post leads with. */
+  const leads = (spec: { slides: unknown[] }) =>
+    (spec as PostSpec).facts.news?.items[0]?.headline ?? "";
+
+  it("a backup whose slides fail the layout check gives way to the next", async () => {
+    const post = await queued();
+    pages[`${BASE}news-0/`] =
+      `Park news. ${quote(0)} This work was postponed until spring.`;
+    layoutNext = (spec) =>
+      leads(spec).startsWith("Juniper Park")
+        ? [{ slide: 2, kind: "hollow", text: "40% empty at the bottom" }]
+        : [];
+    expect(await news.bendNewsGate(post, MONDAY, fetchStub)).toBe(
+      "redrawn with backup 2",
+    );
+    const [row] = await q("select caption, reason from social_posts");
+    expect(String(row.caption)).toMatch(/^Bend: Pine Nursery Park/);
+    expect(String(row.reason)).toMatch(
+      /Backup 1 \(Juniper Park.*\): its slides failed the layout check: Slide 2: 40% empty at the bottom\./,
+    );
+  });
+
+  it("refuses a hand-in whose story or backup fails the layout check, the same when checking", async () => {
+    layoutNext = (spec) =>
+      leads(spec).startsWith("Juniper Park")
+        ? [{ slide: 1, kind: "overflow", text: "words run off the card's box" }]
+        : [];
+    for (const store_ of [false, true]) {
+      const r = await news.handleNewsDraft(draft(), SUNDAY, {
+        store: store_,
+        deps: deps(),
+      });
+      expect(r.status).toBe(422);
+      expect("errors" in r.body && r.body.errors.join(" ")).toMatch(
+        /backups\[0\] \(Juniper Park.*\): Slide 1 \(the headline\): words run off the card's box\. Say the headline shorter\./,
+      );
+    }
+    expect(await q("select id from social_posts")).toHaveLength(0);
   });
 
   it("skips the post and tells James when no story holds", async () => {

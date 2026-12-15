@@ -14,8 +14,11 @@ import {
   slideSize,
 } from "@/components/social/Slides";
 import { fetchImage } from "@/lib/news/fetcher";
+import { newsDecorations } from "@/components/social/news-fit";
+import type { NewsSlideSpec } from "./bend-news-types";
 import {
   type LayoutMetrics,
+  type LayoutProblem,
   measureLayout,
   postLayoutProblems,
 } from "./layout-check";
@@ -358,55 +361,82 @@ export async function toJpeg(pngBytes: Buffer): Promise<Buffer> {
 
 export type Rendered = { bytes: Buffer; file: MediaFile };
 
-/**
- * A post whose drawn slides fail the layout check (lib/social/layout-check):
- * a big empty band or a lopsided card. It's never stored or posted: the
- * caller holds it and James hears why.
- */
-export class LayoutError extends Error {
-  constructor(readonly problems: string[]) {
-    super(`The slides failed the layout check. ${problems.join(" ")}`);
-    this.name = "LayoutError";
-  }
-}
+/** Slides whose photo fills the card: their margins aren't checked. */
+const PHOTO_SLIDES = new Set(["park", "parkcard", "story"]);
 
-/** Where the ink sits on one drawn slide, in its card's content box. */
-export async function slideLayout(png: Buffer): Promise<LayoutMetrics> {
+/**
+ * Where the ink sits on one drawn slide, in its card's content box (at
+ * any scale: a 9:16 Story frame or a 4:5 feed slide). The slide's own
+ * decorations (a news slide's doodle) don't count, and the margins
+ * between the box and the footer and the card's edges must stay clear.
+ */
+export async function slideLayout(
+  png: Buffer,
+  slide?: SlideSpec,
+): Promise<LayoutMetrics> {
   const { data, info } = await sharp(png)
     .flatten({ background: "#fffaf0" })
     .raw()
     .toBuffer({ resolveWithObject: true });
-  // A 9:16 Story frame or a 4:5 feed slide, at any scale (Slides.tsx Frame:
-  // the content box is 90 px in from the left, 100 from the right).
   const f = info.height / info.width > 1.5 ? FRAME.story : FRAME.feed;
   const k = info.width / f.width;
+  const px = (n: number) => Math.round(n * k);
+  // Slides.tsx Frame: the box is 90 px in from the left, 100 from the right.
+  const left = 90;
+  const top = f.content.top;
+  const right = f.width - 100;
+  const bottom = f.height - f.content.bottom;
+  const footTop = f.height - f.foot - 64;
+  // The card's bottom border, from the slide's foot.
+  const cardFoot = f.card.bottom + 7;
+  const rect = (l: number, t: number, r: number, b: number) =>
+    [px(l), px(t), px(r), px(b)] as const;
+  const decorations =
+    slide && slide.t.startsWith("news")
+      ? newsDecorations(slide as NewsSlideSpec)
+      : [];
   return measureLayout(
     { data, width: info.width, height: info.height, channels: info.channels },
-    [
-      Math.round(90 * k),
-      Math.round(f.content.top * k),
-      Math.round(info.width - 100 * k),
-      Math.round(info.height - f.content.bottom * k),
-    ],
+    {
+      box: rect(left, top, right, bottom),
+      ignore: decorations.map(([l, t, r, b]) =>
+        rect(left + l, top + t, left + r, top + b),
+      ),
+      clear:
+        slide && PHOTO_SLIDES.has(slide.t)
+          ? []
+          : [
+              // Under the box, above the footer.
+              rect(left, bottom + 12, right, footTop - 8),
+              // The footer row between the brand and the page count.
+              rect(left + 400, footTop, right - 120, f.height - f.foot),
+              // Under the footer, above the card's bottom border.
+              rect(left, f.height - f.foot + 6, right, f.height - cardFoot - 4),
+              // Right of the box, inside the card's border.
+              rect(right + 12, top, f.width - 48 - 7 - 6, bottom),
+            ],
+    },
   );
 }
 
-/** A post's drawn slides against the layout rules: the problems, in words. */
+/** A post's drawn slides against the layout rules. */
 export async function layoutCheck(
   slides: readonly SlideSpec[],
   pngs: readonly Buffer[],
-): Promise<string[]> {
+): Promise<LayoutProblem[]> {
   const measured: { t: string; m: LayoutMetrics }[] = [];
   for (let i = 0; i < pngs.length; i++)
-    measured.push({ t: slides[i].t, m: await slideLayout(pngs[i]) });
+    measured.push({
+      t: slides[i].t,
+      m: await slideLayout(pngs[i], slides[i]),
+    });
   return postLayoutProblems(measured);
 }
 
 /**
  * Every slide of a post as a JPEG. `photos` are the photos the caller
  * already loaded (photosFor), one per slide, null for the crayon card.
- * The drawn slides pass the layout check first, or it throws a
- * LayoutError and nothing is made.
+ * Unchecked: posts go through renderChecked, except a privacy redraw.
  */
 export async function renderPost(
   spec: PostSpec,
@@ -415,10 +445,28 @@ export async function renderPost(
   const pngs: Buffer[] = [];
   for (let i = 0; i < spec.slides.length; i++)
     pngs.push(await slidePng(spec.slides, i, photos[i] ?? null));
+  return toFiles(spec, pngs);
+}
+
+/**
+ * Every slide of a post as a JPEG, and what the layout check saw on the
+ * drawn slides (lib/social/layout-check). The caller decides: a writer's
+ * hand-in is refused, a post code makes goes out and James hears.
+ */
+export async function renderChecked(
+  spec: PostSpec,
+  photos: (SlidePhoto | null)[] = [],
+): Promise<{ files: Rendered[]; problems: LayoutProblem[] }> {
+  const pngs: Buffer[] = [];
+  for (let i = 0; i < spec.slides.length; i++)
+    pngs.push(await slidePng(spec.slides, i, photos[i] ?? null));
   const problems = await layoutCheck(spec.slides, pngs);
-  if (problems.length) throw new LayoutError(problems);
+  return { files: await toFiles(spec, pngs), problems };
+}
+
+async function toFiles(spec: PostSpec, pngs: Buffer[]): Promise<Rendered[]> {
   const out: Rendered[] = [];
-  for (let i = 0; i < spec.slides.length; i++) {
+  for (let i = 0; i < pngs.length; i++) {
     const bytes = await toJpeg(pngs[i]);
     out.push({
       bytes,

@@ -109,7 +109,7 @@ Fun things to do with kids at home on a Saturday morning, not just crafts: games
 
 ## 6. Check, then a fresh-eyes review
 
-1. `POST https://parkroulette.quest/api/social/check` with `{"week_of": "<week_of>", "posts": [<carousel, Unpack weeks only>, <at home>]}`. Each post comes back with `errors`, `warnings`, `cut` and the `spec` (the exact caption and slides). Fix every error and check again.
+1. `POST https://parkroulette.quest/api/social/check` with `{"week_of": "<week_of>", "posts": [<carousel, Unpack weeks only>, <at home>]}`. Each post comes back with `errors`, `warnings`, `cut` and the `spec` (the exact caption and slides). Fix every error and check again. Some errors come from the **layout check**: code draws every slide and reads the pixels, and refuses a slide with a big empty band, too little on it, or words off the card, naming the slide and what to change ("Slide 4 ("Paper plate masks"): 34% empty at the bottom. Say a little more on it."). Change that slide's copy length as it says. The check is the same here and at hand-in, so a post that passes here passes there.
 2. Then hand all the posts, with their `spec` and the plan, to an **editor subagent** with fresh eyes. Ask it to answer only these: Is every claim backed by the plan? Is anything unsafe for kids or about kids (for "at home": could a toddler choke, get burned, cut or hurt doing it as written, at the youngest age given)? Does every "at home" idea fit the headline's theme, work Saturday morning with what's in the house, and end on a payoff a kid would actually look forward to? Does each slide make sense in two seconds on a phone? Any "I", a "we" that claims a visit or a kid, a competitor or a repeat of `recent`? Read each caption as a Bend parent at 8 pm: does the first line make you stop, does it sound like our Thursday email (warm, plain, a little dry) or like an ad, an aphorism or AI, does your first line repeat code's greeting, and is anything said twice? Is the headline something a Bend parent would stop for? Apply what it finds (or say why not), and check again.
 
 ## 7. Hand in
@@ -121,7 +121,7 @@ Fun things to do with kids at home on a Saturday morning, not just crafts: games
 **Then look at every rendered slide.** Download each preview into a fresh folder and look at it at full size:
 
 - Words cut off, overlapping, or anything odd: fix the words and hand in again (a queued post is replaced), then look again.
-- 422: some post failed; its report says why. The good ones are stored. Fix and resend the failed one alone.
+- 422: some post failed; its report says why (layout errors included, as in step 6). The good ones are stored. Fix and resend the failed one alone.
 - A post marked "already being published": that slot is done. Leave it.
 
 ## 8. Retro (always, even when you stop early)

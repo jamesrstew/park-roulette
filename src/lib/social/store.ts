@@ -128,6 +128,7 @@ import {
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
+import { type LayoutProblem, layoutErrors, problemLines } from "./layout-check";
 import type { NewsPage } from "./bend-news";
 import {
   DRAW_METHOD,
@@ -722,24 +723,48 @@ function previewUrls(id: number, n: number): string[] {
 }
 
 /**
- * A hand-in whose drawn slides failed the layout check (render.tsx
- * LayoutError): James hears what the check saw, once a day per slot.
+ * A post code made (the teaser, the Story, the roundup, the pairings)
+ * whose drawn slides the layout check flagged. Code can't rewrite its
+ * own copy, so it isn't held (a false alarm would cost a whole post):
+ * it goes out as drawn, the problems ride in its report, and James gets
+ * one email with the slides to look at.
  */
-export function layoutAlert(kind: string, slotDate: string, why: string) {
+export function layoutFlagged(
+  post: { id: number; kind: string; slotDate: string },
+  slides: number,
+  problems: readonly LayoutProblem[],
+) {
+  if (!problems.length) return;
   alertLater({
-    key: `social:layout:${kind}:${slotDate}`,
-    subject: `Instagram ${kind} for ${slotDate}: held by the layout check`,
-    text: `${why}\n\nNothing was stored or posted. The writer was told to change the copy and hand it in again. If the slides would have looked fine, the check needs loosening (src/lib/social/layout-check.ts LIMITS).`,
-    everyMinutes: 24 * 60,
+    key: `social:layout:${post.id}`,
+    subject: `Instagram ${post.kind} for ${post.slotDate}: the layout check flagged it`,
+    text: [
+      "Code made this post, so it goes out as drawn. The layout check saw:",
+      ...problemLines(problems),
+      "",
+      "Look at the slides:",
+      ...previewUrls(post.id, slides),
+      "",
+      "If they look wrong, stop the post on /admin before it goes out. If they look fine, the check needs loosening (LIMITS in src/lib/social/layout-check.ts).",
+    ].join("\n"),
+    // One email a post.
+    everyMinutes: 30 * 24 * 60,
   });
 }
+
+/** The layout check's problems as report warnings. */
+export const layoutWarnings = (problems: readonly LayoutProblem[]) =>
+  problemLines(problems).map((l) => `Layout check: ${l}`);
 
 /**
  * Validate each post on its own; store the good ones (rendered and in
  * Blob first), replacing a queued post in the same slot. A photo that
  * doesn't load with the hash the vision check saw is dropped before
  * anything is drawn (the post becomes the crayon card, with no credit).
- * Nothing is stored with `store: false` (POST /api/social/check).
+ * Every post is drawn and its layout checked, also with `store: false`
+ * (POST /api/social/check), so a draft that passes the check passes the
+ * hand-in: slides with a big empty band or words off the card are
+ * refused, with what to change.
  */
 export async function handleDrafts(
   draft: WeekDraft,
@@ -750,14 +775,31 @@ export async function handleDrafts(
   const out: DraftOutcome[] = [];
   for (const post of draft.posts) {
     const r = await validatePost(post, draft.week_of, ctx);
-    if (!r.ok || !r.spec || !store) {
+    if (!r.ok || !r.spec) {
+      out.push({ ...r, stored: false });
+      continue;
+    }
+    let files: Rendered[];
+    try {
+      // The writer's carousels draw no photos (code's teaser and Story do).
+      const drawn = await (await render()).renderChecked(r.spec);
+      if (drawn.problems.length) {
+        r.errors.push(...layoutErrors(r.spec.slides, drawn.problems));
+        out.push({ ...r, ok: false, stored: false });
+        continue;
+      }
+      files = drawn.files;
+    } catch (e) {
+      console.error("[social] draft render failed", (e as Error)?.message);
+      out.push({ ...r, stored: false, error: "Rendering failed; try again." });
+      continue;
+    }
+    if (!store) {
       out.push({ ...r, stored: false });
       continue;
     }
     try {
-      // The writer's carousels draw no photos (code's teaser and Story do).
-      const R = await render();
-      const media = await R.storeMedia(await R.renderPost(r.spec));
+      const media = await (await render()).storeMedia(files);
       const id = await upsertPost({
         kind: r.type,
         slotDate: r.slotDate,
@@ -782,21 +824,8 @@ export async function handleDrafts(
           previews: previewUrls(id, r.spec.slides.length),
         });
     } catch (e) {
-      console.error("[social] draft render failed", (e as Error)?.message);
-      if ((e as Error)?.name === "LayoutError") {
-        // Drawn with a big empty band or lopsided: held, never stored.
-        layoutAlert(r.type, r.slotDate, (e as Error).message);
-        out.push({
-          ...r,
-          stored: false,
-          error: `${(e as Error).message} Nothing is stored. Change the copy's length (more or fewer words) and hand it in again; James has heard.`,
-        });
-      } else
-        out.push({
-          ...r,
-          stored: false,
-          error: "Rendering failed; try again.",
-        });
+      console.error("[social] draft store failed", (e as Error)?.message);
+      out.push({ ...r, stored: false, error: "Storing failed; try again." });
     }
   }
   return out;
@@ -1007,6 +1036,7 @@ export async function downgradeToCrayon(
   const { slideAlt } = await import("./compose");
   next.alts = next.kind === "story" ? [] : next.slides.map(slideAlt);
   const R = await render();
+  // A privacy redraw never waits on the layout check: it's unchecked.
   const media = await R.storeMedia(await R.renderPost(next, []));
   const done = await db
     .update(socialPosts)
@@ -1302,8 +1332,10 @@ export async function ensureCodePost(
       "The park's photo is too small for the Story (under half its width as a print): the crayon card is used.",
     );
   }
-  const media = await R.storeMedia(await R.renderPost(spec, photos));
-  await upsertPost({
+  const drawn = await R.renderChecked(spec, photos);
+  const media = await R.storeMedia(drawn.files);
+  warnings.push(...layoutWarnings(drawn.problems));
+  const id = await upsertPost({
     kind,
     slotDate: date,
     publishAt,
@@ -1313,6 +1345,12 @@ export async function ensureCodePost(
     media,
     report: { errors: [], warnings, cut: [] },
   });
+  if (id != null)
+    layoutFlagged(
+      { id, kind, slotDate: date },
+      spec.slides.length,
+      drawn.problems,
+    );
   return photos.some(Boolean) ? "made (with the park's photo)" : "made";
 }
 
@@ -1380,7 +1418,8 @@ export async function ensureEventsWeek(
   if ("skip" in fit) return skip(fit.skip);
   const { spec } = fit;
   const R = await render();
-  const media = await R.storeMedia(await R.renderPost(spec, []));
+  const drawn = await R.renderChecked(spec, []);
+  const media = await R.storeMedia(drawn.files);
   const id = await upsertPost({
     kind: "events_week",
     slotDate: date,
@@ -1389,8 +1428,18 @@ export async function ensureEventsWeek(
     body: { events: fit.events.map((e) => `${e.slug}@${e.day}`) },
     spec,
     media,
-    report: { errors: [], warnings: [], cut: [...pick.left, ...fit.cut] },
+    report: {
+      errors: [],
+      warnings: layoutWarnings(drawn.problems),
+      cut: [...pick.left, ...fit.cut],
+    },
   });
+  if (id != null)
+    layoutFlagged(
+      { id, kind: "events_week", slotDate: date },
+      spec.slides.length,
+      drawn.problems,
+    );
   return id == null ? "slot already going out" : rebuild ? "remade" : "made";
 }
 
@@ -1537,7 +1586,8 @@ export async function pruneMashup(
       `the redraw without its changed events failed a check: ${problems.join(" ")}`,
     );
   const R = await render();
-  const media = await R.storeMedia(await R.renderPost(next, []));
+  const drawn = await R.renderChecked(next, []);
+  const media = await R.storeMedia(drawn.files);
   const done = await db
     .update(socialPosts)
     .set({
@@ -1551,6 +1601,7 @@ export async function pruneMashup(
     .where(and(eq(socialPosts.id, post.id), eq(socialPosts.status, "queued")))
     .returning({ id: socialPosts.id });
   expireSocial();
+  if (done.length) layoutFlagged(post, next.slides.length, drawn.problems);
   // Not queued any more (skipped meanwhile): never publish the old one.
   return done.length
     ? `redrawn without ${dropped} changed event(s)`
@@ -1798,7 +1849,8 @@ export async function ensureMashup(
       `No theme had 3 good pairs: ${made.tried.map((t) => `${THEME_LABEL[t.theme]}: ${t.why}`).join("; ")}`,
     );
   const R = await render();
-  const media = await R.storeMedia(await R.renderPost(made.spec, []));
+  const drawn = await R.renderChecked(made.spec, []);
+  const media = await R.storeMedia(drawn.files);
   const id = await upsertPost({
     kind: "mashup",
     slotDate: date,
@@ -1810,10 +1862,16 @@ export async function ensureMashup(
     media,
     report: {
       errors: [],
-      warnings: [],
+      warnings: layoutWarnings(drawn.problems),
       cut: made.tried.map((t) => `${THEME_LABEL[t.theme]}: ${t.why}`),
     },
   });
+  if (id != null)
+    layoutFlagged(
+      { id, kind: "mashup", slotDate: date },
+      made.spec.slides.length,
+      drawn.problems,
+    );
   return id == null ? "slot already going out" : `made (${made.theme})`;
 }
 
@@ -3909,7 +3967,16 @@ export async function redrawQueued(
   // The writer's carousels draw no photos.
   const R = await render();
   const spec = withPostLink(r.spec, id, post.slotDate);
-  const slides = await R.renderPost(spec);
+  const drawn = await R.renderChecked(spec);
+  // A writer's draft: held to the layout check, as at hand-in.
+  if (drawn.problems.length)
+    return {
+      ok: false,
+      error:
+        "The redraw fails the layout check: nothing changed. The writer's copy needs changing (see errors).",
+      errors: layoutErrors(spec.slides, drawn.problems),
+    };
+  const slides = drawn.files;
   const report = { errors: r.errors, warnings: r.warnings, cut: r.cut };
   if (!apply)
     return { ok: true, applied: false, report, caption: spec.caption, slides };

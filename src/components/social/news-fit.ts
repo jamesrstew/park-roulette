@@ -1,3 +1,4 @@
+import type { NewsSlideSpec } from "@/lib/social/bend-news-types";
 import { CONTENT, SPACE, textWidth } from "./fit";
 
 const MONTH =
@@ -6,24 +7,53 @@ const MONTH =
  * A news text's words, with a date ("Dec 14") and a time ("6 am") kept
  * whole, so a line never ends on "Dec". The slides and the fit agree.
  */
-export function newsWords(text: string): string[] {
-  return text
+export function newsWords(
+  text: string,
+  { glueLast = false }: { glueLast?: boolean } = {},
+): string[] {
+  const words = text
     .trim()
     .replace(new RegExp(`\\b(${MONTH}) (\\d)`, "gi"), "$1\u00a0$2")
     .replace(/\b(\d{1,2}(?::\d\d)?) ([ap]m)\b/gi, "$1\u00a0$2")
     .split(/[ \t\n\r]+/)
     .filter(Boolean);
+  // A headline never leaves its last word alone on a line: the last two
+  // go together (joined by a no-break space).
+  if (glueLast && words.length >= 3)
+    words.splice(-2, 2, `${words.at(-2)}${NBSP}${words.at(-1)}`);
+  return words;
 }
 
-/** Lines a news text wraps to at this size in this width (greedy, by words). */
-export function lines(text: string, size: number, width: number): number {
+const NBSP = String.fromCharCode(0xa0);
+
+/**
+ * Lines a news text wraps to at this size in this width (greedy, by
+ * words). A word wider than the line never fits (Infinity), unless
+ * `breakLong`: then it breaks across lines, as the source line does (a
+ * long site name never makes a slide impossible).
+ */
+export function lines(
+  text: string,
+  size: number,
+  width: number,
+  {
+    breakLong = false,
+    glueLast = false,
+  }: { breakLong?: boolean; glueLast?: boolean } = {},
+): number {
   const space = textWidth(" ", size);
   let n = 1;
   let cur = 0;
-  for (const w of newsWords(text)) {
-    const ww = textWidth(w.replace(/\u00a0/g, " "), size);
-    // A word wider than the box never fits at this size (it would run off).
-    if (ww > width) return Infinity;
+  for (const w of newsWords(text, { glueLast })) {
+    let ww = textWidth(w.replace(/\u00a0/g, " "), size);
+    if (ww > width) {
+      if (!breakLong) return Infinity;
+      // Its own lines: the full ones, and what's left starts the next.
+      n += (cur ? 1 : 0) + Math.floor(ww / width);
+      ww = ww % width;
+      cur = ww;
+      continue;
+    }
     if (cur === 0) cur = ww;
     else if (cur + space + ww <= width) cur += space + ww;
     else {
@@ -35,11 +65,33 @@ export function lines(text: string, size: number, width: number): number {
 }
 
 /**
+ * A headline's greedy wrap leaves a short word alone on a line below the
+ * first ("Harmon Park / is getting a / new / play boat"). Its last two
+ * words already go together.
+ */
+export function stranded(text: string, size: number, width: number) {
+  const space = textWidth(" ", size);
+  const rows: string[][] = [];
+  let cur = 0;
+  for (const w of newsWords(text, { glueLast: true })) {
+    const ww = textWidth(w.replace(/ /g, " "), size);
+    if (rows.length && cur + space + ww <= width) {
+      rows[rows.length - 1].push(w);
+      cur += space + ww;
+    } else {
+      rows.push([w]);
+      cur = ww;
+    }
+  }
+  return rows.slice(1).some((r) => r.length === 1 && r[0].length < 6);
+}
+
+/**
  * Will Bend family news fit? Conservative estimates for the teaser (slide
- * 1) and the detail slides (NewsSlides.tsx), in the same Gochi Hand
- * metrics as fit.ts, so each post picks the largest type that fits and
- * tests can prove the longest allowed copy never overflows the 4:5 card.
- * Pure.
+ * 1), the detail slides and the close (NewsSlides.tsx), in the same Gochi
+ * Hand metrics as fit.ts, so each post picks the largest type that fits
+ * and tests can prove the longest allowed copy never overflows the 4:5
+ * card. Pure.
  */
 
 // --- Slide 1: the teaser --------------------------------------------------------
@@ -95,17 +147,20 @@ export function mastheadFits(title: string): boolean {
 export const teaserFoot = (when: string) =>
   when ? TEASER.foot : TEASER.footBare;
 
+/** The teaser's height with the hero at `size`; `when` is the date chip ("" for none). */
 export function teaserHeight(
   title: string,
   headline: string,
   size: number,
-  when = "x",
+  when: string,
 ) {
   return (
     TEASER.bend * 1.05 +
     TEASER.rule +
     SPACE.l +
-    lines(headline, size, CONTENT.width) * size * TEASER.headLine +
+    lines(headline, size, CONTENT.width, { glueLast: true }) *
+      size *
+      TEASER.headLine +
     SPACE.l +
     teaserFoot(when)
   );
@@ -118,14 +173,18 @@ export function teaserHeight(
 export function teaserFit(
   title: string,
   headline: string,
-  when = "x",
+  when: string,
   height: number = CONTENT.height,
 ): { size: number; fits: boolean } {
   if (!mastheadFits(title))
     return { size: TEASER.head[TEASER.head.length - 1], fits: false };
-  for (const size of TEASER.head)
-    if (teaserHeight(title, headline, size, when) <= height)
-      return { size, fits: true };
+  const fits = TEASER.head.filter(
+    (size) => teaserHeight(title, headline, size, when) <= height,
+  );
+  // The largest that leaves no short word alone on a line; else the largest.
+  const size =
+    fits.find((s) => !stranded(headline, s, CONTENT.width)) ?? fits[0];
+  if (size) return { size, fits: true };
   return { size: TEASER.head[TEASER.head.length - 1], fits: false };
 }
 
@@ -135,10 +194,12 @@ export const DETAIL = {
   /**
    * The ladder, a title and a body size a step, largest first: a slide
    * with little to say sets it big and fills the card (James, 2026-12-15:
-   * three short points used to sit at the top of a half-empty card).
+   * three short points used to sit at the top of a half-empty card). The
+   * heading is always at least 1.35x the points, and the points never go
+   * under 44 px.
    */
-  title: [120, 112, 108, 100, 94, 88, 84, 84, 78, 72, 66, 60, 60],
-  body: [96, 88, 80, 76, 71, 66, 62, 58, 55, 52, 49, 46, 43],
+  title: [120, 110, 104, 98, 94, 88, 82, 76, 72, 66, 60],
+  body: [88, 80, 76, 72, 68, 64, 60, 56, 52, 48, 44],
   titleLine: 1.06,
   bodyLine: 1.22,
   /** A point's dot column. */
@@ -147,14 +208,32 @@ export const DETAIL = {
   chip: 48,
   chipH: 48 * 1.25 + 16 + 10,
   source: 40,
-  /**
-   * Under this share of the card (at the biggest type), a slide is sparse:
-   * the story's doodle goes under its words, this big at most.
-   */
-  sparse: 0.62,
-  doodle: 240,
+  sourceLine: 1.2,
   chipIcon: 48 + 12,
   chipPad: 22 * 2 + 10,
+} as const;
+
+/**
+ * Two sections share one slide only when their points stay this big;
+ * else each gets its own slide (bend-news.ts composeBendNews).
+ */
+export const ONE_SLIDE_BODY = 56;
+
+/**
+ * A detail slide with one point is a statement: the heading small above
+ * it as a label, the point big with no bullet, the chips under it, the
+ * whole block centered and the story's doodle pinned in the card's
+ * corner. The words keep clear of the doodle's column, so the block can
+ * fill the card's height without ever running into it.
+ */
+export const STATEMENT = {
+  label: 64,
+  /** The point, largest first (a short one sets bigger). */
+  sizes: [160, 148, 136, 128, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 44],
+  line: 1.1,
+  doodle: 160,
+  /** The words' width: the doodle's column (and a gap) off the card's. */
+  width: CONTENT.width - 160 - SPACE.m,
 } as const;
 
 export type DetailCopy = {
@@ -171,6 +250,10 @@ export type DetailCopy = {
 export const sourceLine = (name: string, checked?: string) =>
   `Source: ${name}${checked ? ` · ${checked}` : ""}`;
 
+/** One section, one point: the slide is a statement. */
+export const isStatement = (s: Pick<DetailCopy, "sections">) =>
+  s.sections.length === 1 && s.sections[0].points.length === 1;
+
 function chipRows(chips: number[], width: number): number {
   let rows = 1;
   let cur = 0;
@@ -185,14 +268,27 @@ function chipRows(chips: number[], width: number): number {
   return rows;
 }
 
+/** The chips and the source line under the points (the last detail slide). */
+function footHeight(s: DetailCopy, width: number = CONTENT.width): number {
+  if (!s.chips) return 0;
+  const chips = [s.when, s.town]
+    .filter(Boolean)
+    .map((t) => DETAIL.chipIcon + textWidth(t, DETAIL.chip) + DETAIL.chipPad);
+  return (
+    SPACE.l +
+    (chips.length ? chipRows(chips, width) * (DETAIL.chipH + SPACE.s) : 0) +
+    SPACE.s +
+    lines(s.source, DETAIL.source, width, { breakLong: true }) *
+      DETAIL.source *
+      DETAIL.sourceLine
+  );
+}
+
 export function detailHeight(
   s: DetailCopy,
   title: number,
   body: number,
 ): number {
-  const chips = [s.when, s.town]
-    .filter(Boolean)
-    .map((t) => DETAIL.chipIcon + textWidth(t, DETAIL.chip) + DETAIL.chipPad);
   const sections = s.sections.reduce(
     (h, sec, i) =>
       h +
@@ -209,49 +305,129 @@ export function detailHeight(
       ),
     0,
   );
+  return sections + footHeight(s);
+}
+
+/** A statement slide's height with its point at `size`. */
+export function statementHeight(s: DetailCopy, size: number): number {
+  const sec = s.sections[0];
   return (
-    sections +
-    (s.chips
-      ? SPACE.l +
-        (chips.length
-          ? chipRows(chips, CONTENT.width) * (DETAIL.chipH + SPACE.s)
-          : 0) +
-        SPACE.s +
-        lines(s.source, DETAIL.source, CONTENT.width) * DETAIL.source * 1.2
-      : 0)
+    lines(sec.title, STATEMENT.label, STATEMENT.width) *
+      STATEMENT.label *
+      DETAIL.titleLine +
+    DETAIL.scribble +
+    SPACE.m +
+    lines(sec.points[0], size, STATEMENT.width) * size * STATEMENT.line +
+    footHeight(s, STATEMENT.width)
   );
+}
+
+/** The statement's type: the largest at which it fits the card. */
+export function statementFit(s: DetailCopy): { size: number; fits: boolean } {
+  for (const size of STATEMENT.sizes)
+    if (statementHeight(s, size) <= CONTENT.height) return { size, fits: true };
+  return { size: STATEMENT.sizes.at(-1)!, fits: false };
 }
 
 /** The ladder step at which a detail slide fits (the last when none does). */
 export function detailStep(s: DetailCopy, height: number = CONTENT.height) {
-  const n = Math.max(DETAIL.title.length, DETAIL.body.length);
-  for (let i = 0; i < n; i++) {
-    const t = DETAIL.title[Math.min(i, DETAIL.title.length - 1)];
-    const b = DETAIL.body[Math.min(i, DETAIL.body.length - 1)];
-    if (detailHeight(s, t, b) <= height) return i;
-  }
+  const n = DETAIL.body.length;
+  for (let i = 0; i < n; i++)
+    if (detailHeight(s, DETAIL.title[i], DETAIL.body[i]) <= height) return i;
   return n - 1;
 }
 
+/** The slide fits its card at the smallest type (or as a statement). */
 export function detailFits(s: DetailCopy, height: number = CONTENT.height) {
-  return (
-    detailHeight(
-      s,
-      DETAIL.title[DETAIL.title.length - 1],
-      DETAIL.body[DETAIL.body.length - 1],
-    ) <= height
-  );
+  if (isStatement(s))
+    return statementHeight(s, STATEMENT.sizes.at(-1)!) <= height;
+  return detailHeight(s, DETAIL.title.at(-1)!, DETAIL.body.at(-1)!) <= height;
 }
 
-/** One size for every detail slide of a post: the step the fullest needs. */
+/**
+ * One size for every list slide of a post: the step the fullest needs
+ * (a statement slide sets its own).
+ */
 export function detailSizes(
   all: readonly DetailCopy[],
   height: number = CONTENT.height,
 ): { title: number; body: number } {
-  const step = Math.max(0, ...all.map((s) => detailStep(s, height)));
+  const lists = all.filter((s) => !isStatement(s));
+  const step = Math.max(0, ...lists.map((s) => detailStep(s, height)));
+  return { title: DETAIL.title[step], body: DETAIL.body[step] };
+}
+
+// --- The close ------------------------------------------------------------------
+
+export const CLOSE = {
+  /** The note's line, largest first. */
+  line: [120, 112, 104, 96, 88, 84, 76, 68],
+  lineHeight: 1.08,
+  arrow: 140,
+  tap: 60,
+  /** The note's padding and border, top and bottom. */
+  pad: 52 + 44 + 12,
+  /** The note's words' width (its padding and border off the card's). */
+  width: CONTENT.width - 2 * 44 - 12 - 2 * 16,
+  /** The note's inset each side (its tilt stays inside the box). */
+  inset: 16,
+  /** "Plus: free weekend picks every Thursday.", just over the footer. */
+  plus: 46,
+} as const;
+
+/** The close's note type: the largest that leaves the note and arrow room. */
+export function closeFit(line: string, plus: string): number {
+  const room =
+    CONTENT.height -
+    lines(plus, CLOSE.plus, CONTENT.width, { breakLong: true }) *
+      CLOSE.plus *
+      1.2 -
+    SPACE.xl;
+  for (const size of CLOSE.line) {
+    const note =
+      CLOSE.pad +
+      lines(line, size, CLOSE.width) * size * CLOSE.lineHeight +
+      SPACE.m +
+      CLOSE.tap * 1.2;
+    if (CLOSE.arrow + SPACE.m + note <= room) return size;
+  }
+  return CLOSE.line.at(-1)!;
+}
+
+// --- What the layout check leaves out -------------------------------------------
+
+/**
+ * A news slide's decorations, in its content box's px (lib/social/
+ * layout-check): the teaser's icon (or stamp) corner and a statement's
+ * doodle aren't words, so they can't fill a hollow card.
+ */
+export function newsDecorations(
+  s: NewsSlideSpec,
+): (readonly [number, number, number, number])[] {
+  const corner = (size: number) =>
+    [
+      CONTENT.width - size - 40,
+      CONTENT.height - size - 30,
+      CONTENT.width + 30,
+      CONTENT.height + 20,
+    ] as const;
+  if (s.t === "newsteaser") return [corner(TEASER.icon + 40)];
+  if (s.t === "newsdetail" && s.icon && isStatement(s)) {
+    return [corner(STATEMENT.doodle)];
+  }
+  return [];
+}
+
+/** A detail slide's copy, as the fit reads it. */
+export function detailCopy(
+  s: Extract<NewsSlideSpec, { t: "newsdetail" }>,
+): DetailCopy {
   return {
-    title: DETAIL.title[Math.min(step, DETAIL.title.length - 1)],
-    body: DETAIL.body[Math.min(step, DETAIL.body.length - 1)],
+    sections: s.sections,
+    when: s.when,
+    town: s.town,
+    source: sourceLine(s.source, s.checked),
+    chips: s.chips,
   };
 }
 

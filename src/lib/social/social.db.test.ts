@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LayoutProblem } from "./layout-check";
 import type { PhotoRef, PostSpec, SlideSpec } from "./model";
 
 /**
@@ -29,43 +30,62 @@ const hashed: string[] = [];
 let servedSha: string | null = null;
 /** Runs inside the stub storeMedia (null: nothing). */
 let onStore: (() => Promise<void>) | null = null;
-vi.mock("./render", () => ({
-  gradedPreview: async () => ({
-    jpeg: Buffer.from("graded"),
-    sha256: "d".repeat(64),
-  }),
-  loadPhoto: async (ref: unknown) => (ref && photoLoads ? stubPhoto : null),
-  loadSlidePhoto: async (_s: unknown, _i: number, _f: string, ref: unknown) =>
-    ref && photoLoads ? stubPhoto : null,
-  photosFor: async (spec: { slides: { photo?: unknown }[] }) =>
-    spec.slides.map((s) => (s.photo && photoLoads ? stubPhoto : null)),
-  photoHash: async (src: string) => {
-    hashed.push(src);
-    return servedSha;
-  },
-  renderPost: async (
-    spec: { slides: unknown[] },
-    photos: ({ src: string } | null)[] = [],
-  ) => {
-    drawn.push(spec.slides.map((_, i) => photos[i]?.src ?? null));
-    return spec.slides.map((_, i) => ({
-      bytes: Buffer.from(String(i)),
-      file: {
-        sha: `${drawn.length % 10}${i}`.repeat(32),
-        ext: "jpg",
-        role: "slide",
-        width: 1080,
-        height: 1350,
-        alt: `slide ${i + 1}`,
-      },
-    }));
-  },
-  storeMedia: async (files: { file: unknown }[]) => {
-    // A test can act while the new media is "uploading" (a race).
-    await onStore?.();
-    return files.map((f) => f.file);
-  },
-}));
+/** What the stub layout check finds on a post (a test sets it). */
+let layoutNext: (spec: { slides: unknown[] }) => LayoutProblem[] = () => [];
+vi.mock("./render", () => {
+  const R = {
+    gradedPreview: async () => ({
+      jpeg: Buffer.from("graded"),
+      sha256: "d".repeat(64),
+    }),
+    loadPhoto: async (ref: unknown) => (ref && photoLoads ? stubPhoto : null),
+    loadSlidePhoto: async (
+      _s: unknown,
+      _i: number,
+      _f: string,
+      ref: unknown,
+    ) => (ref && photoLoads ? stubPhoto : null),
+    photosFor: async (spec: { slides: { photo?: unknown }[] }) =>
+      spec.slides.map((s) => (s.photo && photoLoads ? stubPhoto : null)),
+    photoHash: async (src: string) => {
+      hashed.push(src);
+      return servedSha;
+    },
+    renderPost: async (
+      spec: { slides: unknown[] },
+      photos: ({ src: string } | null)[] = [],
+    ) => {
+      drawn.push(spec.slides.map((_, i) => photos[i]?.src ?? null));
+      return spec.slides.map((_, i) => ({
+        bytes: Buffer.from(String(i)),
+        file: {
+          sha: `${drawn.length % 10}${i}`.repeat(32),
+          ext: "jpg",
+          role: "slide",
+          width: 1080,
+          height: 1350,
+          alt: `slide ${i + 1}`,
+        },
+      }));
+    },
+    storeMedia: async (files: { file: unknown }[]) => {
+      // A test can act while the new media is "uploading" (a race).
+      await onStore?.();
+      return files.map((f) => f.file);
+    },
+  };
+  return {
+    ...R,
+    // The layout check: what a test sets in layoutNext (else clean).
+    renderChecked: async (
+      spec: { slides: unknown[] },
+      photos?: ({ src: string } | null)[],
+    ) => ({
+      files: await R.renderPost(spec, photos as never),
+      problems: layoutNext(spec),
+    }),
+  };
+});
 /**
  * The Story frames the stub drew: which slide, with its photo or not. A
  * frame's sha says both (slide number, then "a" with the photo, "c" the
@@ -344,6 +364,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
   beforeEach(async () => {
     calls.length = 0;
     alerts.length = 0;
+    layoutNext = () => [];
     drawn.length = 0;
     echoes.length = 0;
     echoBreaks = false;
@@ -824,6 +845,29 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(r[0].stored).toBe(false);
   });
 
+  it("refuses a writer's post the layout check flags, the same when only checking", async () => {
+    layoutNext = () => [
+      { slide: 3, kind: "hollow", text: "40% empty at the bottom" },
+    ];
+    const { WeekDraft } = await import("./model");
+    const draft = WeekDraft.parse(
+      atHomeDraft(WEEK, ["Snow paint", "Hand turkeys", "Paper chain"]),
+    );
+    for (const store_ of [false, true]) {
+      const [r] = await store.handleDrafts(draft, SUNDAY, { store: store_ });
+      expect(r.ok).toBe(false);
+      expect(r.stored).toBe(false);
+      expect(r.errors.join(" ")).toMatch(
+        /^Slide 3 \(".+"\): 40% empty at the bottom\. Say a little more on it\.$/,
+      );
+    }
+    expect(await q(`select id from social_posts`)).toHaveLength(0);
+    // Clean slides: stored as usual.
+    layoutNext = () => [];
+    const [ok] = await store.handleDrafts(draft, SUNDAY, { store: true });
+    expect(ok.stored).toBe(true);
+  });
+
   it("a retired park post whose container Meta says went out is recorded as published, else skipped", async () => {
     await settings.setSocialSettings({ dryRun: false });
     for (const [state, want] of [
@@ -1044,6 +1088,10 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
     ]);
     const id = await draftPost();
+    // The privacy redraw never waits on (or trips over) the layout check.
+    layoutNext = () => {
+      throw new Error("the layout check ran on a privacy redraw");
+    };
     const r = await store.downgradeToCrayon(id, "a person by the slide");
     expect(r.ok).toBe(true);
     const [row] = await q(
@@ -1259,6 +1307,27 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(`insert into news_issues (issue_date, status, body, sent_body, sent_at, send_started_at)
       values ('2026-11-26', 'sent', '{}', '${JSON.stringify(issue).replace(/'/g, "''")}'::jsonb, now(), now())`);
   }
+
+  it("a post code made that the layout check flags still goes; James gets one email with the slides", async () => {
+    await sendIssue();
+    layoutNext = () => [
+      { slide: 2, kind: "hollow", text: "35% empty at the bottom" },
+    ];
+    const thu = new Date("2026-11-26T15:30:00Z");
+    expect(await store.ensureCodePost("teaser", thu)).toMatch(/^made/);
+    const [row] = await q(
+      `select id, status, report from social_posts where kind = 'teaser'`,
+    );
+    expect(row.status).toBe("queued");
+    expect((row.report as { warnings: string[] }).warnings).toContain(
+      "Layout check: Slide 2: 35% empty at the bottom.",
+    );
+    const told = alerts.filter((a) => /layout check flagged/.test(a.subject));
+    expect(told).toHaveLength(1);
+    expect(told[0].key).toBe(`social:layout:${row.id}`);
+    expect(told[0].text).toMatch(new RegExp(`/social/${row.id}/2\\.png\\?k=`));
+    expect(told[0].text).toContain("stop the post on /admin");
+  });
   const THU = new Date("2026-11-26T15:30:00Z");
   const teaserRow = async () =>
     (

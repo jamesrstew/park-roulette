@@ -716,7 +716,11 @@ describe("composing", () => {
   it("fits a long hero big on the teaser", () => {
     const long = "Pavilion skating sessions open early this week";
     expect(long.length).toBeLessThanOrEqual(HEADLINE_MAX);
-    const f = teaserFit("Bend and nearby family news", long);
+    const f = teaserFit(
+      "Bend and nearby family news",
+      long,
+      "Opens Tue, Dec 8 · 6 am",
+    );
     expect(f.fits).toBe(true);
     expect(f.size).toBeGreaterThanOrEqual(112);
     // The widest letters at the limit still fit, at the smallest size.
@@ -724,6 +728,7 @@ describe("composing", () => {
       teaserFit(
         "Bend and nearby family news",
         "WWWWW MMMMM WWWWW MMMMM WWWWW MMMMM WWWW",
+        "Opens Tue, Dec 8 · 6 am",
       ).fits,
     ).toBe(true);
     expect(TEASER.head.at(-1)).toBeGreaterThanOrEqual(88);
@@ -759,6 +764,21 @@ describe("composing", () => {
       }),
     ).toBe(true);
     expect(WHAT_MAX).toBe(130);
+  });
+
+  it("breaks a source name wider than the line rather than never fitting", () => {
+    expect(
+      detailFits({
+        sections: [{ title: "What to know", points: ["Bring a helmet along"] }],
+        when: "",
+        town: "Bend",
+        source: sourceLine(
+          "Bendparksandrecreationdistrictcommunityprogramsandeventsoffice",
+          "checked Dec 7",
+        ),
+        chips: true,
+      }),
+    ).toBe(true);
   });
 
   it("refuses a hero too long for the teaser rather than draw it over", () => {

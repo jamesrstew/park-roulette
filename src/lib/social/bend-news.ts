@@ -6,6 +6,7 @@ import { blockedLink, normalizeText, quoteHasPrice } from "@/lib/news/validate";
 import {
   detailFits,
   detailSizes,
+  ONE_SLIDE_BODY,
   sourceLine,
   teaserFit,
 } from "@/components/social/news-fit";
@@ -1085,12 +1086,16 @@ export function composeBendNews(
     source,
     chips,
   });
-  // One detail slide when the points fit it; else one per section, with
-  // the chips and the source once, on the last.
+  // One detail slide when the points fit it in big enough type; else one
+  // per section (split at the heading), with the chips and the source
+  // once, on the last.
   const total = shown.reduce((n, d) => n + d.points.length, 0);
+  const together = copy(shown, true);
   const groups =
     shown.length > 1 &&
-    (total > ONE_SLIDE_POINTS || !detailFits(copy(shown, true)))
+    (total > ONE_SLIDE_POINTS ||
+      !detailFits(together) ||
+      detailSizes([together]).body < ONE_SLIDE_BODY)
       ? shown.map((d) => [d])
       : [shown];
   const copies = groups.map((g, i) => copy(g, i === groups.length - 1));
