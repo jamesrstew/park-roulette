@@ -104,6 +104,31 @@ both, by each one's day:
   `audio_configuration` (`audio_volume` 100, `video_volume` 1). The video
   carries a silent AAC track: without an audio stream, a container with
   music goes to ERROR 2207082.
+- **Trending music** (James, December 15, 2026: "In general on music I
+  want trending music"). After the Mac's run queues a list or pairing
+  reel (`pick_music` in `scripts/reels/run.sh`), the runner reads
+  Instagram's trending list (`music-pick.mts --list`: `GET /ig_audio`
+  with no search, about 25 songs; Meta authorizes them for third-party
+  use, though never for ads, so a reel with one can't be boosted) and
+  keeps the ones that fit (`trendingCandidates`: music, long enough, 4
+  minutes at most, in season, not used in the last 8 reels, nothing in
+  the title or artist that's never ours: explicit words, profanity,
+  drugs, weapons, sad themes; on purpose it also blocks some clean songs
+  like "High Hopes" or "Dark Horse"). Claude then picks one or none
+  (`/reel-week music`, section 4M: only a song it knows is clean and
+  upbeat; unsure is a no), with no env anywhere, and the runner keeps it
+  on the queued post (`--set`: one of the candidates, the post still
+  queued with no song, and the same post and render the list was read
+  for; `report.pick`). The run's result names the song, and /admin shows
+  it on the reel ("Song (trending, picked)") before it plays. At its
+  container the server uses it while it's fresh (3 days, `pickUsable`,
+  its shape checked by `readPick`) and not used lately (from
+  "trending"); else the week's search, as below. If Meta ERRORs on a
+  trending song, the reel is made again with the week's search (not with
+  no music). Any trouble means the
+  week's search, never a failed run. A trending song reached FINISHED on
+  our account on December 15, 2026 (a container made and never
+  published), so they publish through the API.
 - **The song** (`src/lib/reels/music.ts`), picked when the container is
   made: the week's search (`musicKeyword`, the spec's `songMood`: upbeat
   searches since December 15, 2026, when James found the music "really
@@ -799,10 +824,15 @@ pairing`): with the env, this week's carousel and pairing reel post
   posted reels, then, only if James flagged a line on an older (hand-
   posted) reel, fixes it the same day. Nothing flagged: Claude isn't
   started.
-- **Claude never has a path to production secrets.** The weekly and
-  re-draft runs start no Claude at all. For the daily fixes, the runner
-  does every step that touches production itself, and the env exists only
-  while those steps run, never while Claude does:
+- **Claude never has a path to production secrets.** Headless Claude runs
+  in three places: the daily fixes, the pairing reel's lines (`/reel-week
+pairing`, "The place lines"), and a trending song for a queued list or
+  pairing reel (`/reel-week music`, "Trending music": its own profile in
+  `claude.sh`, Read plus Write on `scripts/reels/specs/*-music.json`
+  only, no Bash, 5 minutes at most; the runner checks its candidates
+  file is unchanged afterward). In each, the runner does every step that
+  touches production itself, and the env exists only while those steps
+  run, never while Claude does. The daily fixes:
   1. env: the flagged reels (James's notes into `.reels/brief/`, their
      published specs back on disk). The env is deleted.
   2. Claude (`/reel-week fixes`): rewrites the lines and renders.

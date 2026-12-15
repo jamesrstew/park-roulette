@@ -3,6 +3,7 @@
 #
 #   bash scripts/reels/claude.sh <clone> <prompt>             a /reel-week step
 #   bash scripts/reels/claude.sh <clone> <prompt> critique    the critique
+#   bash scripts/reels/claude.sh <clone> <prompt> music       a song pick
 #
 # Claude never has a path to production secrets: the runner does every
 # step that needs the production env itself, before and after this, and
@@ -15,7 +16,9 @@
 #     scripts/reels/specs/*.json and *.skip (one level), and runs only the
 #     render and the pairing reel's line check, by the clone's absolute
 #     path (so a `cd` can't point it anywhere else);
-#   - the critique only reads (the runner saves what it says).
+#   - the critique only reads (the runner saves what it says);
+#   - a song pick reads, and writes only scripts/reels/specs/*-music.json
+#     (no Bash at all).
 # dontAsk refuses everything else. Only the project's settings and
 # claude-settings.json load (none of James's user permissions, no hooks),
 # and no MCP servers. The runner checks afterward that nothing else changed.
@@ -43,6 +46,11 @@ if [ "$KIND" = critique ]; then
   TOOLS=(Read)
   ALLOW=("Read(./**)")
   DENY=("${NEVER[@]}" "Bash" "Edit" "Write")
+elif [ "$KIND" = music ]; then
+  TOOLS=(Read Write)
+  # Edit(path) rules cover Write too (a Write(path) rule isn't matched).
+  ALLOW=("Read(./**)" "Edit(./scripts/reels/specs/*-music.json)")
+  DENY=("${NEVER[@]}" "Bash")
 else
   TOOLS=(Read Edit Write Bash Glob Grep)
   ALLOW=(

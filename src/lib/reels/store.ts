@@ -1,3 +1,4 @@
+import type { TrendingPick } from "./music";
 import "server-only";
 import {
   and,
@@ -192,6 +193,40 @@ export async function reelPost(
 ): Promise<(ReelPostView & { body: ReelPostBody }) | null> {
   const row = await reelPostRow(db, week, false, kind);
   return row ? (postView(row) as ReelPostView & { body: ReelPostBody }) : null;
+}
+
+/**
+ * Keeps a trending song picked on the Mac (music.ts TrendingPick) on this
+ * week's reel post, only while it's still queued and has no song yet.
+ * True when it was kept.
+ */
+export async function setReelPick(
+  week: string,
+  kind: AutoKind,
+  pick: TrendingPick,
+  /** The post and render the list was read for (a re-publish isn't it). */
+  expect?: { postId: number; reelId: string | null },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const row = await reelPostRow(tx, week, true, kind);
+    if (!row || row.status !== "queued") return false;
+    if (
+      expect &&
+      (row.id !== expect.postId ||
+        ((row.body as { reelId?: string }).reelId ?? null) !== expect.reelId)
+    )
+      return false;
+    const report = (row.report ?? {}) as { audio?: unknown };
+    if (report.audio !== undefined) return false;
+    await tx
+      .update(socialPosts)
+      .set({
+        report: sql`coalesce(${socialPosts.report}, '{}'::jsonb) || ${JSON.stringify({ pick })}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(socialPosts.id, row.id));
+    return true;
+  });
 }
 
 /** Each automatic reel's Instagram post (/admin/reels): by reel id. */

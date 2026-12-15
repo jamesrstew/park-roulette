@@ -119,7 +119,12 @@ import {
 } from "@/lib/reels/pairing";
 import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
 import { NAME_DAYS } from "@/lib/pairing-pages";
-import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
+import {
+  AUDIO_REPEAT_POSTS,
+  pickAudio,
+  pickUsable,
+  readPick,
+} from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
@@ -3088,6 +3093,35 @@ async function reelStep(
   const report = reelReport(post.report);
   if (status.code === "IN_PROGRESS") return;
   if (status.code === "ERROR" || status.code === "EXPIRED") {
+    if (
+      status.code === "ERROR" &&
+      report.audio?.from === "trending" &&
+      !report.droppedAudio
+    ) {
+      // A trending song Meta wouldn't take: once more with the week's
+      // search (its id stays in tried, so it's never picked again).
+      notes.push(
+        `${post.id}: ERROR with a trending song; again with the search`,
+      );
+      const next: ReelReport = { ...report };
+      delete next.audio;
+      delete next.music;
+      delete next.pick;
+      await setPost(post.id, {
+        containerId: null,
+        report: next,
+        reason:
+          `Meta: ERROR with a trending song ${status.detail ?? ""}`.trim(),
+      });
+      await reelCreate(
+        { ...post, containerId: null, report: next },
+        o,
+        notes,
+        now,
+        true,
+      );
+      return;
+    }
     if (status.code === "ERROR" && report.audio && !report.droppedAudio) {
       // The music is the likely cause (2207082 on a video with no audio
       // stream): once more, with none. The ERRORed container stays on
@@ -3151,9 +3185,10 @@ async function reelStep(
 
 /**
  * The songs of the last reel posts that had one (every attempt's song
- * counts, so a failed or skipped one's too).
+ * counts, so a failed or skipped one's too), but this post's. The Mac's
+ * trending pick reads it too (scripts/reels/music-pick.mts).
  */
-async function recentReelAudio(exceptId: number): Promise<Set<string>> {
+export async function recentReelAudio(exceptId: number): Promise<Set<string>> {
   const rows = await db
     .select({ report: socialPosts.report })
     .from(socialPosts)
@@ -3223,17 +3258,32 @@ async function reelCreate(
   }
   let audio = withAudio ? (report.audio ?? null) : null;
   let music = withAudio ? (report.music ?? null) : "Made again without music.";
-  if (withAudio && report.audio === undefined) {
+  // A trending song picked on the Mac (music.ts TrendingPick), unless
+  // it's stale or was used lately: then the week's search, as before.
+  const pick = readPick(report.pick);
+  if (withAudio && report.audio === undefined && pick) {
+    const recent = await recentReelAudio(post.id);
+    if (pickUsable(pick, { now, recent })) {
+      const p = pick;
+      audio = { id: p.id, title: p.title, artist: p.artist, from: "trending" };
+      music = `Trending: ${p.title} (${p.artist}), picked on the Mac.`;
+    }
+  }
+  if (withAudio && audio === null && report.audio === undefined) {
     const spec = post.spec as { week?: string };
     const keyword = isPairingPost(post)
       ? pairingMusicKeyword(spec.week ?? mondayOf(post.slotDate))
       : musicKeyword(spec.week ?? post.slotDate);
     try {
       const tracks = await searchAudio(keyword, o);
+      // Every song the last reels used, and this post's own tries (a
+      // trending song Meta wouldn't take is never tried again).
+      const recent = await recentReelAudio(post.id);
+      for (const id of report.tried ?? []) recent.add(id);
       audio = pickAudio(tracks, {
         reelSeconds: body.seconds,
         day: post.slotDate,
-        recent: await recentReelAudio(post.id),
+        recent,
       });
       music = audio
         ? `"${keyword}": ${audio.title} (${audio.artist}), from the ${audio.from}.`

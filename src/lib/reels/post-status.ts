@@ -1,3 +1,4 @@
+import { readPick } from "./music";
 import { CRAYONS } from "@/lib/crayons";
 import { addDays, pacific, pacificInstant } from "@/lib/news/time";
 import {
@@ -195,12 +196,17 @@ export function reelDetails(post: ReelPostView | null): {
       ...(rep.staged ? [rep.staged.containerId] : []),
     ]),
   ];
+  // Before its container: the trending song picked on the Mac, if any
+  // (so James sees what will play before it does).
+  const pick = rep.audio === undefined ? readPick(rep.pick) : null;
   return {
     song: rep.audio
       ? `Song: ${rep.audio.title}${rep.audio.artist ? ` (${rep.audio.artist})` : ""}`
-      : rep.music
-        ? "Song: none this time"
-        : null,
+      : pick
+        ? `Song (trending, picked; the week's search instead if it's stale by then): ${pick.title} (${pick.artist})`
+        : rep.music
+          ? "Song: none this time"
+          : null,
     containers,
   };
 }
