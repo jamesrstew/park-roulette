@@ -51,6 +51,7 @@ import {
   textProblems,
   unbackedClaims,
   ungrounded,
+  proseMonths,
   validatePost,
   validateUnpack,
   voiceProblems,
@@ -1919,5 +1920,15 @@ describe("the season phrase check on a writer's draft", () => {
   it("never trips on a venue's or an event's name", async () => {
     const r = await validatePost(unpack(), WEEK, ctx());
     expect(season([...r.warnings, ...r.errors])).toEqual([]);
+  });
+});
+
+describe("the season check's months", () => {
+  it("reads a holiday Sunday Unpack by its break week, a Wednesday one by its weekend", () => {
+    // Week of Mon Mar 30, 2026: the break is March 30 to April 3.
+    expect(
+      proseMonths(unpack({ slot: "sun" }), "2026-03-30", "2026-03-29"),
+    ).toEqual([3, 4]);
+    expect(proseMonths(unpack(), "2026-03-30", "2026-04-01")).toEqual([4]);
   });
 });

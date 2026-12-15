@@ -1,5 +1,8 @@
 import { sql } from "drizzle-orm";
-import { recordPhraseFindings } from "@/lib/season-phrases-store";
+import {
+  recordPhraseFindings,
+  seasonFindings,
+} from "@/lib/season-phrases-store";
 import { db } from "@/db";
 import { newsIssues } from "@/db/schema";
 import { nextDraftDate, validateContext } from "@/lib/news/data";
@@ -49,13 +52,10 @@ export async function POST(req: Request) {
   await recordPhraseFindings(
     "newsletter",
     date as string,
-    [...report.warnings, ...report.errors]
-      .filter((f) => f.rule === "season")
-      .map((f) => ({
-        // The message quotes the phrase first ('wheel_pick: "splash pad" ...').
-        phrase: /"([^"]+)"/.exec(f.message)?.[1] ?? f.path,
-        message: f.message,
-      })),
+    seasonFindings(report),
+    {
+      handedIn: true,
+    },
   );
   if (!report.ok) return json({ stored: false, report }, 422);
   // Staple findings (from live Google counts) stay in the answer only.

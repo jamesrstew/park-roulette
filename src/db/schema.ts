@@ -358,6 +358,8 @@ export const seasonPhraseFindings = pgTable(
     day: date("day").notNull(),
     phrase: text("phrase").notNull(),
     message: text("message").notNull(),
+    /** Still in the draft that was handed in (else only seen at a check). */
+    handedIn: boolean("handed_in").notNull().default(false),
   },
   (t) => [
     uniqueIndex("season_phrase_findings_once").on(t.surface, t.day, t.phrase),

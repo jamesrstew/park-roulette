@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, lt, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { newsSettings, seasonPhraseFindings } from "@/db/schema";
 import { type AlertOutcome, sendAlert } from "@/lib/alerts";
@@ -22,27 +22,45 @@ export async function getSeasonPhrasesRefuse(): Promise<boolean> {
   }
 }
 
-/** Keep a draft's findings for the Monday email (never blocks a hand-in). */
+/**
+ * Keep a draft's findings for the Monday email, once per draft (surface
+ * and day) and phrase: a check records it, and a hand-in still carrying
+ * it marks it handed in. Never throws: a failed write never blocks a
+ * check or a hand-in.
+ */
 export async function recordPhraseFindings(
   surface: string,
   day: string,
   findings: readonly Pick<PhraseFinding, "phrase" | "message">[] | undefined,
+  { handedIn }: { handedIn: boolean },
 ): Promise<void> {
   if (!findings?.length) return;
-  await db
-    .insert(seasonPhraseFindings)
-    .values(
-      findings.map((f) => ({
-        surface,
-        day,
-        phrase: f.phrase.toLowerCase(),
-        message: f.message,
-      })),
-    )
-    .onConflictDoNothing()
-    .catch((e) =>
-      console.error("[season-phrases] record failed", (e as Error)?.name),
-    );
+  try {
+    await db
+      .insert(seasonPhraseFindings)
+      .values(
+        findings.map((f) => ({
+          surface,
+          day,
+          phrase: f.phrase.toLowerCase(),
+          message: f.message,
+          handedIn,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          seasonPhraseFindings.surface,
+          seasonPhraseFindings.day,
+          seasonPhraseFindings.phrase,
+        ],
+        set: {
+          message: sql`excluded.message`,
+          handedIn: sql`${seasonPhraseFindings.handedIn} or excluded.handed_in`,
+        },
+      });
+  } catch (e) {
+    console.error("[season-phrases] record failed", (e as Error)?.name);
+  }
 }
 
 /** Lines in one Monday email, at most (the rest are counted). */
@@ -82,16 +100,23 @@ export async function seasonPhrasesWeekly(
     )
     .orderBy(desc(seasonPhraseFindings.foundAt));
   if (!rows.length) return "nothing found";
+  // Handed-in ones first: those are what refusing would have stopped.
+  rows.sort((a, b) => Number(b.handedIn) - Number(a.handedIn));
   const shown = rows.slice(0, PHRASE_EMAIL_MAX);
+  const kept = rows.filter((r) => r.handedIn).length;
   const refusing = await getSeasonPhrasesRefuse();
   return sendAlert({
     key: `season:phrases:${today.date}`,
-    subject: `Season check: ${rows.length} ${rows.length === 1 ? "phrase" : "phrases"} this week`,
+    subject: `Season check: ${rows.length} flagged, ${kept} still in a hand-in`,
     text: [
+      `Flagged at a check this week: ${rows.length}. Still in the draft that was handed in: ${kept}.`,
       refusing
-        ? "The season check refused these drafts this week:"
-        : "The season check would have refused these this week (it only warns for now):",
-      ...shown.map((r) => `- ${r.surface} for ${r.day}: ${r.message}`),
+        ? "The season check refused these:"
+        : "Refusing would have stopped the handed-in ones (it only warns for now):",
+      ...shown.map(
+        (r) =>
+          `- ${r.handedIn ? "[handed in] " : ""}${r.surface} for ${r.day}: ${r.message}`,
+      ),
       ...(rows.length > shown.length
         ? [`- and ${rows.length - shown.length} more`]
         : []),
@@ -101,5 +126,21 @@ export async function seasonPhrasesWeekly(
         : "After two clean weeks it can start refusing: see lib/season-phrases.ts.",
     ].join("\n"),
     everyMinutes: 6 * 24 * 60,
+    // Once a week (its key), never held back by the hourly budget.
+    priority: true,
   });
+}
+
+/** An issue report's season findings, as recordPhraseFindings takes them. */
+export function seasonFindings(report: {
+  warnings: readonly { rule: string; path: string; message: string }[];
+  errors: readonly { rule: string; path: string; message: string }[];
+}): { phrase: string; message: string }[] {
+  return [...report.warnings, ...report.errors]
+    .filter((f) => f.rule === "season")
+    .map((f) => ({
+      // The message quotes the phrase first ('wheel_pick: "splash pad" ...').
+      phrase: /"([^"]+)"/.exec(f.message)?.[1] ?? f.path,
+      message: f.message,
+    }));
 }

@@ -6,15 +6,24 @@ import {
   WADING,
   WARM,
 } from "@/lib/season";
+import { INDOOR } from "@/lib/social/indoor";
 
 /**
  * The season phrase check (step 1c): a narrow, draft-time look at writer
  * prose for phrases that sell a draw out of its season in the outing's
  * months ("splash pad" in December). Never a word list of places: names
- * (parks, venues, towns, events) are masked first, so "Stone Creek",
- * "Mirror Pond" or an event called "Sledding at Wanoga" never count.
- * Never weather ("snow" and "First snow" are fine). Never code-made text,
- * never at publish time. Pure.
+ * (parks, venues, indoor places, towns, events) are masked first, so
+ * "Stone Creek", "Mirror Pond" or an event called "Sledding at Wanoga"
+ * never count. Never weather ("snow" and "First snow" are fine), and
+ * never winter's own versions ("snow tubing", "ice fishing", "wade
+ * through the snow"). Never code-made text, never at publish time. Pure.
+ *
+ * Words in double quotes don't count: in our copy a quoted phrase is a
+ * name or a sign ("the 'Splash Zone' room"), not something we're selling.
+ *
+ * Event titles are masked whole; a writer who shortens one ("the Fishing
+ * Derby" for "Annual Fishing Derby") may still trip it. That's a warning
+ * for the writer to note, accepted while the check only warns.
  *
  * Warn-only while news_settings.season_phrases_refuse is off (the
  * default). After two clean weeks of the Monday "season check" email,
@@ -52,13 +61,15 @@ export const SEASON_PHRASES: readonly SeasonPhrase[] = [
     months: COLD,
   },
   {
-    re: /\bwad(?:e|es|ing)\b|\briver beach(?:es)?\b|\bswimming holes?\b|\btubing\b/i,
+    // Not "wade through" (snow, a pile of leaves), not "snow tubing".
+    re: /\bwad(?:e|es|ing)\b(?! (?:through|across|into)\b)|\briver beach(?:es)?\b|\bswimming holes?\b|(?<!\bsnow )(?<!\bsnow-)\btubing\b/i,
     what: "wading or a river beach",
     kind: "water",
     months: WADING,
   },
   {
-    re: /\bfishing(?: ponds?| docks?)?\b|\bstocked ponds?\b|\bcast a line\b/i,
+    // Not "ice fishing", a "magnet fishing" game, or "fishing for" a word.
+    re: /(?<!\bice )(?<!\bice-)(?<!\bmagnet )(?<!\bmagnetic )\bfishing\b(?! (?:for|game)\b)(?: ponds?| docks?)?|\bstocked ponds?\b|\bcast a line\b/i,
     what: "fishing",
     kind: "water",
     months: FISHING,
@@ -71,6 +82,46 @@ export const SEASON_PHRASES: readonly SeasonPhrase[] = [
   },
 ];
 
+/** Places in our copy that aren't on the map's town list. */
+export const SEASON_TOWNS = [
+  "Bend",
+  "Redmond",
+  "Sisters",
+  "Prineville",
+  "Madras",
+  "Culver",
+  "La Pine",
+  "Sunriver",
+  "Terrebonne",
+  "Metolius",
+  "Crooked River Ranch",
+  "Tumalo",
+  "Powell Butte",
+  "Camp Sherman",
+  "Black Butte Ranch",
+  "Mirror Pond",
+  "Deschutes River",
+  "Crooked River",
+];
+
+/**
+ * Every name the check masks, for both the social and the newsletter
+ * checks: parks, venues, indoor places, event titles and towns.
+ */
+export function seasonNameList(o: {
+  parks: Iterable<string>;
+  venues: Iterable<string>;
+  events: Iterable<string>;
+}): string[] {
+  return [
+    ...o.parks,
+    ...o.venues,
+    ...INDOOR.map((p) => p.name),
+    ...o.events,
+    ...SEASON_TOWNS,
+  ];
+}
+
 const MONTH_NAMES =
   "January February March April May June July August September October November December".split(
     " ",
@@ -79,17 +130,22 @@ const MONTH_NAMES =
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * Text with these names blanked out, longest first, on word boundaries
- * (the same mask mashupProblems uses for our parks and towns).
+ * Text with these names blanked out, longest first, never inside a word
+ * (a name may start or end with punctuation: "Kids Fest!", "Gym (Bend)").
+ * The same mask mashupProblems uses for our parks and towns.
  */
 export function maskNames(text: string, names: Iterable<string>): string {
   return [...new Set([...names].map((n) => n.trim()).filter(Boolean))]
     .sort((a, b) => b.length - a.length)
     .reduce(
-      (acc, nm) => acc.replace(new RegExp(`\\b${escapeRe(nm)}\\b`, "gi"), " "),
+      (acc, nm) =>
+        acc.replace(new RegExp(`(?<!\\w)${escapeRe(nm)}(?!\\w)`, "gi"), " "),
       text,
     );
 }
+
+/** Words in double quotes, blanked (a name or a sign, not a pitch). */
+const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
 
 export type PhraseFinding = {
   /** The words as written ("splash pad"). */
@@ -109,7 +165,7 @@ export function seasonPhraseFindings(
   text: string,
   o: { months: readonly number[]; names: Iterable<string>; label: string },
 ): PhraseFinding[] {
-  const masked = maskNames(text, o.names);
+  const masked = maskNames(text, o.names).replace(QUOTED, " ");
   const out: PhraseFinding[] = [];
   for (const p of SEASON_PHRASES) {
     const off = o.months.filter((m) => !p.months.has(m));

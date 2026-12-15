@@ -834,8 +834,11 @@ export async function handleDrafts(
   const out: DraftOutcome[] = [];
   for (const post of draft.posts) {
     const r = await validatePost(post, draft.week_of, ctx);
-    // The season phrase check's findings, for Monday's email (hand-ins only).
-    if (store) await recordPhraseFindings(r.type, r.slotDate, r.seasonPhrases);
+    // The season phrase check's findings, for Monday's email: a check and
+    // a hand-in alike, so it shows how often a flag survives to hand-in.
+    await recordPhraseFindings(r.type, r.slotDate, r.seasonPhrases, {
+      handedIn: store,
+    });
     if (!r.ok || !r.spec) {
       out.push({ ...r, stored: false });
       continue;

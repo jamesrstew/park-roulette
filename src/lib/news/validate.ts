@@ -31,7 +31,7 @@ import type { Plan } from "./plan-types";
 import { opensWithGreeting } from "./hello";
 import { weekdayOf, weekendOf } from "./time";
 import { outingMonths } from "@/lib/season";
-import { seasonPhraseFindings } from "@/lib/season-phrases";
+import { seasonNameList, seasonPhraseFindings } from "@/lib/season-phrases";
 import { LIKES_FLOOR, postUrl } from "./xapi";
 import { ageTags } from "@/lib/events/ages";
 import { dateEnds, type StoredEvent } from "@/lib/events/model";
@@ -85,28 +85,6 @@ export type Rule =
   | "season";
 
 export type Finding = { rule: Rule; path: string; message: string };
-
-/** Towns and places a season phrase may sit inside (masked first). */
-const ISSUE_TOWNS = [
-  "Bend",
-  "Redmond",
-  "Sisters",
-  "Prineville",
-  "Madras",
-  "Culver",
-  "La Pine",
-  "Sunriver",
-  "Terrebonne",
-  "Metolius",
-  "Crooked River Ranch",
-  "Tumalo",
-  "Powell Butte",
-  "Camp Sherman",
-  "Black Butte Ranch",
-  "Mirror Pond",
-  "Deschutes River",
-  "Crooked River",
-];
 
 export type ValidationReport = {
   ok: boolean;
@@ -1223,13 +1201,14 @@ export async function validateIssue(
 
   // The season phrase check: the writer's own words, at draft time only.
   if (ctx.stage !== "send") {
-    const names = [
-      ...[...ctx.parks.values()].map((p) => p.name),
-      ...catalog.venues.map((v) => v.name),
-      ...(issue.weekend ?? []).map((w) => w.name),
-      ...[...(ctx.eventData?.values() ?? [])].map((e) => e.data.title),
-      ...ISSUE_TOWNS,
-    ];
+    const names = seasonNameList({
+      parks: [...ctx.parks.values()].map((p) => p.name),
+      venues: catalog.venues.map((v) => v.name),
+      events: [
+        ...(issue.weekend ?? []).map((w) => w.name),
+        ...[...(ctx.eventData?.values() ?? [])].map((e) => e.data.title),
+      ],
+    });
     const months = outingMonths(issue.issue_date);
     const prose: [string, string[]][] = [
       ["subject", [issue.subject]],

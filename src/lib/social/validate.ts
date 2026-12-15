@@ -9,9 +9,9 @@ import { unsafeText } from "@/lib/news/safety";
 import {
   maskNames,
   type PhraseFinding,
+  seasonNameList,
   seasonPhraseFindings,
 } from "@/lib/season-phrases";
-import { INDOOR } from "./indoor";
 import {
   featureDraw,
   type MonthSet,
@@ -1953,7 +1953,7 @@ export async function validatePost(
   // The writer's own words, at draft time only (a redraw is past it).
   if (ctx.redraw) return r;
   const findings = seasonPhraseFindings(draftProse(d), {
-    months: outingMonths(r.slotDate),
+    months: proseMonths(d, weekOf, r.slotDate),
     names: seasonNames(ctx),
     label: d.type === "at_home" ? "at home" : "unpack",
   });
@@ -1980,31 +1980,35 @@ function draftProse(d: PostDraft): string {
     : [d.headline, d.intro ?? "", ...d.items.map((i) => i.what)].join("\n");
 }
 
-/** Every name the season check masks: parks, venues, indoor places, events, towns. */
+/**
+ * The months a draft's words are for: a holiday Sunday Unpack is about
+ * its break week (Monday to Friday after it), not that Sunday; otherwise
+ * the weekend after the post (lib/season.ts outingMonths).
+ */
+export function proseMonths(
+  d: PostDraft,
+  weekOf: string,
+  slotDate: string,
+): number[] {
+  if (d.type === "unpack" && d.slot === "sun")
+    return [
+      ...new Set(
+        [0, 1, 2, 3, 4].map((i) => Number(addDays(weekOf, i).slice(5, 7))),
+      ),
+    ];
+  return outingMonths(slotDate);
+}
+
+/** Every name the season check masks (lib/season-phrases.ts seasonNameList). */
 export function seasonNames(
   ctx: Pick<SocialCtx, "parks" | "events" | "catalog">,
 ): string[] {
-  return [
-    ...[...ctx.parks.values()].map((p) => p.name),
-    ...ctx.catalog.venues.map((v) => v.name),
-    ...INDOOR.map((p) => p.name),
-    ...[...ctx.events.values()].map((e) => e.data.title),
-    ...TOWNS,
-    ...EXTRA_PLACES,
-  ];
+  return seasonNameList({
+    parks: [...ctx.parks.values()].map((p) => p.name),
+    venues: ctx.catalog.venues.map((v) => v.name),
+    events: [...ctx.events.values()].map((e) => e.data.title),
+  });
 }
-
-/** Places that aren't towns on our map but are in our posts' names. */
-const EXTRA_PLACES = [
-  "Crooked River Ranch",
-  "Tumalo",
-  "Powell Butte",
-  "Camp Sherman",
-  "Black Butte Ranch",
-  "Mirror Pond",
-  "Deschutes River",
-  "Crooked River",
-];
 
 /**
  * Just before a post goes out: do its facts still hold? Events still

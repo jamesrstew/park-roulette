@@ -3,7 +3,12 @@ import parksJson from "../../data/parks.json";
 import listRows from "./reels/__fixtures__/list-2026-12-04-rows.json";
 import { CATALOG } from "./news/catalog";
 import { ALL_YEAR } from "./season";
-import { maskNames, seasonPhraseFindings } from "./season-phrases";
+import {
+  maskNames,
+  SEASON_PHRASES,
+  seasonNameList,
+  seasonPhraseFindings,
+} from "./season-phrases";
 import { INDOOR } from "./social/indoor";
 
 const PARK_NAMES = (parksJson as { name: string; city: string }[]).map(
@@ -52,12 +57,77 @@ describe("the season phrase check", () => {
         expect(check(`Don't miss ${title}.`, [m]), title).toEqual([]);
   });
 
-  it("would trip on those names without the mask (the mask is doing the work)", () => {
-    expect(check("Annual Fishing Derby", [12], [])).toHaveLength(1);
-    expect(check("Sledding at Wanoga", [7], [])).toHaveLength(1);
+  it("masks every name that holds a season phrase (the mask does the work)", () => {
+    const seasonal = [
+      ...EVENT_TITLES,
+      ...CATALOG.venues.map((v) => v.name),
+      ...INDOOR.map((p) => p.name),
+      // Names that start or end with punctuation.
+      "Splash Pad Zone (indoor)!",
+      "Sledding Fest!",
+    ].filter((n) => SEASON_PHRASES.some((p) => p.re.test(n)));
+    expect(seasonal).toEqual(
+      expect.arrayContaining([
+        "Annual Fishing Derby",
+        "Sledding at Wanoga",
+        "Splash Pad Zone (indoor)!",
+      ]),
+    );
+    const names = [...NAMES, "Splash Pad Zone (indoor)!", "Sledding Fest!"];
+    for (const name of seasonal) {
+      // Unmasked, each would trip in some month.
+      expect(
+        MONTHS.some((m) => check(`Try ${name} today.`, [m], []).length),
+        name,
+      ).toBe(true);
+      for (const m of MONTHS)
+        expect(check(`Try ${name} today.`, [m], names), name).toEqual([]);
+    }
   });
 
-  it("masks names on word boundaries, longest first", () => {
+  it("names the shared mask list: parks, venues, indoor places, events, towns", () => {
+    const list = seasonNameList({
+      parks: ["Pine Nursery Park"],
+      venues: ["The Pavilion"],
+      events: ["Annual Fishing Derby"],
+    });
+    expect(list).toEqual(
+      expect.arrayContaining([
+        "Pine Nursery Park",
+        "The Pavilion",
+        "Annual Fishing Derby",
+        "Crooked River Ranch",
+        INDOOR[0].name,
+      ]),
+    );
+  });
+
+  it("never trips on winter's own versions, or on at-home games", () => {
+    for (const text of [
+      "Snow tubing at the sno-park this weekend",
+      "Snow-tubing hills open Saturday",
+      "Ice fishing is for grown-ups: stay off the ice",
+      "Play a magnet fishing game with paper clips",
+      "A magnetic fishing game for the littles",
+      "No fishing for compliments: the slide is just fun",
+      "Wade through the snow to the fort",
+      "Kids wade into the leaf pile",
+      "Build a snow fort, then warm up with cocoa",
+      "Paint snowflakes and hang them in a window",
+      "A cozy morning of puppets and a blanket fort",
+      'Find the "Splash Zone" room at the library',
+    ])
+      for (const m of MONTHS)
+        expect(check(text, [m]), `${text} (${m})`).toEqual([]);
+  });
+
+  it("masks names never inside a word, longest first, punctuation and all", () => {
+    expect(maskNames("Go to Kids Fest! today", ["Kids Fest!"])).toBe(
+      "Go to   today",
+    );
+    expect(maskNames("Gym (Bend) has a pool", ["Gym (Bend)"])).toBe(
+      "  has a pool",
+    );
     expect(
       maskNames("Stone Creek and Stone Creek Park", [
         "Stone Creek",

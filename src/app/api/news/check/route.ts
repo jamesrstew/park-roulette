@@ -1,3 +1,7 @@
+import {
+  recordPhraseFindings,
+  seasonFindings,
+} from "@/lib/season-phrases-store";
 import { nextDraftDate, validateContext } from "@/lib/news/data";
 import {
   ingestOk,
@@ -13,7 +17,7 @@ export const maxDuration = 120;
 
 /**
  * The writer's self-check: the exact validator the sender runs, with the
- * full report. Saves nothing. ?network=0 skips fetching links and
+ * full report. Saves nothing but the season check's findings. ?network=0 skips fetching links and
  * evidence (fast, for a first pass).
  */
 export async function POST(req: Request) {
@@ -32,6 +36,16 @@ export async function POST(req: Request) {
   const report = await validateIssue(
     body,
     await validateContext(date as string, { network, familiarity: true }),
+  );
+  // The season phrase check's findings, for Monday's email (a check, not
+  // a hand-in: the email counts both).
+  await recordPhraseFindings(
+    "newsletter",
+    date as string,
+    seasonFindings(report),
+    {
+      handedIn: false,
+    },
   );
   return json(report);
 }
