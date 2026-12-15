@@ -104,6 +104,24 @@ both, by each one's day:
   `audio_configuration` (`audio_volume` 100, `video_volume` 1). The video
   carries a silent AAC track: without an audio stream, a container with
   music goes to ERROR 2207082.
+- **Trending music** (James, December 15, 2026: "In general on music I
+  want trending music"). After the Mac's run queues a list or pairing
+  reel (`pick_music` in `scripts/reels/run.sh`), the runner reads
+  Instagram's trending list (`music-pick.mts --list`: `GET /ig_audio`
+  with no search, about 25 songs; Meta authorizes them for third-party
+  use, though never for ads, so a reel with one can't be boosted) and
+  keeps the ones that fit (`trendingCandidates`: music, long enough, 4
+  minutes at most, in season, not used in the last 8 reels, nothing in
+  the title or artist that's never ours). Claude then picks one or none
+  (`/reel-week music`, section 4M: only a song it knows is clean and
+  upbeat; unsure is a no), with no env anywhere, and the runner keeps it
+  on the queued post (`--set`: one of the candidates, the post still
+  queued with no song; `report.pick`). At its container the server uses
+  it while it's fresh (3 days, `pickUsable`) and not used lately (from
+  "trending"); else the week's search, as below. Any trouble means the
+  week's search, never a failed run. A trending song reached FINISHED on
+  our account on December 15, 2026 (a container made and never
+  published), so they publish through the API.
 - **The song** (`src/lib/reels/music.ts`), picked when the container is
   made: the week's search (`musicKeyword`, the spec's `songMood`: upbeat
   searches since December 15, 2026, when James found the music "really

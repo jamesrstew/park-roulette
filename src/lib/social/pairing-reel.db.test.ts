@@ -218,6 +218,49 @@ describe.skipIf(!local)(
       expect(await social.mashupHistory("2026-12-30")).toHaveLength(1);
     });
 
+    it("uses the trending song picked on the Mac, unless it's stale (December 15, 2026)", async () => {
+      await queueReel();
+      const week = PAIRING_WEEK;
+      const pick = {
+        id: "4444444444",
+        title: "Rivers and Roads",
+        artist: "The Head And The Heart",
+        at: "2026-12-14T15:00:00Z",
+      };
+      expect(await reels.setReelPick(week, "pairing", pick)).toBe(true);
+      await run(T1930);
+      const c = reelCreates()[0].body;
+      expect(JSON.parse(c.get("audio_configuration")!).audio_id).toBe(
+        "4444444444",
+      );
+      const p = await reelPost();
+      expect(p.report.audio).toMatchObject({
+        id: "4444444444",
+        from: "trending",
+      });
+      expect(p.report.music).toBe(
+        "Trending: Rivers and Roads (The Head And The Heart), picked on the Mac.",
+      );
+      // Once it has a song, a pick isn't kept again.
+      expect(await reels.setReelPick(week, "pairing", pick)).toBe(false);
+    });
+
+    it("a stale pick gives way to the week's search", async () => {
+      await queueReel();
+      await reels.setReelPick(PAIRING_WEEK, "pairing", {
+        id: "4444444444",
+        title: "Old",
+        artist: "Song",
+        at: "2026-12-01T15:00:00Z",
+      });
+      await run(T1930);
+      const c = reelCreates()[0].body;
+      expect(JSON.parse(c.get("audio_configuration")!).audio_id).toBe(
+        "3333333333",
+      );
+      expect((await reelPost()).report.music).toMatch(/^"jingle bell rock"/);
+    });
+
     it(
       "goes in the carousel's place: the carousel waits, then is skipped, and only the reel publishes",
       { timeout: 30_000 },

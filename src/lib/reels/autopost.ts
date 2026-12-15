@@ -2,7 +2,7 @@ import type { EventRow } from "@/lib/events/model";
 import { addDays, pacificInstant } from "@/lib/news/time";
 import { weekendDataProblems } from "./events";
 import { listProblems } from "./list-format";
-import type { ReelAudio } from "./music";
+import type { ReelAudio, TrendingPick } from "./music";
 import { parseSpec } from "./spec";
 import { SLOTS } from "@/lib/social/model";
 
@@ -94,6 +94,8 @@ export type ReelReport = {
   warnings: string[];
   audio?: ReelAudio | null;
   music?: string | null;
+  /** A trending song picked on the Mac's run (music.ts TrendingPick). */
+  pick?: TrendingPick;
   tried?: string[];
   /** The container ERRORed with music, so it was made again without. */
   droppedAudio?: boolean;

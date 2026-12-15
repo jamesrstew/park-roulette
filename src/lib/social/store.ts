@@ -119,7 +119,7 @@ import {
 } from "@/lib/reels/pairing";
 import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
 import { NAME_DAYS } from "@/lib/pairing-pages";
-import { AUDIO_REPEAT_POSTS, pickAudio } from "@/lib/reels/music";
+import { AUDIO_REPEAT_POSTS, pickAudio, pickUsable } from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
@@ -3151,9 +3151,10 @@ async function reelStep(
 
 /**
  * The songs of the last reel posts that had one (every attempt's song
- * counts, so a failed or skipped one's too).
+ * counts, so a failed or skipped one's too), but this post's. The Mac's
+ * trending pick reads it too (scripts/reels/music-pick.mts).
  */
-async function recentReelAudio(exceptId: number): Promise<Set<string>> {
+export async function recentReelAudio(exceptId: number): Promise<Set<string>> {
   const rows = await db
     .select({ report: socialPosts.report })
     .from(socialPosts)
@@ -3223,7 +3224,17 @@ async function reelCreate(
   }
   let audio = withAudio ? (report.audio ?? null) : null;
   let music = withAudio ? (report.music ?? null) : "Made again without music.";
-  if (withAudio && report.audio === undefined) {
+  // A trending song picked on the Mac (music.ts TrendingPick), unless
+  // it's stale or was used lately: then the week's search, as before.
+  if (withAudio && report.audio === undefined && report.pick) {
+    const recent = await recentReelAudio(post.id);
+    if (pickUsable(report.pick, { now, recent })) {
+      const p = report.pick;
+      audio = { id: p.id, title: p.title, artist: p.artist, from: "trending" };
+      music = `Trending: ${p.title} (${p.artist}), picked on the Mac.`;
+    }
+  }
+  if (withAudio && audio === null && report.audio === undefined) {
     const spec = post.spec as { week?: string };
     const keyword = isPairingPost(post)
       ? pairingMusicKeyword(spec.week ?? mondayOf(post.slotDate))

@@ -658,7 +658,51 @@ list_reel() {
     5) LIST_RESULT="this week's reel post moved on; nothing to do" ;;
     *) fail "reel:publish --auto refused $id" ;;
   esac
+  if [ "$code" = 0 ]; then
+    pick_music list "$id"
+    LIST_RESULT="$LIST_RESULT, with $MUSIC_NOTE"
+  fi
   echo "$LIST_RESULT"
+}
+
+# pick_music <list|pairing> <id>: a trending song for the reel just
+# queued (docs/reels.md "Trending music"): the runner reads Instagram's
+# trending list (music-pick.mts --list), Claude picks a family-friendly,
+# upbeat one or none (/reel-week music, no env anywhere), and the runner
+# keeps it on the post if it's one of the candidates (--set). Any trouble
+# means the week's search at 7:45 pm, as before: never a failed run. The
+# env is open before and after.
+MUSIC_NOTE=""
+pick_music() {
+  local kind="$1" id="$2" code=0
+  local cand="$BRIEF/music-$kind.json" pick="scripts/reels/specs/$id-music.json"
+  rm -f "$REPO/$pick" "$cand"
+  MUSIC_NOTE="the week's music search"
+  runenv music-pick.mts --list "$kind" "$cand" >"$BRIEF/music-list.txt" 2>&1 || code=$?
+  if [ "$code" != 0 ]; then
+    [ "$code" = 3 ] || MUSIC_NOTE="the trending list didn't load; $MUSIC_NOTE"
+    echo "Music: $MUSIC_NOTE"
+    return 0
+  fi
+  if ! command -v claude >/dev/null; then
+    echo "Music: claude isn't on PATH; $MUSIC_NOTE"
+    return 0
+  fi
+  env_close
+  printf '{"musicKind":"%s","candidates":".reels/brief/music-%s.json","pickFile":"%s"}\n' \
+    "$kind" "$kind" "$pick" >"$BRIEF/run.json"
+  if ! run_claude music soft; then
+    rm -f "$REPO/$pick"
+    env_open || fail "couldn't pull the production env again"
+    echo "Music: Claude's step failed; $MUSIC_NOTE"
+    return 0
+  fi
+  env_open || fail "couldn't pull the production env again"
+  code=0
+  runenv music-pick.mts --set "$kind" "$cand" "$pick" >>"$BRIEF/music-list.txt" 2>&1 || code=$?
+  rm -f "$REPO/$pick"
+  [ "$code" = 0 ] && MUSIC_NOTE="a trending song"
+  echo "Music: $MUSIC_NOTE"
 }
 
 # --- The pairing reel: the runner's, but for Claude's place lines ----------
@@ -790,6 +834,8 @@ pairing_reel() {
     pairing_state
     [ "$POST" = queued ] ||
       fail "publish said it queued $id, but this week's pairing reel post is $POST"
+    pick_music pairing "$id"
+    PAIRING_RESULT="$PAIRING_RESULT, with $MUSIC_NOTE"
   fi
 }
 

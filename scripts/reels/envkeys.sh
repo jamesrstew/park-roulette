@@ -16,7 +16,7 @@ reels_env_keys() {
     publish.mts)
       echo "DATABASE_URL BLOB_READ_WRITE_TOKEN RESEND_API_KEY ALERT_EMAIL NEWS_FROM NEWS_REPLY_TO $site" ;;
     # The runner's own (never on Claude's allowlist, see prod.sh).
-    insights.mts)
+    insights.mts | music-pick.mts)
       echo "DATABASE_URL IG_ACCESS_TOKEN IG_USER_ID IG_APP_SECRET $site" ;;
     alert.mts)
       echo "RESEND_API_KEY ALERT_EMAIL NEWS_FROM NEWS_REPLY_TO" ;;
