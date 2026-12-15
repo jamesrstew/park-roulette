@@ -721,6 +721,24 @@ lines"; `src/lib/reels/pairing.ts`).
     made-up places); and across the set, no two cards share a word of 4
     letters or more (by stem) or a two-word phrase, and only one line has
     an "X and Y" list or a ", then".
+  - **Play lines** (James approved the follow-up, December 15, 2026): a
+    park's line on the card (in its tinted box) is written the same way,
+    a recommendation of what the kids do ("Let the kids find the river
+    gate behind the Boat House"), from our own verified park profile:
+    the card's line and the park's traits in season that month, their
+    keys and their sources' quotes (`anchorFacts`; a summer sprayground
+    never shows up in December). It opens with `PLAY_VERBS` (Let, Send,
+    Climb, Race, Head...) or a point-of-view opener and follows every
+    other rule; the reel's place and play lines are checked together for
+    sameness. An indoor place or an event keeps its own line. A play
+    line that fails is left off, and the card shows the park's own line.
+  - **Nothing repeats from week to week:** before Claude runs, the runner
+    reads the lines earlier pairing reels wrote (`past-lines.mts`, place
+    lines by Google place id, play lines by park slug), Claude writes
+    something new for a place or park that comes back, and `reel:lines
+--past` drops a line that shares two words, or its opener and a word,
+    with one of that place's earlier lines (`pastProblems`). The server
+    doesn't re-check this one.
   - On the card, the line is in the hand font and the pair's crayon,
     under the place's name, so it reads as our voice beside the play
     spot's facts in their tinted box. Every card shows the way quietly

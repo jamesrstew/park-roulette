@@ -1,25 +1,53 @@
+import { PROFILES } from "@/lib/park-profiles";
 import { ABOUT_DRINKS, NO_DRINKS, type PlaceTexts } from "@/lib/social/mashup";
 import { textProblems } from "@/lib/social/validate";
 
 /**
- * A pairing reel's place lines (James, December 15, 2026): one line per
- * food place, written on the Mac's Monday run by Claude (/reel-week
- * pairing) from Google's texts about the place (the pair's `google`,
- * read when the carousel was made), in a Bend parent's voice: a
- * recommendation with a point of view ("Get the poke bowl, then claim a
- * heated bench"), never Google's generic words ("Lively food cart pod").
+ * A pairing reel's lines (James, December 15, 2026), written on the
+ * Mac's Monday run by Claude (/reel-week pairing) in a Bend parent's
+ * voice, a recommendation with a point of view, never generic words:
+ * - a place line for each food place, from Google's texts about it (the
+ *   pair's `google`, read when the carousel was made): "Get the poke
+ *   bowl at the shaded tables", not "Lively food cart pod";
+ * - a play line for each park, from our own verified park profile (its
+ *   in-season traits and their sources' words: `anchorFacts`): "Let the
+ *   kids find the river gate behind the Boat House", not "A small river
+ *   access gate behind the Boat House". An event or an indoor place keeps
+ *   its own line.
  * Every line is checked here, on the Mac before the render and on the
  * server before the reel goes; a line that breaks a rule is left off its
- * card (`cleanLines`), never the reel. Pure.
+ * card (`cleanLines`), never the reel. Lines too like the ones the same
+ * place had in an earlier reel drop on the Mac (`pastProblems`). Pure.
  */
+
+/** Which line on a card: the food place's, or the play spot's. */
+export type Slot = "place" | "play";
+
+/** A line to check: its pair, slot, words, and the facts it's from. */
+export type LineIn = {
+  n: number;
+  slot: Slot;
+  line: string;
+  /** The facts it may say (Google's texts, or our park profile's). */
+  facts: string;
+  /** The food place is drinks-led (`drinksLed`): no line at all. */
+  drinksLed?: boolean;
+};
+
+/** A line's name in a reason ("pair 2's play line"). */
+export const lineName = (l: { n: number; slot: Slot }) =>
+  `pair ${l.n}'s ${l.slot} line`;
+/** A line's key in a set (`cleanLines`' keep). */
+export const lineKey = (l: { n: number; slot: Slot }) => `${l.slot}:${l.n}`;
 
 /** A line longer than this is more than a glance, and may not fit. */
 export const LINE_MAX = 56;
 
 /**
- * A line opens with a recommendation: one of these verbs (each names
- * something to eat or a place to sit), or one of the openers that gives a
- * point of view without "we" (`LINE_OPENERS`). Each line opens its own way.
+ * A place line opens with a recommendation: one of these verbs (each
+ * names something to eat or a place to sit), or one of the openers that
+ * gives a point of view without "we" (`LINE_OPENERS`). Each line opens
+ * its own way.
  */
 export const LINE_VERBS = [
   "Get",
@@ -39,6 +67,29 @@ export const LINE_VERBS = [
   "Eat",
 ] as const;
 
+/** A play line's verbs: what the kids do there. */
+export const PLAY_VERBS = [
+  "Let",
+  "Send",
+  "Climb",
+  "Race",
+  "Head",
+  "Save",
+  "Bring",
+  "Aim",
+  "Start",
+  "Try",
+  "Hit",
+  "Take",
+  "Point",
+  "Pack",
+  "Finish",
+  "End",
+  "Walk",
+  "Spot",
+  "Explore",
+] as const;
+
 /** Openers with a point of view ("Worth it for the pierogis"). */
 export const LINE_OPENERS = [
   "Worth it for",
@@ -51,17 +102,20 @@ export const LINE_OPENERS = [
 ] as const;
 
 /** How a line opens, lowercased ("get", "worth it for"), or null. */
-export function opener(line: string): string | null {
+export function opener(line: string, slot: Slot = "place"): string | null {
   const t = line.trim();
   const phrase = LINE_OPENERS.find((o) =>
     t.toLowerCase().startsWith(`${o.toLowerCase()} `),
   );
   if (phrase) return phrase.toLowerCase();
   const first = t.split(/\s+/)[0] ?? "";
-  return (LINE_VERBS as readonly string[]).includes(first)
-    ? first.toLowerCase()
-    : null;
+  const verbs: readonly string[] = slot === "play" ? PLAY_VERBS : LINE_VERBS;
+  return verbs.includes(first) ? first.toLowerCase() : null;
 }
+
+/** However a line opens, either slot's way (for comparing lines). */
+const anyOpener = (line: string) =>
+  opener(line, "place") ?? opener(line, "play");
 
 /**
  * Words that say nothing about a place (Google's and marketing's), and
@@ -80,6 +134,9 @@ export const EXAMPLE_LINES = [
   "Worth it for the wood-fired pizza by the fire pit",
   "Save room for a cinnamon roll on the way out",
   "Claim the covered bench by the play corner",
+  "Let the kids race across the rope bridge first",
+  "Finish at the sandpit under the big pine",
+  "Don't skip the hidden slide past the gazebo",
 ] as const;
 
 /**
@@ -87,7 +144,7 @@ export const EXAMPLE_LINES = [
  * reviewers' boilerplate ("friendly staff", "food trucks").
  */
 const NOT_GROUNDS = new Set(
-  "food foods truck trucks cart carts lot lots pod pods park court place places spot staff service friendly options option variety selection people guests visitors great good local atmosphere vibe area areas meal meals menu say says said highlight highlights mention mentions also offers offer complex location".split(
+  "food foods truck trucks cart carts lot lots pod pods park parks court place places spot staff service friendly options option variety selection people guests visitors great good local atmosphere vibe area areas meal meals menu say says said highlight highlights mention mentions also offers offer complex location playground playgrounds play kids kid children child structure equipment".split(
     " ",
   ),
 );
@@ -142,15 +199,15 @@ const stem = (w: string) => w.replace(/(ies|es|s|ed|ing)$/, "").slice(0, 6);
 /** A line's own words: 4 letters or more, not a stop word or its opener. */
 const content = (line: string) =>
   words(line)
-    .slice((opener(line) ?? "x").split(" ").length)
+    .slice((anyOpener(line) ?? "x").split(" ").length)
     .filter((w) => w.length >= 4 && !STOP.has(w));
 
-/** One line's problems, alone (the place's own texts for grounding). */
+/** One line's problems, alone (its own facts for grounding). */
 export function lineProblems(
-  line: string,
-  google: PlaceTexts | null | undefined,
+  l: Pick<LineIn, "line" | "slot" | "facts" | "drinksLed">,
   month: number,
 ): string[] {
+  const { line, slot, facts } = l;
   const out: string[] = [];
   const t = line.trim();
   if (t !== line || /\s{2,}/.test(line)) out.push("stray spaces");
@@ -160,12 +217,12 @@ export function lineProblems(
   const weather = WEATHER.exec(t);
   if (weather)
     out.push(`"${weather[0]}" is the weather (the reel is evergreen)`);
-  if (!opener(t))
+  if (!opener(t, slot))
     out.push(
-      `opens with "${t.split(/\s+/)[0] ?? ""}", not a recommendation (${LINE_VERBS.slice(0, 6).join(", ")}..., or "${LINE_OPENERS[0]}"...)`,
+      `opens with "${t.split(/\s+/)[0] ?? ""}", not a recommendation (${(slot === "play" ? PLAY_VERBS : LINE_VERBS).slice(0, 6).join(", ")}..., or "${LINE_OPENERS[0]}"...)`,
     );
   if (/,\s*with\b/i.test(t)) out.push('a ", with" tail (say one thing)');
-  if (drinksLed(google))
+  if (slot === "place" && l.drinksLed)
     out.push("a drinks-led place (Google's own name for it): no line");
   const copied = EXAMPLE_LINES.find(
     (e) =>
@@ -183,12 +240,14 @@ export function lineProblems(
       p.replace(/^line: /, ""),
     ),
   );
-  // Grounded: two of its words (a dish, a seat, a feature) are in
-  // Google's words about the place, not counting boilerplate, so most of
-  // it is specific and true (one match would let half a line be made up).
-  const facts = [google?.editorial, google?.generative, google?.review]
-    .filter(Boolean)
-    .join(" ");
+  // Grounded: two of its words (a dish, a seat, a feature) are in its
+  // facts (Google's words, or our park profile's), not counting
+  // boilerplate, so most of it is specific and true (one match would let
+  // half a line be made up).
+  const where =
+    slot === "play"
+      ? "our facts about the park"
+      : "Google's words about the place";
   const known = new Set(
     withParts(words(facts))
       .filter((w) => w.length >= 4 && !NOT_GROUNDS.has(w))
@@ -202,106 +261,166 @@ export function lineProblems(
   if (grounded.size < 2)
     out.push(
       grounded.size
-        ? "only one thing on it is in Google's words about the place (two, so it's true)"
-        : "nothing on it is in Google's words about the place",
+        ? `only one thing on it is in ${where} (two, so it's true)`
+        : `nothing on it is in ${where}`,
     );
   return out;
 }
 
 /**
- * The lines together: each opens its own way, no two share a word of 4
- * letters or more (stems: "tacos" and "taco") or a pair of words, and
- * only one has an "X and Y" list or a ", then", so no card reads like
- * another.
+ * The lines together (a reel's place and play lines): each opens its own
+ * way, no two share a word of 4 letters or more (stems: "tacos" and
+ * "taco") or a pair of words, and only one has an "X and Y" list or a
+ * ", then", so no card reads like another.
  */
 export function setProblems(
-  lines: readonly { n: number; line: string }[],
-): { n: number; why: string }[] {
-  const out: { n: number; why: string }[] = [];
+  lines: readonly { n: number; slot: Slot; line: string }[],
+): { n: number; slot: Slot; why: string }[] {
+  const out: { n: number; slot: Slot; why: string }[] = [];
   for (let i = 0; i < lines.length; i++)
     for (let j = 0; j < i; j++) {
       const a = lines[j];
       const b = lines[i];
-      const fa = opener(a.line) ?? a.line.split(/\s+/)[0]?.toLowerCase();
-      const fb = opener(b.line) ?? b.line.split(/\s+/)[0]?.toLowerCase();
-      if (fa && fa === fb)
-        out.push({ n: b.n, why: `opens like pair ${a.n}'s ("${fa}")` });
+      const say = (why: string) => out.push({ n: b.n, slot: b.slot, why });
+      const fa = anyOpener(a.line) ?? a.line.split(/\s+/)[0]?.toLowerCase();
+      const fb = anyOpener(b.line) ?? b.line.split(/\s+/)[0]?.toLowerCase();
+      if (fa && fa === fb) say(`opens like ${lineName(a)} ("${fa}")`);
       // One shape a set: a two-thing list ("X and Y") or a ", then" once.
       for (const [shape, re] of [
         ['an "X and Y" list', /\band\b/i],
         ['a ", then"', /,\s*then\b/i],
       ] as const)
         if (re.test(a.line) && re.test(b.line))
-          out.push({ n: b.n, why: `${shape} again (pair ${a.n}'s has one)` });
+          say(`${shape} again (${lineName(a)} has one)`);
       const sa = new Set(content(a.line).map(stem));
       const shared = content(b.line).find((w) => sa.has(stem(w)));
-      if (shared)
-        out.push({ n: b.n, why: `shares "${shared}" with pair ${a.n}'s` });
+      if (shared) say(`shares "${shared}" with ${lineName(a)}`);
       // Past the opener (the opener rule says that once).
       const pairs = (s: string) => {
-        const w = words(s).slice((opener(s) ?? "x").split(" ").length);
+        const w = words(s).slice((anyOpener(s) ?? "x").split(" ").length);
         return new Set(w.slice(1).map((x, k) => `${w[k]} ${x}`));
       };
       const pa = pairs(a.line);
       const both = [...pairs(b.line)].find(
         (p) => pa.has(p) && p.split(" ").some((x) => !STOP.has(x)),
       );
-      if (both && !shared)
-        out.push({ n: b.n, why: `shares "${both}" with pair ${a.n}'s` });
+      if (both && !shared) say(`shares "${both}" with ${lineName(a)}`);
     }
   return out;
 }
 
-/** Every line's problems, alone and together, by pair number. */
+/**
+ * A line too like one its place (or park) had in an earlier reel: two of
+ * its words, or its opener and one, are the earlier line's. So a lot that
+ * comes back gets something new.
+ */
+export function pastProblems(
+  line: string,
+  past: readonly string[],
+): string | null {
+  const mine = new Set(content(line).map(stem));
+  for (const p of past) {
+    const theirs = content(p).map(stem);
+    const shared = theirs.filter((w) => mine.has(w)).length;
+    const sameOpen = anyOpener(p) !== null && anyOpener(p) === anyOpener(line);
+    if (shared >= 2 || (sameOpen && shared >= 1))
+      return `too like an earlier reel's line for this place ("${p}")`;
+  }
+  return null;
+}
+
+/** Every line's problems, alone and together. */
 export function linesProblems(
-  lines: readonly {
-    n: number;
-    line: string;
-    google: PlaceTexts | null | undefined;
-  }[],
+  lines: readonly LineIn[],
   month: number,
-): { n: number; why: string }[] {
+): { n: number; slot: Slot; why: string }[] {
   return [
     ...lines.flatMap((l) =>
-      lineProblems(l.line, l.google, month).map((why) => ({ n: l.n, why })),
+      lineProblems(l, month).map((why) => ({ n: l.n, slot: l.slot, why })),
     ),
     ...setProblems(lines),
   ];
 }
 
 /**
- * The lines that may go: each one's own problems drop it, then, in pair
- * order, a line too like one already kept drops. What's dropped, why.
+ * The lines that may go: each one's own problems (and, with `past`, a
+ * line too like its place's earlier ones) drop it, then, in order (place
+ * then play, by pair), a line too like one already kept drops. Kept, by
+ * `lineKey`; what's dropped, why.
  */
 export function cleanLines(
-  lines: readonly {
-    n: number;
-    line: string;
-    google: PlaceTexts | null | undefined;
-  }[],
+  lines: readonly LineIn[],
   month: number,
-): { keep: Set<number>; dropped: { n: number; why: string }[] } {
-  const dropped: { n: number; why: string }[] = [];
-  const kept: { n: number; line: string }[] = [];
-  for (const l of [...lines].sort((a, b) => a.n - b.n)) {
-    const own = lineProblems(l.line, l.google, month);
+  past?: (l: LineIn) => readonly string[],
+): {
+  keep: Set<string>;
+  dropped: { n: number; slot: Slot; why: string }[];
+} {
+  const dropped: { n: number; slot: Slot; why: string }[] = [];
+  const kept: LineIn[] = [];
+  const order = [...lines].sort(
+    (a, b) =>
+      Number(a.slot === "play") - Number(b.slot === "play") || a.n - b.n,
+  );
+  for (const l of order) {
+    const own = lineProblems(l, month);
+    const old = past ? pastProblems(l.line, past(l)) : null;
+    if (old) own.push(old);
     if (own.length) {
-      dropped.push({ n: l.n, why: own.join("; ") });
+      dropped.push({ n: l.n, slot: l.slot, why: own.join("; ") });
       continue;
     }
-    const clash = setProblems([...kept, l]).filter((p) => p.n === l.n);
+    const clash = setProblems([...kept, l]).filter(
+      (p) => p.n === l.n && p.slot === l.slot,
+    );
     if (clash.length) {
-      dropped.push({ n: l.n, why: clash.map((c) => c.why).join("; ") });
+      dropped.push({
+        n: l.n,
+        slot: l.slot,
+        why: clash.map((c) => c.why).join("; "),
+      });
       continue;
     }
     kept.push(l);
   }
-  return { keep: new Set(kept.map((k) => k.n)), dropped };
+  return { keep: new Set(kept.map(lineKey)), dropped };
 }
 
-/** An item (or any record) without its place line. */
-export function withoutLine<T extends object>(i: T): Omit<T, "aboutLine"> {
-  const out = { ...i } as T & { aboutLine?: unknown };
+/**
+ * What a play line may say about a park: our own profile's traits that
+ * are there this month (a sprayground's in summer), their words and their
+ * sources' quotes, and the card's own line. An event or an indoor place
+ * has no play line: null.
+ */
+export function anchorFacts(
+  row: { kind: string; parkSlug: string; trait: string },
+  month: number,
+): string | null {
+  if (row.kind !== "park") return null;
+  const p = PROFILES.get(row.parkSlug);
+  const traits = (p?.traits ?? []).filter(
+    (t) => !t.season || t.season.includes(month),
+  );
+  return [
+    row.trait,
+    ...traits.flatMap((t) => [
+      t.text,
+      ...t.keys,
+      ...t.evidence.map((e) => e.quote),
+    ]),
+  ].join(" ");
+}
+
+/** Google's texts as one string of facts. */
+export const googleFacts = (g: PlaceTexts | null | undefined) =>
+  [g?.editorial, g?.generative, g?.review].filter(Boolean).join(" ");
+
+/** An item (or any record) without its written lines. */
+export function withoutLine<T extends object>(
+  i: T,
+): Omit<T, "aboutLine" | "playLine"> {
+  const out = { ...i } as T & { aboutLine?: unknown; playLine?: unknown };
   delete out.aboutLine;
+  delete out.playLine;
   return out;
 }

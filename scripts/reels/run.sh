@@ -759,7 +759,8 @@ pairing_state() {
 # drafter's exit 3) means no reel, and nothing is wrong: the carousel, if
 # any, goes as it always did. A post past queued is left alone.
 # pairing_lines <id>: Claude writes each food place's line from its Google
-# texts (/reel-week pairing; docs/reels.md "The place lines"), then the
+# texts and each park's play line from its profile, unlike earlier reels'
+# lines (/reel-week pairing; docs/reels.md "The place lines"), then the
 # runner keeps only the lines that pass every rule (reel:lines --clean): a
 # spec that changed anything else goes back to the draft. Any trouble with
 # Claude means no lines, never no reel. The env must be closed.
@@ -767,7 +768,7 @@ LINES_NOTE=""
 pairing_lines() {
   local id="$1" draft="$BRIEF/draft-$1.json" said
   cp "$REPO/scripts/reels/specs/$id.json" "$draft" || fail "couldn't keep the draft"
-  printf '{"pairingId":"%s"}\n' "$id" >"$BRIEF/run.json"
+  printf '{"pairingId":"%s","pastLines":".reels/brief/past-lines.json"}\n' "$id" >"$BRIEF/run.json"
   if ! command -v claude >/dev/null; then
     LINES_NOTE="no place lines (claude isn't on PATH)"
     echo "$LINES_NOTE"
@@ -779,7 +780,7 @@ pairing_lines() {
     echo "$LINES_NOTE"
     return 0
   fi
-  said="$(cd "$REPO" && pnpm exec tsx scripts/reels/lines.mts "scripts/reels/specs/$id.json" --clean --since "$draft" 2>&1)" || {
+  said="$(cd "$REPO" && pnpm exec tsx scripts/reels/lines.mts "scripts/reels/specs/$id.json" --clean --since "$draft" --past "$BRIEF/past-lines.json" 2>&1)" || {
     cp "$draft" "$REPO/scripts/reels/specs/$id.json"
     said="the line check failed; no place lines"
   }
@@ -830,6 +831,10 @@ pairing_reel() {
     echo "(dry run: $PAIRING_RESULT)"
     return 0
   fi
+  # Earlier reels' lines (so a place that comes back gets something new);
+  # none is fine.
+  runenv past-lines.mts "$id" "$BRIEF/past-lines.json" >/dev/null 2>&1 ||
+    printf '{"place":{},"play":{}}\n' >"$BRIEF/past-lines.json"
   # Claude and the render need no env: closed while they run.
   env_close
   pairing_lines "$id"

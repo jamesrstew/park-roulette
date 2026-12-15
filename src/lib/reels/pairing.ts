@@ -35,7 +35,14 @@ import {
   musicKeyword,
   WEEK_COLORS,
 } from "./list-format";
-import { linesProblems } from "./pairing-lines";
+import {
+  anchorFacts,
+  drinksLed,
+  googleFacts,
+  type LineIn,
+  lineName,
+  linesProblems,
+} from "./pairing-lines";
 import type { ReelItem, ReelPair, ReelSpec, ReelSpecInput } from "./spec";
 
 /**
@@ -227,17 +234,59 @@ export function pairingRows(spec: Pick<ReelSpec, "items">): MashupRow[] {
   return pairingCards(spec).map((c) => c.row);
 }
 
-/** Each row with its item's place line, from the same item, in order. */
+/** Each row with its item's written lines, from the same item, in order. */
 export function pairingCards(
   spec: Pick<ReelSpec, "items">,
-): { row: MashupRow; aboutLine: string }[] {
+): { row: MashupRow; aboutLine: string; playLine: string }[] {
   return [...spec.items]
     .sort((a, b) => a.n - b.n)
     .flatMap((i) =>
       i.pair
-        ? [{ row: i.pair as MashupRow, aboutLine: i.aboutLine ?? "" }]
+        ? [
+            {
+              row: i.pair as MashupRow,
+              aboutLine: i.aboutLine ?? "",
+              playLine: i.playLine ?? "",
+            },
+          ]
         : [],
     );
+}
+
+/**
+ * A spec's written lines to check (lib/reels/pairing-lines.ts), each with
+ * the facts it may say: a place line Google's texts about its place, a
+ * play line our park profile (`anchorFacts`; an event or indoor place has
+ * none, so a play line there has no facts and fails). Also each line
+ * that can't be checked at all: a place line with no Google texts.
+ */
+export function specLines(spec: Pick<ReelSpec, "items" | "week">): {
+  lines: LineIn[];
+  orphans: { n: number; slot: "place" | "play" }[];
+} {
+  const month = Number(pairingDay(spec.week ?? "2026-11-30").slice(5, 7));
+  const lines: LineIn[] = [];
+  const orphans: { n: number; slot: "place" | "play" }[] = [];
+  for (const it of [...spec.items].sort((a, b) => a.n - b.n)) {
+    if (!it.pair) continue;
+    if (it.aboutLine !== undefined) {
+      if (!it.pair.google) orphans.push({ n: it.n, slot: "place" });
+      else
+        lines.push({
+          n: it.n,
+          slot: "place",
+          line: it.aboutLine,
+          facts: googleFacts(it.pair.google),
+          drinksLed: drinksLed(it.pair.google),
+        });
+    }
+    if (it.playLine !== undefined) {
+      const facts = anchorFacts(it.pair, month);
+      if (facts === null) orphans.push({ n: it.n, slot: "play" });
+      else lines.push({ n: it.n, slot: "play", line: it.playLine, facts });
+    }
+  }
+  return { lines, orphans };
 }
 
 const DAY3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -314,9 +363,12 @@ export function cardSeconds(words: number): number {
  * 4.5 s a card).
  */
 export function pairHolds(spec: Pick<ReelSpec, "items">): number[] {
-  const holds = pairingCards(spec).map((c) =>
-    cardSeconds(cardWords(pairCard(c.row), c.aboutLine)),
-  );
+  const holds = pairingCards(spec).map((c) => {
+    const card = pairCard(c.row);
+    return cardSeconds(
+      cardWords(c.playLine ? { ...card, line: c.playLine } : card, c.aboutLine),
+    );
+  });
   const room = PAIRING.maxSeconds - PAIRING.hookSeconds - PAIRING.endSeconds;
   const total = holds.reduce((a, b) => a + b, 0);
   if (total <= room) return holds;
@@ -604,21 +656,17 @@ export function pairingProblems(
       if (!isIcon(name))
         out.push(`pair ${it.n}: icon "${name}" isn't in the kit`);
   });
-  // The place lines, written on the Monday run: each by every rule
-  // (lib/reels/pairing-lines.ts), together too, and only from Google's
-  // texts about its place.
-  const lines = items.flatMap((it) =>
-    it.aboutLine === undefined
-      ? []
-      : [{ n: it.n, line: it.aboutLine, google: it.pair!.google }],
-  );
-  for (const l of lines)
-    if (!l.google) out.push(`pair ${l.n}: a place line needs its Google texts`);
+  // The lines written on the Monday run: each by every rule
+  // (lib/reels/pairing-lines.ts), together too, and only from its facts
+  // (Google's texts for a place line, our park profile for a play line).
+  const { lines, orphans } = specLines(spec);
+  for (const o of orphans)
+    out.push(`${lineName(o)}: there are no facts to write it from`);
   for (const p of linesProblems(
     lines,
     Number(pairingDay(spec.week).slice(5, 7)),
   ))
-    out.push(`pair ${p.n}'s place line: ${p.why}`);
+    out.push(`${lineName(p)}: ${p.why}`);
   // No drinks talk, ever, in anything shown or said (lib/social/mashup.ts).
   const shown = [
     spec.title,
@@ -627,6 +675,7 @@ export function pairingProblems(
       i.name,
       i.say,
       i.aboutLine ?? "",
+      i.playLine ?? "",
       i.pair!.park,
       i.pair!.label,
       i.pair!.town,
@@ -683,13 +732,15 @@ export function pairingView(spec: ReelSpec) {
     anchor: anchorDoodle(rows),
     pairs: rows.map((r, i) => {
       const c = pairCard(r);
-      // The place line the Monday run wrote (none: no line on the card).
-      const about = pairingCards(spec)[i]?.aboutLine ?? "";
+      // The lines the Monday run wrote (none: the card goes without a
+      // place line, and with the park's own line).
+      const w = pairingCards(spec)[i];
       return {
         n: i + 1,
         of: rows.length,
         ...c,
-        about,
+        about: w?.aboutLine ?? "",
+        line: w?.playLine ? keepLastTwo(w.playLine) : c.line,
         place: keepName(c.place),
         park: keepName(keepPark(c.park)),
         anchorIcon: r.anchorIcon,

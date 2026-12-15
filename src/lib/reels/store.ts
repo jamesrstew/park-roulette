@@ -71,6 +71,36 @@ export async function listReels(limit = 30) {
     .limit(limit);
 }
 
+/**
+ * The lines earlier pairing reels wrote (all but `exceptId`'s): place
+ * lines by Google place id, play lines by park slug, newest first. The
+ * Monday run's Claude reads them and reel:lines drops a line too like
+ * one (lib/reels/pairing-lines.ts pastProblems).
+ */
+export async function pastPairingLines(exceptId: string): Promise<{
+  place: Record<string, string[]>;
+  play: Record<string, string[]>;
+}> {
+  const rows = await db
+    .select({ id: reels.id, spec: reels.spec })
+    .from(reels)
+    .where(sql`${reels.id} like '%-pairing' and ${reels.id} <> ${exceptId}`)
+    .orderBy(desc(reels.week));
+  const out = {
+    place: {} as Record<string, string[]>,
+    play: {} as Record<string, string[]>,
+  };
+  for (const r of rows) {
+    const spec = specOf(r);
+    for (const it of spec?.items ?? []) {
+      if (!it.pair) continue;
+      if (it.aboutLine) (out.place[it.pair.placeId] ??= []).push(it.aboutLine);
+      if (it.playLine) (out.play[it.pair.parkSlug] ??= []).push(it.playLine);
+    }
+  }
+  return out;
+}
+
 /** The stored spec, or null if it no longer parses. */
 export function specOf(row: Pick<ReelRow, "spec">): ReelSpec | null {
   const r = parseSpec(row.spec);

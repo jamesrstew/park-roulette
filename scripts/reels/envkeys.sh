@@ -9,7 +9,7 @@
 reels_env_keys() {
   local site="NEXT_PUBLIC_SITE_URL"
   case "$1" in
-    pending.mts | revise.mts | history.mts | check-week.mts)
+    pending.mts | revise.mts | history.mts | check-week.mts | past-lines.mts)
       echo "DATABASE_URL $site" ;;
     draft.mts)
       echo "DATABASE_URL GOOGLE_PLACES_KEY $site" ;;
