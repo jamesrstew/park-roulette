@@ -230,14 +230,12 @@ export const FRAME = {
   feed: {
     ...FEED,
     card: { top: 34, bottom: 48 },
-    stripe: 120,
     content: { top: 92, bottom: 1350 - 92 - CONTENT.height },
     foot: 82,
   },
   story: {
     ...STORY,
     card: { top: 196, bottom: 1920 - STORY_SAFE.bottom - 34 },
-    stripe: 282,
     content: { top: 254, bottom: 1920 - 254 - STORY_CONTENT.height },
     foot: 1920 - STORY_SAFE.bottom,
   },
@@ -277,12 +275,12 @@ type Where = { page?: { n: number; of: number }; story?: boolean };
 export function Frame({
   children,
   page,
-  color,
   story = false,
 }: {
   children: ReactNode;
   page?: { n: number; of: number };
-  color: string;
+  /** The slide's crayon: unused (the edge stripe is gone); kept for callers. */
+  color?: string;
   story?: boolean;
 }) {
   const f = story ? FRAME.story : FRAME.feed;
@@ -310,19 +308,6 @@ export function Frame({
           borderRadius: "46px 20px 52px 18px",
           background: CARD,
           boxShadow: `12px 14px 0 ${INK}`,
-        }}
-      />
-      {/* a crayon stripe down the left edge: this slide's color */}
-      <div
-        style={{
-          position: "absolute",
-          left: 34,
-          top: f.stripe,
-          width: 14,
-          height: 220,
-          background: color,
-          borderRadius: 8,
-          display: "flex",
         }}
       />
       <div
