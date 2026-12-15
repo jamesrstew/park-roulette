@@ -46,7 +46,7 @@ export const PICK_DAYS = 3;
  * family account): explicit tags and adult themes, whatever the song.
  */
 const NEVER_TRENDING =
-  /\b(explicit|sex|sexy|nsfw|drunk|drink\w*|drug\w*|weed|high|kill\w*|gun\w*|money|bitch\w*|hoes?|thug\w*|f\*+\w*|sh\*t|damn|hell|devil|demon\w*|bad bitch|pussy|ass|naked|nude|strip\w*|booty|twerk\w*|sad|cry\w*|dark|death|dead|die|lonely|heartbreak\w*)\b/i;
+  /\b(explicit|clean version|sex\w*|nsfw|drunk|drink\w*|drug\w*|weed|high|stoned|cocaine|coke|molly|lean|codeine|pills?|kill\w*|murder\w*|shoot\w*|shot|shots|gun\w*|glock\w*|blood\w*|money|cash|racks|bitch\w*|hoes?|thug\w*|gang\w*|f\*+\w*|fuck\w*|fck\w*|sh\*t|shit\w*|damn|hell|devil|demon\w*|pussy|ass|wap|naked|nude|strip\w*|booty|twerk\w*|pound town|freak\w*|sad|cry\w*|dark|death|dead|die|lonely|heartbreak\w*|nigg\w*)\b/i;
 
 /**
  * The trending songs a pick may come from: music (not an original sound),
@@ -68,6 +68,32 @@ export function trendingCandidates(
       !NEVER_TRENDING.test(`${t.title} ${t.artist}`) &&
       (holidaySeason(o.day) || !HOLIDAY.test(`${t.title} ${t.artist}`)),
   );
+}
+
+/**
+ * A saved pick as the server reads it (report.pick is jsonb): its shape,
+ * or null, never trusted as is.
+ */
+export function readPick(x: unknown): TrendingPick | null {
+  if (!x || typeof x !== "object") return null;
+  const p = x as Record<string, unknown>;
+  const str = (v: unknown, max: number) =>
+    typeof v === "string" && v.length > 0 && v.length <= max;
+  if (
+    !str(p.id, 25) ||
+    !/^\d{5,25}$/.test(p.id as string) ||
+    !str(p.title, 200) ||
+    !str(p.artist, 200) ||
+    !str(p.at, 40) ||
+    !Number.isFinite(Date.parse(p.at as string))
+  )
+    return null;
+  return {
+    id: p.id as string,
+    title: p.title as string,
+    artist: p.artist as string,
+    at: p.at as string,
+  };
 }
 
 /** Why a pick can't be saved: it must be one of the candidates. */

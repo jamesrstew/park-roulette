@@ -27,9 +27,11 @@
 # dedicated clone at ~/park-roulette-data/reels/repo, reset to origin/main,
 # never from the shared main checkout.
 #
-# The weekly, redraft and pairing runs start no Claude at all: every step
-# is the runner's (the env is closed while it renders). The daily run's fixes use
-# headless Claude, which never has a path to production secrets: the
+# Every run's steps are the runner's (the env is closed while it renders),
+# but for headless Claude in four short steps: the daily run's fixes, the
+# pairing reel's lines (/reel-week pairing), and a trending song for a
+# queued list or pairing reel (/reel-week music, which may only read and
+# write its pick). Claude never has a path to production secrets: the
 # runner does every step that needs the production env itself, and the
 # env exists only while those steps run, never while Claude does:
 #
@@ -494,9 +496,12 @@ keep_text() {
 run_claude() {
   [ -z "$ENVDIR" ] || fail "refusing to start Claude while the env exists"
   local step="$1" soft="${2:-}" out raw code=0 limit="$LIMIT"
-  # The pairing reel's four lines are a short job.
+  # The pairing reel's lines and a song pick are short jobs.
   [ "$step" = pairing ] && limit="${PR_REELS_LINES_LIMIT:-900}"
+  [ "$step" = music ] && limit="${PR_REELS_MUSIC_LIMIT:-300}"
   local args=("/reel-week $step")
+  # A song pick reads and writes its pick only (claude.sh music).
+  [ "$step" = music ] && args+=(music)
   out="$DATA/logs/$MODE-$STAMP.claude-$step.txt"
   echo "-- Claude: /reel-week $step"
   raw="$(mktemp "$DATA/logs/.claude.XXXXXX")" || fail "couldn't make a temp file for Claude"
@@ -674,7 +679,7 @@ list_reel() {
 # env is open before and after.
 MUSIC_NOTE=""
 pick_music() {
-  local kind="$1" id="$2" code=0
+  local kind="$1" id="$2" code=0 sum
   local cand="$BRIEF/music-$kind.json" pick="scripts/reels/specs/$id-music.json"
   rm -f "$REPO/$pick" "$cand"
   MUSIC_NOTE="the week's music search"
@@ -688,21 +693,47 @@ pick_music() {
     echo "Music: claude isn't on PATH; $MUSIC_NOTE"
     return 0
   fi
+  # Claude may write only its pick: the candidates must be the runner's,
+  # byte for byte, afterward.
+  sum="$(shasum -a 256 "$cand" | cut -c1-64)"
   env_close
   printf '{"musicKind":"%s","candidates":".reels/brief/music-%s.json","pickFile":"%s"}\n' \
     "$kind" "$kind" "$pick" >"$BRIEF/run.json"
-  if ! run_claude music soft; then
+  local picked=1
+  run_claude music soft || picked=0
+  pick_env_open
+  if [ "$picked" = 0 ]; then
     rm -f "$REPO/$pick"
-    env_open || fail "couldn't pull the production env again"
     echo "Music: Claude's step failed; $MUSIC_NOTE"
     return 0
   fi
-  env_open || fail "couldn't pull the production env again"
+  if [ "$(shasum -a 256 "$cand" | cut -c1-64)" != "$sum" ]; then
+    rm -f "$REPO/$pick"
+    echo "Music: the candidates changed while Claude ran; $MUSIC_NOTE"
+    return 0
+  fi
   code=0
-  runenv music-pick.mts --set "$kind" "$cand" "$pick" >>"$BRIEF/music-list.txt" 2>&1 || code=$?
+  runenv music-pick.mts --set "$kind" "$cand" "$pick" >"$BRIEF/music-set.txt" 2>&1 || code=$?
   rm -f "$REPO/$pick"
-  [ "$code" = 0 ] && MUSIC_NOTE="a trending song"
+  if [ "$code" = 0 ]; then
+    # The song, from the runner's own candidates file (never Claude's
+    # words), so James sees what will play.
+    MUSIC_NOTE="the trending song $(plain "$(sed -n 's/^SONG=//p' "$BRIEF/music-set.txt" | head -1)" 120)"
+  fi
   echo "Music: $MUSIC_NOTE"
+}
+
+# The env again after Claude, a few tries (a blip mustn't fail a run whose
+# reel is already queued; the callers need the env afterward).
+pick_env_open() {
+  local n
+  for n in 1 2 3; do
+    env_open && return 0
+    # A pull that failed partway leaves its folder: gone before a retry.
+    env_close
+    sleep $((n * 10))
+  done
+  fail "couldn't pull the production env again after the song pick"
 }
 
 # --- The pairing reel: the runner's, but for Claude's place lines ----------

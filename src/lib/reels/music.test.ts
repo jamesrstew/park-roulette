@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AudioTrack } from "@/lib/social/graph";
-import { pickProblem, pickUsable, trendingCandidates } from "./music";
+import { pickProblem, pickUsable, readPick, trendingCandidates } from "./music";
 
 const track = (
   o: Partial<AudioTrack> & { audioId: string; title: string },
@@ -79,5 +79,48 @@ describe("a trending song for a queued reel (James, December 15, 2026)", () => {
       }),
     ).toBe(false);
     expect(pickUsable(undefined, { now, recent: new Set() })).toBe(false);
+  });
+
+  it("never lets a title or artist that isn't ours through, and keeps the clean ones", () => {
+    const pass = (title: string, artist = "Someone") =>
+      trendingCandidates([track({ audioId: "200000", title, artist })], {
+        reelSeconds: 30,
+        day: "2026-12-17",
+        recent: new Set(),
+      }).length === 1;
+    for (const t of [
+      "Fuck It",
+      "Shit Talk",
+      "WAP",
+      "Cocaine",
+      "Glock in My Purse",
+      "Murder on My Mind",
+      "Pound Town",
+      "Sexyy Red",
+      "Shots",
+      "Money 4 Christmas",
+    ])
+      expect(pass(t), t).toBe(false);
+    for (const [t, a] of [
+      ["Hello", "Adele"],
+      ["Strobe", "Deadmau5"],
+      ["Happy", "Pharrell Williams"],
+      ["Hot Cocoa Swing", "Peaceful Reveries"],
+    ])
+      expect(pass(t, a), t).toBe(true);
+  });
+
+  it("reads a saved pick's shape, never trusting the jsonb", () => {
+    const ok = {
+      id: "123456",
+      title: "T",
+      artist: "A",
+      at: "2026-12-17T15:00:00Z",
+    };
+    expect(readPick(ok)).toEqual(ok);
+    expect(readPick({ ...ok, id: "abc" })).toBeNull();
+    expect(readPick({ ...ok, title: "x".repeat(201) })).toBeNull();
+    expect(readPick({ ...ok, at: "soon" })).toBeNull();
+    expect(readPick("123456")).toBeNull();
   });
 });

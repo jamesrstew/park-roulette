@@ -323,7 +323,8 @@ export type AudioTrack = {
  * list is under `audio`, not `data`.
  */
 export async function searchAudio(
-  query: string,
+  /** None: Instagram's trending list. */
+  query: string | undefined,
   o: GraphOpts,
 ): Promise<AudioTrack[]> {
   const r = await call<{

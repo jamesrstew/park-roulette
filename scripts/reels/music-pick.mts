@@ -14,8 +14,9 @@
  *     still queued with no song. Exit 3: nothing kept (the week's search
  *     goes instead).
  *
- * Prints only ids and counts: song titles are Claude's to read, not the
- * log's.
+ * Prints counts and ids, and once a pick is kept, the song's title and
+ * artist as Instagram's list has them (never Claude's words), for the
+ * runner's result.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { weekOfWeekend, comingWeekend } from "../../src/lib/reels/events";
@@ -58,7 +59,7 @@ if (mode === "--list") {
   }
   const o = graphOpts();
   if (!o) no("no Instagram token in the env");
-  const tracks = await searchAudio(undefined as unknown as string, o);
+  const tracks = await searchAudio(undefined, o);
   const seconds = (post.body as { seconds?: number }).seconds ?? 30;
   const candidates: Candidate[] = trendingCandidates(tracks, {
     reelSeconds: seconds,
@@ -72,7 +73,18 @@ if (mode === "--list") {
   }));
   writeFileSync(
     out,
-    `${JSON.stringify({ week, kind, at: new Date().toISOString(), candidates }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        week,
+        kind,
+        postId: post.id,
+        reelId: (post.body as { reelId?: string }).reelId ?? null,
+        at: new Date().toISOString(),
+        candidates,
+      },
+      null,
+      2,
+    )}\n`,
   );
   console.log(`${candidates.length} of ${tracks.length} trending songs may go`);
   process.exit(candidates.length ? 0 : 3);
@@ -89,11 +101,20 @@ try {
 const list = JSON.parse(readFileSync(candidatesFile, "utf8")) as {
   week: string;
   kind: string;
+  postId: number;
+  reelId: string | null;
   at: string;
   candidates: Candidate[];
 };
 if (list.week !== week || list.kind !== kind)
   no("the candidates are another week's", 3);
+// The same post and render the list was read for (a re-publish while
+// Claude ran resets the post: its song is picked again next run).
+if (
+  list.postId !== post.id ||
+  list.reelId !== ((post.body as { reelId?: string }).reelId ?? null)
+)
+  no("the post changed since the list was read", 3);
 let pick: { id?: unknown };
 try {
   pick = JSON.parse(readFileSync(pickFile, "utf8")) as { id?: unknown };
@@ -126,4 +147,6 @@ if (!(await setReelPick(week, kind, kept))) {
   process.exit(3);
 }
 console.log(`kept trending pick ${c.id}`);
+// The runner names the song in its result (James sees what will play).
+console.log(`SONG=${c.title} (${c.artist})`.replace(/[\r\n]/g, " "));
 process.exit(0);

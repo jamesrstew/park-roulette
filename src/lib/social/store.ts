@@ -119,7 +119,12 @@ import {
 } from "@/lib/reels/pairing";
 import { parseSpec, renderProblems, type ReelSpec } from "@/lib/reels/spec";
 import { NAME_DAYS } from "@/lib/pairing-pages";
-import { AUDIO_REPEAT_POSTS, pickAudio, pickUsable } from "@/lib/reels/music";
+import {
+  AUDIO_REPEAT_POSTS,
+  pickAudio,
+  pickUsable,
+  readPick,
+} from "@/lib/reels/music";
 import { markAutoPosted } from "@/lib/reels/store";
 import { receiptHolds } from "./graded-receipt";
 import { previewKey } from "./key";
@@ -3088,6 +3093,35 @@ async function reelStep(
   const report = reelReport(post.report);
   if (status.code === "IN_PROGRESS") return;
   if (status.code === "ERROR" || status.code === "EXPIRED") {
+    if (
+      status.code === "ERROR" &&
+      report.audio?.from === "trending" &&
+      !report.droppedAudio
+    ) {
+      // A trending song Meta wouldn't take: once more with the week's
+      // search (its id stays in tried, so it's never picked again).
+      notes.push(
+        `${post.id}: ERROR with a trending song; again with the search`,
+      );
+      const next: ReelReport = { ...report };
+      delete next.audio;
+      delete next.music;
+      delete next.pick;
+      await setPost(post.id, {
+        containerId: null,
+        report: next,
+        reason:
+          `Meta: ERROR with a trending song ${status.detail ?? ""}`.trim(),
+      });
+      await reelCreate(
+        { ...post, containerId: null, report: next },
+        o,
+        notes,
+        now,
+        true,
+      );
+      return;
+    }
     if (status.code === "ERROR" && report.audio && !report.droppedAudio) {
       // The music is the likely cause (2207082 on a video with no audio
       // stream): once more, with none. The ERRORed container stays on
@@ -3226,10 +3260,11 @@ async function reelCreate(
   let music = withAudio ? (report.music ?? null) : "Made again without music.";
   // A trending song picked on the Mac (music.ts TrendingPick), unless
   // it's stale or was used lately: then the week's search, as before.
-  if (withAudio && report.audio === undefined && report.pick) {
+  const pick = readPick(report.pick);
+  if (withAudio && report.audio === undefined && pick) {
     const recent = await recentReelAudio(post.id);
-    if (pickUsable(report.pick, { now, recent })) {
-      const p = report.pick;
+    if (pickUsable(pick, { now, recent })) {
+      const p = pick;
       audio = { id: p.id, title: p.title, artist: p.artist, from: "trending" };
       music = `Trending: ${p.title} (${p.artist}), picked on the Mac.`;
     }
