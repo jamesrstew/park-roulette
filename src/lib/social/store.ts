@@ -3276,10 +3276,14 @@ async function reelCreate(
       : musicKeyword(spec.week ?? post.slotDate);
     try {
       const tracks = await searchAudio(keyword, o);
+      // Every song the last reels used, and this post's own tries (a
+      // trending song Meta wouldn't take is never tried again).
+      const recent = await recentReelAudio(post.id);
+      for (const id of report.tried ?? []) recent.add(id);
       audio = pickAudio(tracks, {
         reelSeconds: body.seconds,
         day: post.slotDate,
-        recent: await recentReelAudio(post.id),
+        recent,
       });
       music = audio
         ? `"${keyword}": ${audio.title} (${audio.artist}), from the ${audio.from}.`

@@ -48,7 +48,8 @@ if [ "$KIND" = critique ]; then
   DENY=("${NEVER[@]}" "Bash" "Edit" "Write")
 elif [ "$KIND" = music ]; then
   TOOLS=(Read Write)
-  ALLOW=("Read(./**)" "Write(./scripts/reels/specs/*-music.json)" "Edit(./scripts/reels/specs/*-music.json)")
+  # Edit(path) rules cover Write too (a Write(path) rule isn't matched).
+  ALLOW=("Read(./**)" "Edit(./scripts/reels/specs/*-music.json)")
   DENY=("${NEVER[@]}" "Bash")
 else
   TOOLS=(Read Edit Write Bash Glob Grep)

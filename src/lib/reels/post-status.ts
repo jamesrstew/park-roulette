@@ -203,7 +203,7 @@ export function reelDetails(post: ReelPostView | null): {
     song: rep.audio
       ? `Song: ${rep.audio.title}${rep.audio.artist ? ` (${rep.audio.artist})` : ""}`
       : pick
-        ? `Song (trending, picked): ${pick.title} (${pick.artist})`
+        ? `Song (trending, picked; the week's search instead if it's stale by then): ${pick.title} (${pick.artist})`
         : rep.music
           ? "Song: none this time"
           : null,

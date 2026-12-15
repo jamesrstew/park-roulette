@@ -99,6 +99,22 @@ describe("a trending song for a queued reel (James, December 15, 2026)", () => {
       "Sexyy Red",
       "Shots",
       "Money 4 Christmas",
+      "Motherfucker",
+      "Motherf*cker",
+      "B*tch Better Have",
+      "N*gga",
+      "Slut Me Out",
+      "Whore",
+      "Horny",
+      "Big Dick Energy",
+      "Pimp",
+      "S&M",
+      "Percocet",
+      "Xanax",
+      "Kush",
+      "Hennessy",
+      "Tequila",
+      "Tipsy",
     ])
       expect(pass(t), t).toBe(false);
     for (const [t, a] of [
@@ -106,6 +122,7 @@ describe("a trending song for a queued reel (James, December 15, 2026)", () => {
       ["Strobe", "Deadmau5"],
       ["Happy", "Pharrell Williams"],
       ["Hot Cocoa Swing", "Peaceful Reveries"],
+      ["Lean On Me", "Bill Withers"],
     ])
       expect(pass(t, a), t).toBe(true);
   });

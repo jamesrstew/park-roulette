@@ -142,7 +142,12 @@ const kept: TrendingPick = {
   artist: c.artist,
   at: list.at,
 };
-if (!(await setReelPick(week, kind, kept))) {
+if (
+  !(await setReelPick(week, kind, kept, {
+    postId: list.postId,
+    reelId: list.reelId,
+  }))
+) {
   console.log("pick not kept: the post moved on or has a song");
   process.exit(3);
 }

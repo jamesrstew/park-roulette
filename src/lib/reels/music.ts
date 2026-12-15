@@ -46,7 +46,9 @@ export const PICK_DAYS = 3;
  * family account): explicit tags and adult themes, whatever the song.
  */
 const NEVER_TRENDING =
-  /\b(explicit|clean version|sex\w*|nsfw|drunk|drink\w*|drug\w*|weed|high|stoned|cocaine|coke|molly|lean|codeine|pills?|kill\w*|murder\w*|shoot\w*|shot|shots|gun\w*|glock\w*|blood\w*|money|cash|racks|bitch\w*|hoes?|thug\w*|gang\w*|f\*+\w*|fuck\w*|fck\w*|sh\*t|shit\w*|damn|hell|devil|demon\w*|pussy|ass|wap|naked|nude|strip\w*|booty|twerk\w*|pound town|freak\w*|sad|cry\w*|dark|death|dead|die|lonely|heartbreak\w*|nigg\w*)\b/i;
+  /\b(explicit|clean version|sex\w*|s&m|nsfw|drunk|drink\w*|tipsy|drug\w*|weed|kush|high|stoned|cocaine|coke|molly|lean(?! on)|codeine|perc\w*|xan\w*|pills?|henn\w*|tequila|vodka|whiske?y|liquor|kill\w*|murder\w*|shoot\w*|shot|shots|gun\w*|glock\w*|blood\w*|money|cash|racks|bitch\w*|hoes?|whore\w*|slut\w*|thot\w*|pimp\w*|horny|dick\w*|cock\w*|tits?|thug\w*|gang\w*|\w*f(?:u|\*)ck\w*|fck\w*|shit\w*|damn|hell|devil|demon\w*|pussy|ass|wap|naked|nude|strip\w*|booty|twerk\w*|pound town|freak\w*|sad|cry\w*|dark|death|dead|die|lonely|heartbreak\w*|nigg\w*)\b/i;
+/** A word with a star in it ("B*tch", "N*gga") is a censored one: never. */
+const STARRED = /\w\*+\w|\w\*+(?=\s|$)/;
 
 /**
  * The trending songs a pick may come from: music (not an original sound),
@@ -66,6 +68,7 @@ export function trendingCandidates(
       t.durationMs <= MAX_TRACK_MS &&
       !o.recent.has(t.audioId) &&
       !NEVER_TRENDING.test(`${t.title} ${t.artist}`) &&
+      !STARRED.test(`${t.title} ${t.artist}`) &&
       (holidaySeason(o.day) || !HOLIDAY.test(`${t.title} ${t.artist}`)),
   );
 }

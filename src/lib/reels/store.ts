@@ -204,10 +204,18 @@ export async function setReelPick(
   week: string,
   kind: AutoKind,
   pick: TrendingPick,
+  /** The post and render the list was read for (a re-publish isn't it). */
+  expect?: { postId: number; reelId: string | null },
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const row = await reelPostRow(tx, week, true, kind);
     if (!row || row.status !== "queued") return false;
+    if (
+      expect &&
+      (row.id !== expect.postId ||
+        ((row.body as { reelId?: string }).reelId ?? null) !== expect.reelId)
+    )
+      return false;
     const report = (row.report ?? {}) as { audio?: unknown };
     if (report.audio !== undefined) return false;
     await tx
