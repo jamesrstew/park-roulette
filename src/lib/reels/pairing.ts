@@ -224,9 +224,20 @@ export function pairingMusicKeyword(week: string): string {
 
 /** The rows, in order, from a pairing spec's items. */
 export function pairingRows(spec: Pick<ReelSpec, "items">): MashupRow[] {
+  return pairingCards(spec).map((c) => c.row);
+}
+
+/** Each row with its item's place line, from the same item, in order. */
+export function pairingCards(
+  spec: Pick<ReelSpec, "items">,
+): { row: MashupRow; aboutLine: string }[] {
   return [...spec.items]
     .sort((a, b) => a.n - b.n)
-    .flatMap((i) => (i.pair ? [i.pair as MashupRow] : []));
+    .flatMap((i) =>
+      i.pair
+        ? [{ row: i.pair as MashupRow, aboutLine: i.aboutLine ?? "" }]
+        : [],
+    );
 }
 
 const DAY3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -285,7 +296,7 @@ export const keepLastTwo = (s: string) => s.replace(/ (\S+)$/, "\u00a0$1");
  * (`about`, the item's written line) too.
  */
 export function cardWords(c: ReturnType<typeof pairCard>, about = ""): number {
-  return [c.place, c.town, about, c.walk ? c.chip : "", c.label, c.park, c.line]
+  return [c.place, c.town, about, c.chip, c.label, c.park, c.line]
     .join(" ")
     .split(/\s+/)
     .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
@@ -303,10 +314,8 @@ export function cardSeconds(words: number): number {
  * 4.5 s a card).
  */
 export function pairHolds(spec: Pick<ReelSpec, "items">): number[] {
-  const lines = new Map(spec.items.map((i) => [i.n, i.aboutLine ?? ""]));
-  const order = [...spec.items].sort((a, b) => a.n - b.n);
-  const holds = pairingRows(spec).map((r, i) =>
-    cardSeconds(cardWords(pairCard(r), lines.get(order[i]?.n) ?? "")),
+  const holds = pairingCards(spec).map((c) =>
+    cardSeconds(cardWords(pairCard(c.row), c.aboutLine)),
   );
   const room = PAIRING.maxSeconds - PAIRING.hookSeconds - PAIRING.endSeconds;
   const total = holds.reduce((a, b) => a + b, 0);
@@ -497,7 +506,14 @@ export function carouselMismatch(
       r.apart,
       r.trait,
       r.label,
-      r.google ?? null,
+      // By value: the carousel's jsonb keeps its keys in its own order.
+      r.google
+        ? [
+            r.google.editorial ?? null,
+            r.google.generative ?? null,
+            r.google.review ?? null,
+          ]
+        : null,
     ]);
   const want = rowsOf(carousel).map(shown);
   if (pairingRows(spec).some((r, i) => shown(r) !== want[i]))
@@ -668,8 +684,7 @@ export function pairingView(spec: ReelSpec) {
     pairs: rows.map((r, i) => {
       const c = pairCard(r);
       // The place line the Monday run wrote (none: no line on the card).
-      const about =
-        [...spec.items].sort((a, b) => a.n - b.n)[i]?.aboutLine ?? "";
+      const about = pairingCards(spec)[i]?.aboutLine ?? "";
       return {
         n: i + 1,
         of: rows.length,

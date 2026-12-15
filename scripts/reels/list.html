@@ -574,6 +574,17 @@
         color: #2b2a33cc;
         white-space: nowrap;
       }
+      /* the food place's line: our recommendation, in the hand font and
+         the pair's crayon, so it reads as our voice beside the play
+         spot's facts in their tinted box */
+      .pabout {
+        margin: -16px 0 0 108px;
+        font-family: Gochi;
+        line-height: 1.12;
+        color: color-mix(in srgb, var(--pc) 70%, var(--ink));
+        text-wrap: balance;
+        transform: rotate(-1deg);
+      }
       /* an event's day and time, then its place on a line of its own */
       .plabel {
         margin-bottom: 4px;
@@ -624,8 +635,7 @@
         font-size: 48px;
         line-height: 1.26;
       }
-      .ptrait::before,
-      .pabout::before {
+      .ptrait::before {
         content: "";
         position: absolute;
         z-index: -1;
@@ -960,8 +970,8 @@
           <div class="pin">
             <div class="pnum">${p.n} of ${p.of}</div>
             <div class="pside"><div class="ic" style="transform:rotate(-6deg)">${icon(V.icon)}</div><div>${name(p.place, "place")}<div class="ptown">${esc(p.town)}</div></div></div>
-            ${p.about ? `<div class="ptrait pabout"><div class="fit" data-max="48" data-min="38" data-lines="3" data-lh="1.26">${unhyphen(named(p.about))}</div></div>` : ""}
-            <div class="ppath">${way()}${p.walk ? `<div class="walk">${esc(p.chip)}</div>` : "<div></div>"}</div>
+            ${p.about ? `<div class="pabout"><div class="fit" data-max="58" data-min="46" data-lines="3" data-lh="1.12">${unhyphen(named(p.about))}</div></div>` : ""}
+            <div class="ppath">${way()}<div class="walk">${esc(p.chip)}</div></div>
             <div class="pside"><div class="ic" style="transform:rotate(5deg)">${icon(p.anchorIcon)}</div><div>${p.label ? `<div class="plabel">${esc(p.label).replace(" · ", "<br/>")}</div>` : ""}${name(p.park, "anchor")}</div></div>
             <div class="ptrait"><div class="fit" data-max="48" data-min="38" data-lines="3" data-more="4" data-lh="1.26">${unhyphen(named(p.line))}</div></div>
           </div></div>`;

@@ -340,6 +340,27 @@ describe("a card's words", () => {
     );
   });
 
+  it("matches its carousel's Google texts whatever order jsonb keeps their keys in (scrutinize, December 15)", () => {
+    const rows = fixtureRows();
+    rows[0] = {
+      ...rows[0],
+      google: { editorial: "E", generative: null, review: "R" },
+    };
+    const spec = drafted(rows);
+    const carousel = fixtureCarousel(rows).spec;
+    // Postgres jsonb keeps keys shortest first: review, editorial, generative.
+    for (const sl of carousel.slides)
+      if (sl.t === "pair" && sl.google)
+        sl.google = JSON.parse(
+          JSON.stringify({
+            review: sl.google.review,
+            editorial: sl.google.editorial,
+            generative: sl.google.generative,
+          }),
+        );
+    expect(carouselMismatch(spec, carousel)).toBeNull();
+  });
+
   it("is out of date when the carousel's words or Google texts changed", () => {
     const rows = fixtureRows();
     rows[0] = { ...rows[0], google: { editorial: "Cozy cafe." } };
@@ -640,17 +661,17 @@ describe("the pairing reel's timeline", () => {
   it("is a 5 s hook, each card's hold and a 4 s end card", () => {
     const spec = drafted();
     const holds = pairHolds(spec);
-    expect(holds).toEqual([5, 4.8, 5, 5]);
+    expect(holds).toEqual([5, 5, 5, 5.3]);
     expect(plan(spec).map((b) => `${b.kind}:${b.s}`)).toEqual([
       "hook:5",
       ...holds.map((s) => `pair:${s}`),
       "end:4",
     ]);
     expect(reelSeconds(spec)).toBe(pairingSeconds(spec));
-    expect(pairingSeconds(spec)).toBe(28.8);
-    expect(frames(spec)).toHaveLength(864);
+    expect(pairingSeconds(spec)).toBe(29.3);
+    expect(frames(spec)).toHaveLength(879);
     expect(settled(spec).map((s) => s.frame)).toEqual([
-      148, 298, 442, 592, 742, 853,
+      148, 298, 448, 598, 757, 868,
     ]);
     expect(beatMarks(spec).beats.map((b) => b.label)).toEqual([
       null,
@@ -664,7 +685,7 @@ describe("the pairing reel's timeline", () => {
 
   it("deals each card on top of the last, holds it, and fades the end card out", () => {
     const f = frames(drafted());
-    const pair2 = f.slice(300, 444);
+    const pair2 = f.slice(300, 450);
     expect(pair2[0]).toMatchObject({ screen: "ppair", n: 2, t: 0, deal: 0 });
     // It lands on its 9th frame; its shadow thuds for two frames.
     expect(pair2[8]).toMatchObject({ deal: 1, thud: true });

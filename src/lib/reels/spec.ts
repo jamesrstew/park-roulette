@@ -98,7 +98,7 @@ export const ReelItem = z.strictObject({
    * pair's Google texts, in a Bend parent's voice (lib/reels/
    * pairing-lines.ts checks it). None: the card has no line for it.
    */
-  aboutLine: z.string().max(80).optional(),
+  aboutLine: z.string().max(500).optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
   /**

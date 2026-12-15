@@ -252,7 +252,7 @@ export type PlaceTexts = {
  * texts, which say drinks in more ways than our posts do.
  */
 export const ABOUT_DRINKS =
-  /\b(\w*brew\w*|cider\w*|ciders?|margaritas?|mimosas?|sangrias?|seltzers?|meads?|sake|whiske?y\w*|bourbons?|tequilas?|vodkas?|gins?|rum|growlers?|flights?|sours?|libations?|beverages?|drafts?|craft beers?|kegs?|nightlife|21\+|adults? only|happy hours?|wine\w*|beer\w*|cocktail\w*|spirit\w*|booze\w*|liquor\w*|taproom\w*|taphouse\w*|brewpub\w*|pubs?|bars?|lounges?)\b/i;
+  /\b(\w*brew\w*|cider\w*|ciders?|margaritas?|mimosas?|sangrias?|seltzers?|meads?|sake|whiske?y\w*|bourbons?|tequilas?|vodkas?|gins?|rum|growlers?|flights?|sours?|libations?|beverages?|drafts?|craft beers?|kegs?|nightlife|21\+|adults? only|happy hours?|wine\w*|beer\w*|cocktail\w*|spirit\w*|booze\w*|liquor\w*|taproom\w*|taphouse\w*|brewpub\w*|pubs?|bars?|lounges?|pitchers?|spritz\w*|micheladas?)\b/i;
 /** Google's regularOpeningHours periods (day 0 is Sunday), in memory only. */
 export type Hours = {
   open: { day: number; hour: number; minute: number };

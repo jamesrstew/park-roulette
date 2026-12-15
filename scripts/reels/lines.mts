@@ -20,7 +20,7 @@ import {
 } from "../../src/lib/reels/pairing-lines";
 import { pairingDay } from "../../src/lib/reels/pairing";
 import { parseSpec, type ReelSpec } from "../../src/lib/reels/spec";
-import { mustBeInside, SPECS } from "./paths";
+import { mustBeInside, RENDERS, SPECS } from "./paths";
 
 function no(why: string): never {
   console.error(`reel:lines: ${why}`);
@@ -38,8 +38,12 @@ if (!specArg) no("usage: lines.mts scripts/reels/specs/<id>.json");
 if (clean && !sinceArg) no("--clean needs --since <the drafted spec>");
 
 let file: string;
+let since: string | undefined;
 try {
   file = mustBeInside(SPECS, specArg, "the spec");
+  // The draft the runner kept, in the renders folder (.reels/brief): never
+  // a file anywhere else.
+  if (sinceArg) since = mustBeInside(RENDERS, sinceArg, "the draft");
 } catch (e) {
   no((e as Error).message);
 }
@@ -72,8 +76,8 @@ const raw = (() => {
 })();
 
 if (clean) {
-  const draft = readFileSync(sinceArg!, "utf8");
-  const before = read(sinceArg!);
+  const draft = readFileSync(since!, "utf8");
+  const before = read(since!);
   const parsed = raw ? parseSpec(raw) : null;
   if (!parsed?.ok || bare(parsed.spec) !== bare(before)) {
     writeFileSync(file, draft);
@@ -120,7 +124,14 @@ const items = (raw!.items as Record<string, unknown>[]).map((i) =>
     : i,
 );
 writeFileSync(file, `${JSON.stringify({ ...raw, items }, null, 2)}\n`);
+// Why each went quotes Claude's words: those go beside the draft, never
+// in the run's log (only pair numbers do).
+if (dropped.length)
+  writeFileSync(
+    `${since!.replace(/\.json$/, "")}.lines.txt`,
+    dropped.map((d) => `pair ${d.n}: ${d.why}`).join("\n") + "\n",
+  );
 console.log(
-  `${keep.size} place line(s) kept${dropped.length ? `; left off: ${dropped.map((d) => `pair ${d.n} (${d.why})`).join("; ")}` : ""}.`,
+  `${keep.size} place line(s) kept${dropped.length ? `; left off: pair${dropped.length > 1 ? "s" : ""} ${dropped.map((d) => d.n).join(", ")} (reasons beside the draft)` : ""}.`,
 );
 process.exit(0);

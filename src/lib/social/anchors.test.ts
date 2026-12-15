@@ -18,7 +18,7 @@ import {
   placeProblem,
   weekendWeather,
 } from "./mashup";
-import { makeMashup } from "./mashup-make";
+import { keptTexts, makeMashup } from "./mashup-make";
 import { mashupPairs } from "./post-page";
 import { mashupProblems, pairProblems } from "./validate";
 import { siteDomain } from "./handles";
@@ -382,6 +382,19 @@ describe("the mix", () => {
         12,
       ),
     ).toBe("a play cafe");
+  });
+});
+
+describe("a place's Google texts as kept", () => {
+  it("trims them, keeps 600 characters at most, and never splits an emoji", () => {
+    expect(keptTexts(null)).toBeNull();
+    expect(keptTexts({ editorial: "  ", generative: null })).toBeNull();
+    const long = `${"a".repeat(599)}\u{1F355}tail`;
+    const kept = keptTexts({ review: long })!;
+    expect(Array.from(kept.review!)).toHaveLength(600);
+    expect(kept.review!.endsWith("\u{1F355}")).toBe(true);
+    // No lone surrogate: jsonb would refuse the whole carousel.
+    expect(() => encodeURIComponent(kept.review!)).not.toThrow();
   });
 });
 

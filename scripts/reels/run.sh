@@ -312,8 +312,9 @@ find "$DATA/specs-archive" -mindepth 1 -maxdepth 1 -type d -mtime +90 -exec rm -
 
 echo "== Reels $MODE run ($(date))"
 TOOLS="git node pnpm ffmpeg vercel perl"
-# The daily fixes and the pairing reel's place lines start Claude.
-case "$MODE" in daily | pairing) TOOLS="$TOOLS claude" ;; esac
+# The daily fixes start Claude (the pairing reel's place lines too, but
+# without Claude it goes with no lines: pairing_lines checks for itself).
+[ "$MODE" = daily ] && TOOLS="$TOOLS claude"
 for tool in $TOOLS; do
   command -v "$tool" >/dev/null || fail "$tool not found on PATH"
 done
@@ -692,6 +693,11 @@ pairing_lines() {
   local id="$1" draft="$BRIEF/draft-$1.json" said
   cp "$REPO/scripts/reels/specs/$id.json" "$draft" || fail "couldn't keep the draft"
   printf '{"pairingId":"%s"}\n' "$id" >"$BRIEF/run.json"
+  if ! command -v claude >/dev/null; then
+    LINES_NOTE="no place lines (claude isn't on PATH)"
+    echo "$LINES_NOTE"
+    return 0
+  fi
   if ! run_claude pairing soft; then
     cp "$draft" "$REPO/scripts/reels/specs/$id.json"
     LINES_NOTE="no place lines (Claude's step failed)"

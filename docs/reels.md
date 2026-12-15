@@ -613,15 +613,15 @@ lines"; `src/lib/reels/pairing.ts`).
   them, and no tab over them. Each holds 3 s plus 0.12 s a word on it
   (4.5 to 7 s; past 40 s in all, every hold is squeezed by one share,
   never below 4.5 s). A card: "2 of 4"; the theme's doodle, the place's
-  name and its town; Google's description of the place in a tinted box
+  name and its town; our line about the place in the hand font
   (below); a short dotted path in the pair's crayon down to the anchor,
-  "6-minute walk" beside it for a walk (a drive says nothing: our data
-  has no drive minutes, and "Short drive" told nobody anything); the
+  with the way quietly beside it ("6-minute walk", or "Short drive": our
+  data has no drive minutes; never a bold pill); the
   anchor's doodle, its label (only an event's "Sat 10:30 am" and its
   place on the next line: a park's or a play gym's name says what it is,
   and the weather never shows) and its name; and its line in a tinted
-  box (an event's line without the day and place the label has). Both
-  boxes start at the names' column. Each name is sized on its own, the
+  box (an event's line without the day and place the label has). The place line
+  and the box start at the names' column. Each name is sized on its own, the
   largest from 110 px down to 84 that keeps it to as few lines as it
   takes at 84, else two lines down to 68, else (an anchor) three down to
   60; a card taller than the safe zone brings its names down together.
@@ -663,24 +663,43 @@ lines"; `src/lib/reels/pairing.ts`).
     headless step as the daily fixes, with no env anywhere, at most 15
     minutes) to write each item's `aboutLine` from its pair's `google`
     texts (`.claude/commands/reel-week.md` section 4P), and nothing else.
-  - The runner then keeps only what passes (`reel:lines --clean --since
-<the draft>`, `src/lib/reels/pairing-lines.ts`): a spec that changed
-    anything but its lines goes back to the draft, and a line that
-    breaks a rule is left off its card, never the reel. Claude failing
+  - The runner then keeps only what passes (`reel:lines --clean`, with
+    the draft it kept in `.reels/brief`; `src/lib/reels/pairing-lines.ts`):
+    a spec that changed anything but its lines goes back to the draft,
+    and a line that breaks a rule is left off its card, never the reel
+    (why goes in a file beside the draft, never in the log: it quotes
+    Claude). Claude failing, or not on the Mac's PATH,
     or running long means no lines, never no reel; the run's result
-    says what was kept and why the rest went.
-  - The rules (`lineProblems`, `setProblems`): it opens with a
-    recommendation verb (`LINE_VERBS`: Get, Grab, Order, Try, Split...),
-    each card a different one; at most 56 characters, 4 words or more,
-    no end punctuation; no first person; no drinks (`NO_DRINKS` and the
-    stricter `ABOUT_DRINKS`: "ciders", "microbrews", "margaritas",
-    "growlers", "flights"...); no generic word (`GENERIC`: lively,
-    vibrant, vibe, chill, cozy, delicious, great, perfect, variety,
-    options, offers, atmosphere, spot, hub, fun, best...); every
-    `textProblems` rule; grounded (a word of 4 letters or more on it is
-    in Google's texts about that place: a dish, a seat, a feature); and
-    no two cards share a word of 4 letters or more (by stem) or a
-    two-word phrase.
+    says how many were kept and which pairs went.
+  - The rules (`lineProblems`, `setProblems`, after a fresh-eyes voice
+    review found the first trial's lines were "inventory with a verb on
+    the front"): it opens with a recommendation verb (`LINE_VERBS`: Get,
+    Grab, Order, Try, Split, Share, Snag, Save, Bring, Claim, Pick,
+    Start, Score, Fuel, Eat) or a point-of-view opener (`LINE_OPENERS`:
+    "Worth it for", "Don't skip", "Save room for", "Go for", "Come for",
+    "Stay for", "The move is"), each card its own; at most 56
+    characters, 4 words or more, no end punctuation, no ", with" tail;
+    no first person; no drinks (`NO_DRINKS` and the stricter
+    `ABOUT_DRINKS`), and a drinks-led place (Google's own name for it,
+    before "featuring" or "with", is a taphouse, brewery or bar with no
+    food word: `drinksLed`) gets no line at all; no generic word
+    (`GENERIC`: lively, vibrant, chill, cozy, delicious, great, perfect,
+    variety, options, spot, hub, fun, friendly, quick, easy, plenty,
+    casual, popular, fresh, eats, staff, service, meal...; "best" only
+    as "best seat" or "best table"); every `textProblems` rule;
+    grounded (two words on it, a dish, a seat or a feature, are in Google's
+    texts about that place, not counting boilerplate like "staff",
+    "trucks" or "friendly", so most of it is true, though not all of it
+    is proven); no weather (`WEATHER`: rain, snow, sunny, cold, chilly,
+    forecast...); it
+    doesn't copy one of the writer's examples (`EXAMPLE_LINES`, for
+    made-up places); and across the set, no two cards share a word of 4
+    letters or more (by stem) or a two-word phrase, and only one line has
+    an "X and Y" list or a ", then".
+  - On the card, the line is in the hand font and the pair's crayon,
+    under the place's name, so it reads as our voice beside the play
+    spot's facts in their tinted box. Every card shows the way quietly
+    beside its dotted path ("5-minute walk", "Short drive").
   - The server checks every line again before the reel goes
     (`pairingProblems`), and `carouselMismatch` compares the pairs'
     Google texts with the carousel's. A queued reel is "the same" to a

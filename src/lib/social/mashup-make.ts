@@ -251,7 +251,9 @@ export function keptTexts(t: PlaceTexts | null): PlaceTexts | null {
   if (!t) return null;
   const one = (s: string | null | undefined) => {
     const x = s?.replace(/\s+/g, " ").trim();
-    return x ? x.slice(0, TEXT_MAX) : null;
+    // By code points, so an emoji is never cut in half (jsonb refuses a
+    // lone surrogate).
+    return x ? Array.from(x).slice(0, TEXT_MAX).join("") : null;
   };
   const out = {
     editorial: one(t.editorial),
