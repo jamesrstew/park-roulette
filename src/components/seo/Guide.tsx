@@ -5,6 +5,7 @@ import { Stars } from "@/components/Stars";
 import { parkFacts, listWords } from "@/lib/park-facts";
 import { formatStars } from "@/lib/rating";
 import type { PublicPark } from "@/lib/seo-data";
+import { featureMonthsLabel } from "@/lib/season-labels";
 
 /** The few things parents ask about most, in table order. */
 const KEY_FEATURES: [string, string][] = [
@@ -18,10 +19,18 @@ const KEY_FEATURES: [string, string][] = [
   ["accessible", "accessible"],
 ];
 
+/**
+ * What a park is good for, in table words. A seasonal feature carries its
+ * months, all year round ("splash pad (May to September)"): guide pages
+ * are cached, so they say the evergreen fact.
+ */
 export function goodFor(p: PublicPark, max = 5): string[] {
   const f = parkFacts(p);
   return KEY_FEATURES.filter(([k]) => f.has(k))
-    .map(([, w]) => w)
+    .map(([k, w]) => {
+      const months = featureMonthsLabel(k, p.seasons);
+      return months ? `${w} (${months})` : w;
+    })
     .slice(0, max);
 }
 

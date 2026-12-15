@@ -28,6 +28,7 @@ import { publicParks } from "@/lib/seo-data";
 import { readOn } from "@/lib/on-cookie";
 import { textsAvailable as textsAvailableNow } from "@/lib/signup-core";
 import { SITE_URL } from "@/lib/site";
+import { seasonMonth } from "@/lib/season-month";
 import { TEXTS_FROM } from "@/lib/texts";
 import { confirmationsEnabled, textsOn } from "@/lib/texts-store";
 
@@ -159,7 +160,13 @@ async function Spin() {
   return (
     <>
       <AppMoments signedIn={!!me} />
-      <SpinScreen parks={parks} signedIn={!!me} asks={asks} wet={wet} />
+      <SpinScreen
+        parks={parks}
+        signedIn={!!me}
+        asks={asks}
+        wet={wet}
+        month={seasonMonth()}
+      />
       {me && !me.phone && me.trusted ? <PhoneNudge /> : null}
       {me ? (
         <WelcomeSheet

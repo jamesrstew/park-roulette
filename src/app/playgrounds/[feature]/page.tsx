@@ -65,9 +65,10 @@ async function Feature({ params }: Props) {
         .sort((a, b) => a.name.localeCompare(b.name)),
     }))
     .filter((x) => x.parks.length > 0);
+  const when = f.when?.(parks) ?? null;
   const lead = `Families on Park Roulette know of ${parks.length} ${f.plural} in Central Oregon: ${byTown
     .map((x) => `${x.parks.length} in ${x.t.name}`)
-    .join(", ")}. ${f.blurb}`;
+    .join(", ")}. ${f.blurb}${when ? ` ${when}` : ""}`;
   const url = `${SITE_URL}/playgrounds/${f.slug}`;
   const more = FEATURE_PAGES.filter(
     (x) =>

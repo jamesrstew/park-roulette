@@ -25,9 +25,12 @@ import {
 } from "@/components/icons";
 import { CRAYONS, townCrayon } from "@/lib/crayons";
 import type { ParkSummary } from "@/lib/data";
+import { OFF_SEASON_ICON, SeasonMonths } from "@/components/park/AttrChip";
+import { offSeason, seasonSort } from "@/lib/season-labels";
 import {
   ATTRIBUTES,
-  SMART_FILTERS,
+  smartFiltersFor,
+  filterNote,
   attributeScores,
   hasPlayground,
   isCrossedOff,
@@ -90,10 +93,13 @@ export function SpinScreen({
   signedIn,
   asks,
   wet = NO_WET,
+  month,
 }: {
   /** The whole bucket list; crossed-off parks never land on the wheel. */
   parks: ParkSummary[];
   signedIn: boolean;
+  /** This month (Pacific), for seasonal features and filters. */
+  month: number;
   /** The ask moments' facts (lib/asks.ts); none, no asks. */
   asks?: AskServer;
   /**
@@ -111,6 +117,7 @@ export function SpinScreen({
   const [milestone, setMilestone] = useState<Milestone | null>(null);
   const closeMilestone = useCallback(() => setMilestone(null), []);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const restingNote = filterNote(filters.features, month, parks);
   const [here, setHere] = useState<LatLng | null>(null);
   const [locating, setLocating] = useState(false);
   const [wheelItems, setWheelItems] = useState<ParkSummary[]>([]);
@@ -418,7 +425,7 @@ export function SpinScreen({
                 <Icon name="park" size={22} /> Parks without playgrounds too
               </button>
               <div className="flex flex-wrap gap-2">
-                {SMART_FILTERS.map(({ key: k, label }) => (
+                {smartFiltersFor(month).map(({ key: k, label }) => (
                   <button
                     key={k}
                     className="chip"
@@ -442,6 +449,11 @@ export function SpinScreen({
                   </button>
                 ))}
               </div>
+              {restingNote && (
+                <p className="font-hand text-lg leading-tight text-ink-soft">
+                  {restingNote}
+                </p>
+              )}
               <p className="text-sm text-ink-soft">
                 These come from maps and your reviews, so they get smarter every
                 time you rate a park.
@@ -504,6 +516,7 @@ export function SpinScreen({
       {result && !spinning && (
         <ResultCard
           park={result}
+          month={month}
           here={here}
           signedIn={signedIn}
           onAgain={() => wheel.current?.spin(0)}
@@ -603,6 +616,7 @@ function EmptyWheel({
 
 function ResultCard({
   park,
+  month,
   here,
   signedIn,
   onAgain,
@@ -611,6 +625,7 @@ function ResultCard({
   ask,
 }: {
   park: ParkSummary;
+  month: number;
   here: LatLng | null;
   signedIn: boolean;
   onAgain: () => void;
@@ -678,7 +693,7 @@ function ResultCard({
               : "Nature play: logs, rocks, and dirt."}
           </p>
         )}
-        <ReportCard park={park} />
+        <ReportCard park={park} month={month} />
         {park.confidence !== "confirmed" && play === "playground" && (
           <p className="text-center text-sm text-ink-soft">
             <Icon
@@ -800,19 +815,27 @@ function ParkNote({ text }: { text: string }) {
 }
 
 /** Good stuff as stickers, heads-ups as orange warnings so a parent spots them fast. */
-function ReportCard({ park }: { park: ParkSummary }) {
+function ReportCard({ park, month }: { park: ParkSummary; month: number }) {
   const scores = attributeScores(park.features, park.reports);
   const keys = Object.keys(scores)
     .filter((k) => ATTRIBUTES[k] && scores[k] > 0)
     .sort((a, b) => scores[b] - scores[a]);
-  const good = keys.filter((k) => ATTRIBUTES[k].kind === "good").slice(0, 6);
+  // In-season good stuff first; one resting for the season always shows,
+  // muted with its months, after the rest.
+  const sorted = seasonSort(
+    keys.filter((k) => ATTRIBUTES[k].kind === "good"),
+    month,
+    park.seasons,
+  );
+  const resting = sorted.filter((k) => offSeason(k, month, park.seasons));
+  const good = sorted.filter((k) => !resting.includes(k)).slice(0, 6);
   const heads = keys
     .filter((k) => ATTRIBUTES[k].kind === "heads_up")
     .slice(0, 3);
-  if (!good.length && !heads.length) return null;
+  if (!good.length && !resting.length && !heads.length) return null;
   return (
     <div className="flex flex-col items-center gap-1.5">
-      {good.length > 0 && (
+      {good.length + resting.length > 0 && (
         <ul className="flex flex-wrap justify-center gap-1.5">
           {good.map((k) => (
             <li
@@ -820,6 +843,16 @@ function ReportCard({ park }: { park: ParkSummary }) {
               className="inline-flex items-center gap-1 rounded-full bg-paper-dark py-0.5 pr-2.5 pl-1.5 text-sm"
             >
               <Icon name={attrIcon(k)} size={20} /> {ATTRIBUTES[k].label}
+            </li>
+          ))}
+          {resting.map((k) => (
+            <li
+              key={k}
+              className="inline-flex items-center gap-1 rounded-full bg-paper-dark/50 py-0.5 pr-2.5 pl-1.5 text-sm text-ink-soft"
+            >
+              <Icon name={attrIcon(k)} size={20} className={OFF_SEASON_ICON} />{" "}
+              {ATTRIBUTES[k].label}{" "}
+              <SeasonMonths text={offSeason(k, month, park.seasons)!} />
             </li>
           ))}
         </ul>

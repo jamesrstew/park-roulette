@@ -3,13 +3,24 @@
 import { useState, useTransition } from "react";
 import { updateFeatures } from "@/lib/client-actions";
 import { sayWaiting } from "./fix-toast";
-import { Icon } from "@/components/icons";
+import { Icon, type IconName } from "@/components/icons";
 import { ATTR_GROUPS, ATTRIBUTES, attributeScores } from "@/lib/features";
-import { AttrSticker, AttrToggle } from "./AttrChip";
+import { AttrSticker, AttrToggle, TraitSticker } from "./AttrChip";
 import { JoinNudge } from "./JoinNudge";
 import { sfx } from "@/lib/sound";
+import { offSeason, seasonSort } from "@/lib/season-labels";
 
 const TILTS = [-1.5, 1, -0.5, 1.8, -1, 0.6];
+
+/** Icons for seasonal trait stickers (lib/season-labels traitStickers). */
+const TRAIT_ICONS: Record<string, IconName> = { sledding: "mountains" };
+
+export type TraitStickerData = {
+  kind: string;
+  label: string;
+  /** "back in December" while it rests, else null. */
+  off: string | null;
+};
 
 export function ReportCard({
   parkId,
@@ -17,6 +28,9 @@ export function ReportCard({
   confidence,
   reports,
   signedIn,
+  month,
+  seasons,
+  traits = [],
 }: {
   parkId: number;
   features: string[];
@@ -24,6 +38,12 @@ export function ReportCard({
   /** How many reviews tagged each attribute. */
   reports: Record<string, number>;
   signedIn: boolean;
+  /** This month (Pacific), for seasonal features. */
+  month: number;
+  /** The park's own months for its seasonal features (lib/season-labels). */
+  seasons: Record<string, number[]>;
+  /** Seasonal trait stickers (a sledding hill), from the park's profile. */
+  traits?: TraitStickerData[];
 }) {
   const [editing, setEditing] = useState(false);
   const [nudge, setNudge] = useState(false);
@@ -34,7 +54,11 @@ export function ReportCard({
     .filter((k) => ATTRIBUTES[k] && scores[k] > 0)
     .sort((a, b) => scores[b] - scores[a]);
   const headsUp = keys.filter((k) => ATTRIBUTES[k].kind === "heads_up");
-  const good = keys.filter((k) => ATTRIBUTES[k].kind === "good");
+  const good = seasonSort(
+    keys.filter((k) => ATTRIBUTES[k].kind === "good"),
+    month,
+    seasons,
+  );
   const sticker = (k: string, i: number) => (
     <AttrSticker
       key={k}
@@ -42,8 +66,26 @@ export function ReportCard({
       count={reports[k] ?? 0}
       fromMap={unchecked && !reports[k]}
       tilt={TILTS[i % TILTS.length]}
+      off={offSeason(k, month, seasons)}
     />
   );
+  // Good stuff in season first, then everything resting for the season.
+  const restingKeys = good.filter((k) => offSeason(k, month, seasons));
+  const traitSticker = (t: TraitStickerData, i: number) => (
+    <TraitSticker
+      key={t.kind}
+      label={t.label}
+      icon={TRAIT_ICONS[t.kind] ?? "mountains"}
+      off={t.off}
+      tilt={TILTS[(i + 3) % TILTS.length]}
+    />
+  );
+  const goodItems = [
+    ...good.filter((k) => !restingKeys.includes(k)).map(sticker),
+    ...traits.filter((t) => !t.off).map(traitSticker),
+    ...restingKeys.map((k, i) => sticker(k, i + 2)),
+    ...traits.filter((t) => t.off).map(traitSticker),
+  ];
 
   return (
     <section aria-labelledby="report-card" className="flex flex-col gap-3">
@@ -79,7 +121,7 @@ export function ReportCard({
           initial={features}
           onDone={() => setEditing(false)}
         />
-      ) : keys.length === 0 ? (
+      ) : keys.length === 0 && traits.length === 0 ? (
         <div className="doodle-box-alt flex items-center gap-3 p-4">
           <Icon name="edit" size={40} />
           <p className="font-hand text-xl leading-tight text-ink-soft">
@@ -98,14 +140,12 @@ export function ReportCard({
               </ul>
             </div>
           )}
-          {good.length > 0 && (
+          {goodItems.length > 0 && (
             <div>
               <p className="flex items-center gap-1.5 font-hand text-xl text-crayon-green">
                 <Icon name="star" size={24} /> Good stuff
               </p>
-              <ul className="mt-1.5 flex flex-wrap gap-2">
-                {good.map(sticker)}
-              </ul>
+              <ul className="mt-1.5 flex flex-wrap gap-2">{goodItems}</ul>
             </div>
           )}
           <p className="text-sm leading-snug text-ink-soft">

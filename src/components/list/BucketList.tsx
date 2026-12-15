@@ -18,7 +18,8 @@ import {
   CROSS_OFF_KEYS,
   CROSS_OFF_REASONS,
   PLAY_TYPES,
-  SMART_FILTERS,
+  smartFiltersFor,
+  filterNote,
   attributeScores,
   hasPlayground,
   isCrossedOff,
@@ -49,9 +50,12 @@ function state(p: ParkSummary): "todo" | "done" | "crossed" {
 export function BucketList({
   parks: allParks,
   signedIn,
+  month,
 }: {
   parks: ParkSummary[];
   signedIn: boolean;
+  /** This month (Pacific), for seasonal filters. */
+  month: number;
 }) {
   const [mode, setMode] = useState<"playgrounds" | "all">("playgrounds");
   const parks = useMemo(
@@ -62,6 +66,7 @@ export function BucketList({
   const [show, setShow] = useState<Show>("all");
   const [sort, setSort] = useState<Sort>("town");
   const [smart, setSmart] = useState<string[]>([]);
+  const restingNote = filterNote(smart, month, parks);
   const [here, setHere] = useState<LatLng | null>(null);
   const [menuFor, setMenuFor] = useState<ParkSummary | null>(null);
   const [toast, setToast] = useState<{ text: string; href?: string } | null>(
@@ -256,7 +261,7 @@ export function BucketList({
           </button>
         </div>
         <div className="-mx-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-1">
-          {SMART_FILTERS.map((f) => (
+          {smartFiltersFor(month).map((f) => (
             <button
               key={f.key}
               className="chip text-base"
@@ -279,6 +284,11 @@ export function BucketList({
             </button>
           ))}
         </div>
+        {restingNote && (
+          <p className="font-hand text-lg leading-tight text-ink-soft">
+            {restingNote}
+          </p>
+        )}
       </div>
 
       {groups.length === 0 && (

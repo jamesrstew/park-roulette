@@ -5,6 +5,9 @@ import { db } from "@/db";
 import { getBucketList, type ParkSummary } from "./data";
 import { attributeScores, isCrossedOff, playOf } from "./features";
 import { townSlug } from "./towns";
+import { featureMonthsLabel, monthsLabel, sharedMonths } from "./season-labels";
+import { listWords } from "./park-facts";
+import { WARM } from "./season";
 
 /**
  * The public, signed-out view of every park (what search engines and AI
@@ -82,7 +85,36 @@ export type FeaturePage = {
   plural: string;
   blurb: string;
   matches: (p: PublicPark) => boolean;
+  /**
+   * An evergreen line about the calendar ("Open May to September."), for
+   * a seasonal feature, or null when there's nothing to say.
+   */
+  when?: (parks: PublicPark[]) => string | null;
 };
+
+/** "Open May to September." when they all agree, else a pointer to the table. */
+export function splashWhen(parks: PublicPark[]): string | null {
+  if (!parks.length) return null;
+  const m = sharedMonths("splash_pad", parks);
+  return m
+    ? `Open ${m}.`
+    : "Each one runs on its own months, listed in the table.";
+}
+
+/**
+ * A town FAQ's splash-pad answer (no table there): "Alpenglow Park. Open
+ * May to September.", or each park with its own months.
+ */
+export function splashFaq(parks: PublicPark[]): string {
+  const m = sharedMonths("splash_pad", parks);
+  const more = parks.length > 5 ? ` and ${parks.length - 5} more` : "";
+  const names = parks
+    .slice(0, 5)
+    .map((p) =>
+      m ? p.name : `${p.name} (${featureMonthsLabel("splash_pad", p.seasons)})`,
+    );
+  return `${listWords(names)}${more}.${m ? ` Open ${m}.` : ""}`;
+}
 
 const s = (p: PublicPark, k: string) => (scoresOf(p)[k] ?? 0) > 0;
 
@@ -94,6 +126,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     plural: "splash pads",
     blurb: "Spray grounds and splash pads for hot Central Oregon summer days.",
     matches: (p) => s(p, "splash_pad"),
+    when: splashWhen,
   },
   {
     slug: "toddler-friendly",
@@ -112,6 +145,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
     plural: "shaded playgrounds",
     blurb: "Playgrounds with shade, for sunny afternoons and hot slides.",
     matches: (p) => hasPlay(p) && s(p, "shade") && !s(p, "no_shade"),
+    when: () => `Shade counts most ${monthsLabel(WARM)}.`,
   },
   {
     slug: "accessible",

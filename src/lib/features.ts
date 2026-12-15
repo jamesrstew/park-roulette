@@ -1,3 +1,5 @@
+import { offSeason, restingLine } from "./season-labels";
+
 /**
  * The park vocabulary. One list serves three jobs:
  *  - park.features: what a park has (seeded from maps, crowd-fixed on the park page)
@@ -211,6 +213,8 @@ export const SMART_FILTERS: {
   emoji: string;
   any?: string[];
   none?: string[];
+  /** A seasonal feature key (lib/season-labels): muted and last out of season. */
+  season?: string;
 }[] = [
   {
     key: "littles",
@@ -218,7 +222,13 @@ export const SMART_FILTERS: {
     emoji: "🧸",
     any: ["toddler_area", "baby_swings", "fenced"],
   },
-  { key: "splash", label: "Splash pad", emoji: "💦", any: ["splash_pad"] },
+  {
+    key: "splash",
+    label: "Splash pad",
+    emoji: "💦",
+    any: ["splash_pad"],
+    season: "splash_pad",
+  },
   {
     key: "dogs",
     label: "Bring the dog",
@@ -241,6 +251,43 @@ export const SMART_FILTERS: {
   },
   { key: "safe", label: "Away from roads", emoji: "🛡️", none: ["busy_road"] },
 ];
+
+/**
+ * The smart filters as they read this month. One whose feature is
+ * resting stays (never hide it), in full color, after the rest.
+ */
+export function smartFiltersFor(month: number) {
+  const all = SMART_FILTERS.map((f) => ({
+    ...f,
+    resting: !!f.season && !!offSeason(f.season, month),
+  }));
+  return [...all.filter((f) => !f.resting), ...all.filter((f) => f.resting)];
+}
+
+/**
+ * The line under the filters while a picked one is resting: "Splash pads
+ * rest till May", from the soonest of these parks' own months.
+ */
+export function filterNote(
+  picked: readonly string[],
+  month: number,
+  parks: readonly {
+    features: string[];
+    reports: Record<string, number>;
+    seasons?: Record<string, number[]>;
+  }[],
+): string | null {
+  for (const f of SMART_FILTERS) {
+    if (!f.season || !picked.includes(f.key)) continue;
+    const key = f.season;
+    const has = parks.filter(
+      (p) => (attributeScores(p.features, p.reports)[key] ?? 0) > 0,
+    );
+    const line = restingLine(key, month, has);
+    if (line) return line;
+  }
+  return null;
+}
 
 /** Signal per attribute: a mapped feature counts once, each explorer report counts once. */
 export function attributeScores(

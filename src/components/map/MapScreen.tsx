@@ -26,9 +26,12 @@ const NAV_OFFSET = "calc(max(env(safe-area-inset-bottom), 0.6rem) + 92px)";
 export function MapScreen({
   parks: everything,
   signedIn,
+  month,
 }: {
   parks: ParkSummary[];
   signedIn: boolean;
+  /** This month (Pacific), for seasonal features. */
+  month: number;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -267,6 +270,7 @@ export function MapScreen({
           park={selected}
           signedIn={signedIn}
           here={here}
+          month={month}
           onClose={close}
           onHeight={setSheetHeight}
           onStamped={(id) => {
