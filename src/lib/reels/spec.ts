@@ -105,6 +105,12 @@ export const ReelItem = z.strictObject({
    * line on the card). None: the park's own line.
    */
   playLine: z.string().max(500).optional(),
+  /**
+   * What a park's play line may say, snapshotted when the reel was
+   * drafted (pairing-lines.ts anchorFacts): the server checks the line
+   * against this, so a profile edit later can't skip the reel.
+   */
+  playFacts: z.string().max(8000).optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
   /**

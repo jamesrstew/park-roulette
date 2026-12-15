@@ -1,4 +1,10 @@
-import { PROFILES } from "@/lib/park-profiles";
+import {
+  claimProblems,
+  CONTEXT_KINDS,
+  googleFresh,
+  PROFILES,
+  SEASONAL_WORDS,
+} from "@/lib/park-profiles";
 import { ABOUT_DRINKS, NO_DRINKS, type PlaceTexts } from "@/lib/social/mashup";
 import { textProblems } from "@/lib/social/validate";
 
@@ -67,10 +73,12 @@ export const LINE_VERBS = [
   "Eat",
 ] as const;
 
-/** A play line's verbs: what the kids do there. */
+/**
+ * A play line's verbs: what the kids do there, with a grown-up along
+ * (never "Send", which leaves them on their own).
+ */
 export const PLAY_VERBS = [
   "Let",
-  "Send",
   "Climb",
   "Race",
   "Head",
@@ -86,7 +94,6 @@ export const PLAY_VERBS = [
   "Finish",
   "End",
   "Walk",
-  "Spot",
   "Explore",
 ] as const;
 
@@ -200,7 +207,8 @@ const stem = (w: string) => w.replace(/(ies|es|s|ed|ing)$/, "").slice(0, 6);
 const content = (line: string) =>
   words(line)
     .slice((anyOpener(line) ?? "x").split(" ").length)
-    .filter((w) => w.length >= 4 && !STOP.has(w));
+    // "kids", "play", "park": every line may say them.
+    .filter((w) => w.length >= 4 && !STOP.has(w) && !NOT_GROUNDS.has(w));
 
 /** One line's problems, alone (its own facts for grounding). */
 export function lineProblems(
@@ -231,6 +239,24 @@ export function lineProblems(
   );
   if (copied) out.push(`copies the example "${copied}"`);
   if (FIRST_PERSON.test(t)) out.push("first person (no I, we, our)");
+  // The claims a park's glance never makes (a water activity, a fence,
+  // safety, hours, a price, a restroom...), on every line, and nothing
+  // seasonal on a play line (the reel is evergreen).
+  for (const c of claimProblems(t)) out.push(`${c} (never on a card)`);
+  if (slot === "play" && SEASONAL_WORDS.test(t))
+    out.push("seasonal (the reel is evergreen)");
+  // No steering kids to the water in the cold months (a river gate on the
+  // card is a fact; a play line makes it an outing).
+  if (
+    slot === "play" &&
+    COLD_MONTHS.has(month) &&
+    /\b(rivers?|creeks?|lakes?|ponds?|streams?|water\w*|banks?|shore\w*|beach\w*)\b/i.test(
+      t,
+    )
+  )
+    out.push("water, November to March (never on a play line then)");
+  if (/\b(alone|by themselves|on their own|unsupervised)\b/i.test(t))
+    out.push("kids on their own (a grown-up is always along)");
   if (NO_DRINKS.test(t) || ABOUT_DRINKS.test(t)) out.push("a drinks word");
   const generic = GENERIC.exec(t.replace(/’/g, "'"));
   if (generic) out.push(`"${generic[0]}" says nothing about the place`);
@@ -386,20 +412,34 @@ export function cleanLines(
   return { keep: new Set(kept.map(lineKey)), dropped };
 }
 
+/** Trait kinds that are about water: never a play line from November to March. */
+const WATER_KINDS = new Set(["water", "splash_pad"]);
+const COLD_MONTHS = new Set([11, 12, 1, 2, 3]);
+
 /**
- * What a play line may say about a park: our own profile's traits that
- * are there this month (a sprayground's in summer), their words and their
- * sources' quotes, and the card's own line. An event or an indoor place
- * has no play line: null.
+ * What a play line may say about a park, snapshotted into the reel when
+ * it's drafted (`playFacts`, so a profile edit later never changes what
+ * the server checks): our own profile's traits that back a claim (not
+ * "nearby" or "history"), there all year (a seasonal one isn't evergreen),
+ * fresh (a Google one under 12 months old), no shade in the cold months
+ * (as the card's own line, mashup.ts parkLine) and no water from November
+ * to March; their words, keys and sources' quotes; and the card's own
+ * line. An event or an indoor place has no play line: null.
  */
 export function anchorFacts(
   row: { kind: string; parkSlug: string; trait: string },
   month: number,
+  now: Date,
 ): string | null {
   if (row.kind !== "park") return null;
   const p = PROFILES.get(row.parkSlug);
+  const cold = COLD_MONTHS.has(month);
   const traits = (p?.traits ?? []).filter(
-    (t) => !t.season || t.season.includes(month),
+    (t) =>
+      !t.season &&
+      !CONTEXT_KINDS.has(t.kind) &&
+      googleFresh(t, now) &&
+      !(cold && (t.kind === "shade" || WATER_KINDS.has(t.kind))),
   );
   return [
     row.trait,

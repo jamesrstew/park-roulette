@@ -833,8 +833,12 @@ pairing_reel() {
   fi
   # Earlier reels' lines (so a place that comes back gets something new);
   # none is fine.
-  runenv past-lines.mts "$id" "$BRIEF/past-lines.json" >/dev/null 2>&1 ||
+  if ! runenv past-lines.mts "$id" "$BRIEF/past-lines.json" >"$BRIEF/past-lines.txt" 2>&1; then
+    echo "Earlier lines didn't load: no repeat check this week"
     printf '{"place":{},"play":{}}\n' >"$BRIEF/past-lines.json"
+  else
+    echo "Earlier lines: $(plain "$(cat "$BRIEF/past-lines.txt")" 120)"
+  fi
   # Claude and the render need no env: closed while they run.
   env_close
   pairing_lines "$id"

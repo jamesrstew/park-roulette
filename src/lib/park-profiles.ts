@@ -261,7 +261,7 @@ function freshUntil(day: string, now: Date): boolean {
   return now.getTime() < until.getTime();
 }
 
-function googleFresh(t: Trait, now: Date): boolean {
+export function googleFresh(t: Trait, now: Date): boolean {
   return t.source !== "google_places" || freshUntil(t.verified_on, now);
 }
 
@@ -385,6 +385,16 @@ const GLANCE_BANNED: [RegExp, string][] = [
     "a timing, permit or opinion word",
   ],
 ];
+
+/**
+ * The claims a line never makes (the glance's rules: a fence, safety,
+ * accessibility, a price, hours, events, a restroom, upkeep, a water
+ * activity, timing): their labels, or [].
+ */
+export function claimProblems(text: string): string[] {
+  const t = text.replace(/[‘’]/g, "'");
+  return GLANCE_BANNED.flatMap(([re, label]) => (re.test(t) ? [label] : []));
+}
 
 /** "No" only as the lead of a park with no playground ("No playground: ..."). */
 export const NO_PLAYGROUND = /^No playground: /;

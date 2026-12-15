@@ -84,7 +84,13 @@ export async function pastPairingLines(exceptId: string): Promise<{
   const rows = await db
     .select({ id: reels.id, spec: reels.spec })
     .from(reels)
-    .where(sql`${reels.id} like '%-pairing' and ${reels.id} <> ${exceptId}`)
+    // Only the reels people saw (one skipped for its carousel never
+    // went out), from the last year.
+    .where(
+      sql`${reels.id} like '%-pairing' and ${reels.id} <> ${exceptId}
+        and ${reels.postedAt} is not null
+        and ${reels.postedAt} > now() - interval '365 days'`,
+    )
     .orderBy(desc(reels.week));
   const out = {
     place: {} as Record<string, string[]>,

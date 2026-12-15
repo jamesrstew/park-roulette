@@ -189,43 +189,129 @@ describe("a pairing reel's place line (James, December 15, 2026)", () => {
 });
 
 describe("a park's play line (James, December 15, 2026)", () => {
-  const HARMON = {
+  const DEC = new Date("2026-12-14T12:00:00Z");
+  const JUL = new Date("2027-07-12T12:00:00Z");
+  const park = (parkSlug: string, trait: string) => ({
     kind: "park",
-    parkSlug: "harmon-park-bend",
-    trait: "A small river access gate behind the Boat House",
-  };
+    parkSlug,
+    trait,
+  });
+  const AL_MOODY = park(
+    "al-moody-park-bend",
+    "Tree-house play garden and a train engine for preschoolers",
+  );
+  const HARMON = park(
+    "harmon-park-bend",
+    "A small river access gate behind the Boat House",
+  );
 
-  it("is written from our own park profile, its in-season traits only", () => {
-    const facts = anchorFacts(HARMON, 12)!;
-    expect(facts).toMatch(/Boat House/);
-    expect(facts).toMatch(/shade trees/);
-    const play = (line: string) =>
-      lineProblems({ slot: "play", line, facts }, 12);
+  it("is written from our own profile: all-year traits that back a claim, never shade or water in the cold", () => {
+    const dec = anchorFacts(HARMON, 12, DEC)!;
+    const jul = anchorFacts(HARMON, 7, JUL)!;
+    // Shade is no draw in December (as the card's own line).
+    expect(dec).not.toMatch(/shade trees/);
+    expect(jul).toMatch(/shade trees/);
+    // A seasonal trait (Alpenglow's summer sprayground) never: the reel
+    // is evergreen.
+    expect(anchorFacts(park("alpenglow-park-bend", "x"), 7, JUL)).not.toMatch(
+      /sprayground/,
+    );
+    // "nearby" and "history" never back a claim.
     expect(
-      play("Let the kids find the river gate behind the Boat House"),
-    ).toEqual([]);
-    // A play line opens with what the kids do, never a food verb.
-    expect(
-      play("Order the river gate behind the Boat House").join("; "),
-    ).toMatch(/not a recommendation/);
-    // Not in the profile: not on the card.
-    expect(
-      play("Let the kids splash at the spray fountains").join("; "),
-    ).toMatch(/our facts about the park/);
+      anchorFacts(
+        park("big-sky-park-and-luke-damon-sports-complex-bend", "x"),
+        12,
+        DEC,
+      ),
+    ).not.toMatch(/Bike Park/);
     // An event or an indoor place has no play line.
-    expect(anchorFacts({ ...HARMON, kind: "indoor" }, 12)).toBeNull();
+    expect(anchorFacts({ ...HARMON, kind: "indoor" }, 12, DEC)).toBeNull();
   });
 
-  it("isn't too like the line its park or place had in an earlier reel", () => {
+  it("recommends what the kids do, from those facts, and is never unsafe", () => {
+    const facts = anchorFacts(AL_MOODY, 12, DEC)!;
+    const play = (line: string, f = facts, month = 12) =>
+      lineProblems({ slot: "play", line, facts: f }, month).join("; ");
     expect(
-      pastProblems("Let the kids find the river gate first", [
-        "Send the kids to the river gate by the Boat House",
+      play("Climb the tree-house garden, then find the train engine"),
+    ).toBe("");
+    expect(play("Order the train engine and the tree-house")).toMatch(
+      /not a recommendation/,
+    );
+    expect(play("Let the kids splash at the spray fountains")).toMatch(
+      /our facts about the park/,
+    );
+    // The scrutinize review's unsafe lines (December 15, 2026).
+    const harmon = anchorFacts(HARMON, 12, DEC)!;
+    expect(play("Let the kids swim off the small river beach", harmon)).toMatch(
+      /water-activity claim/,
+    );
+    expect(play("Climb through the fence gate to the river", harmon)).toMatch(
+      /fence claim/,
+    );
+    expect(
+      play("Let the kids find the river gate behind the Boat House", harmon),
+    ).toMatch(/water, November to March/);
+    expect(play("Let the kids roam the train engine alone")).toMatch(
+      /kids on their own/,
+    );
+    expect(
+      play("Send the kids to the train engine and the tree-house"),
+    ).toMatch(/not a recommendation/);
+  });
+
+  it("isn't too like an earlier reel's line for its place, and \"kids\" isn't a shared word", () => {
+    expect(
+      pastProblems("Climb the tree-house garden first", [
+        "Explore the tree-house garden by the train",
       ]),
     ).toMatch(/too like an earlier reel's line/);
     expect(
-      pastProblems("Finish under the big shade trees", [
-        "Send the kids to the river gate by the Boat House",
+      pastProblems("Let the kids find the train engine", [
+        "Let the kids climb the tree-house",
       ]),
     ).toBeNull();
+  });
+
+  it("keeps place lines first: a play line that clashes with its card's place line drops, and so does a repeat", () => {
+    const g = {
+      review: "People say the poke bowls and shaded tables are great.",
+    };
+    const facts = anchorFacts(AL_MOODY, 12, DEC)!;
+    const { keep, dropped } = cleanLines(
+      [
+        {
+          n: 1,
+          slot: "play",
+          line: "Climb the tree-house garden by the train engine",
+          facts,
+        },
+        {
+          n: 1,
+          slot: "place",
+          line: "Grab poke bowls at the shaded tables",
+          facts: googleFacts(g),
+        },
+        {
+          n: 2,
+          slot: "play",
+          line: "Explore the train engine with the preschoolers",
+          facts,
+        },
+      ],
+      12,
+      (l) =>
+        l.n === 1 && l.slot === "play"
+          ? ["Explore the tree-house garden first"]
+          : [],
+    );
+    expect([...keep].sort()).toEqual(["place:1", "play:2"]);
+    expect(dropped).toEqual([
+      expect.objectContaining({
+        n: 1,
+        slot: "play",
+        why: expect.stringMatching(/earlier reel/),
+      }),
+    ]);
   });
 });

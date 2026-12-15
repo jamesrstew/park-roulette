@@ -264,9 +264,9 @@ export function specLines(spec: Pick<ReelSpec, "items" | "week">): {
   lines: LineIn[];
   orphans: { n: number; slot: "place" | "play" }[];
 } {
-  const month = Number(pairingDay(spec.week ?? "2026-11-30").slice(5, 7));
   const lines: LineIn[] = [];
   const orphans: { n: number; slot: "place" | "play" }[] = [];
+  if (!spec.week) return { lines, orphans };
   for (const it of [...spec.items].sort((a, b) => a.n - b.n)) {
     if (!it.pair) continue;
     if (it.aboutLine !== undefined) {
@@ -281,7 +281,9 @@ export function specLines(spec: Pick<ReelSpec, "items" | "week">): {
         });
     }
     if (it.playLine !== undefined) {
-      const facts = anchorFacts(it.pair, month);
+      // The facts as they were when it was drafted (never today's
+      // profiles: the server and the Mac check the same words).
+      const facts = it.playFacts ?? null;
       if (facts === null) orphans.push({ n: it.n, slot: "play" });
       else lines.push({ n: it.n, slot: "play", line: it.playLine, facts });
     }
@@ -440,6 +442,13 @@ export function pairingFields(o: {
     highlight: hook.highlight,
     items: o.rows.map((r, i) => {
       const c = pairCard(r as MashupRow);
+      // What a play line may say about a park, as it stands now (the
+      // server checks the line against this, never its own profiles).
+      const playFacts = anchorFacts(
+        r as MashupRow,
+        month,
+        new Date(`${wed}T12:00:00Z`),
+      );
       return {
         n: i + 1,
         kind: "place" as const,
@@ -449,6 +458,7 @@ export function pairingFields(o: {
         say: c.line,
         town: r.town,
         pair: r,
+        ...(playFacts !== null ? { playFacts } : {}),
       };
     }),
   };
@@ -740,7 +750,7 @@ export function pairingView(spec: ReelSpec) {
         of: rows.length,
         ...c,
         about: w?.aboutLine ?? "",
-        line: w?.playLine ? keepLastTwo(w.playLine) : c.line,
+        line: w?.playLine ? keepLastTwo(keepNumbers(w.playLine)) : c.line,
         place: keepName(c.place),
         park: keepName(keepPark(c.park)),
         anchorIcon: r.anchorIcon,

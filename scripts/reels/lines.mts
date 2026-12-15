@@ -113,12 +113,19 @@ const pastFile = (() => {
     no((e as Error).message);
   }
 })();
-const pastLines = pastFile
-  ? (JSON.parse(readFileSync(pastFile, "utf8")) as {
+// An unreadable file is no earlier lines (a repeat, never a lost reel).
+const pastLines = (() => {
+  if (!pastFile) return null;
+  try {
+    return JSON.parse(readFileSync(pastFile, "utf8")) as {
       place?: Record<string, string[]>;
       play?: Record<string, string[]>;
-    })
-  : null;
+    };
+  } catch {
+    console.log("The earlier lines don't read: no repeat check.");
+    return null;
+  }
+})();
 const rows = new Map(spec.items.map((it) => [it.n, it.pair]));
 const past = (l: LineIn): readonly string[] => {
   const row = rows.get(l.n);
