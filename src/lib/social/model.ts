@@ -709,10 +709,10 @@ export type SlideSpec =
   | {
       /**
        * One park pairing (mashup.ts): a place and a vetted park, how far
-       * apart (our own measure, rounded) and the park's own trait. Google
-       * is for finding and choosing only: of its content, a slide prints
-       * nothing but the business's own public name, so no attribution is
-       * owed. No rating, hours, attributes or Google text.
+       * apart (our own measure, rounded) and the park's own trait. Of
+       * Google's content, a slide prints the business's public name; its
+       * texts about the place (`google`) are kept as facts for the
+       * pairing reel's line, never shown. No rating, hours or attributes.
        */
       t: "pair";
       n: number;
@@ -741,6 +741,16 @@ export type SlideSpec =
       href?: string;
       /** The anchor's icon (default: the playground). */
       anchorIcon?: string;
+      /**
+       * Google's texts about the place (Place Details, read at make):
+       * the facts the pairing reel's line is written from
+       * (lib/reels/pairing-lines.ts), never shown as they are.
+       */
+      google?: {
+        editorial?: string | null;
+        generative?: string | null;
+        review?: string | null;
+      };
       /**
        * The place's own site from our verified handle registry
        * (data/ig-handles.json: our data, proven both ways), or null. Never

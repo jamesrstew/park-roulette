@@ -18,7 +18,7 @@ import {
   placeProblem,
   weekendWeather,
 } from "./mashup";
-import { makeMashup } from "./mashup-make";
+import { keptTexts, makeMashup } from "./mashup-make";
 import { mashupPairs } from "./post-page";
 import { mashupProblems, pairProblems } from "./validate";
 import { siteDomain } from "./handles";
@@ -385,8 +385,71 @@ describe("the mix", () => {
   });
 });
 
+describe("a place's Google texts as kept", () => {
+  it("trims them, keeps 600 characters at most, and never splits an emoji", () => {
+    expect(keptTexts(null)).toBeNull();
+    expect(keptTexts({ editorial: "  ", generative: null })).toBeNull();
+    const long = `${"a".repeat(599)}\u{1F355}tail`;
+    const kept = keptTexts({ review: long })!;
+    expect(Array.from(kept.review!)).toHaveLength(600);
+    expect(kept.review!.endsWith("\u{1F355}")).toBe(true);
+    // No lone surrogate: jsonb would refuse the whole carousel.
+    expect(() => encodeURIComponent(kept.review!)).not.toThrow();
+  });
+});
+
 describe("the post", () => {
   const P1 = park("alpha-park-bend", 44.05, -121.31);
+
+  it("keeps each chosen place's Google texts on its slide and row, for its reel line (December 15, 2026)", async () => {
+    const P2b = park("beta-park-bend", 44.08, -121.28);
+    const P3 = park("gamma-park-bend", 44.02, -121.33);
+    const anchors = [P1, P2b, P3];
+    const asked: string[] = [];
+    const made = await makeMashup({
+      month: 12,
+      slotDate: WED,
+      parks: anchors,
+      history: [],
+      recent: [],
+      dms: true,
+      only: "coffee",
+      places: async () => anchors.map((a, i) => cafe(`c${i}`, north(a, 0.1))),
+      placeTexts: async (id) => {
+        asked.push(id);
+        if (id === "c0")
+          return {
+            editorial: "  Chill outdoor hub with food carts.  ",
+            review: "People say the poke bowls and heated benches are great.",
+          };
+        if (id === "c1") throw new Error("Places details failed (500)");
+        return { editorial: "   ", generative: null };
+      },
+    });
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    // Only the chosen places are asked; a failure or nothing is no texts.
+    expect(asked.sort()).toEqual(made.pairs.map((p) => p.place.placeId).sort());
+    const texts = Object.fromEntries(
+      made.spec.slides.flatMap((s) =>
+        s.t === "pair" ? [[s.placeId, s.google ?? null]] : [],
+      ),
+    );
+    expect(texts).toEqual({
+      c0: {
+        editorial: "Chill outdoor hub with food carts.",
+        generative: null,
+        review: "People say the poke bowls and heated benches are great.",
+      },
+      c1: null,
+      c2: null,
+    });
+    // The reel reads them back from the carousel's slides.
+    expect(
+      rowsOf(made.spec).find((r) => r.placeId === "c0")?.google?.review,
+    ).toMatch(/poke bowls/);
+  });
+
   const P2 = park("beta-park-bend", 44.08, -121.28);
   const lib = indoorAnchors().find((x) => x.indoorType === "library")!;
   const ev = eventAnchors(

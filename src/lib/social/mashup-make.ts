@@ -19,6 +19,7 @@ import {
   themeOrder,
   type Weather,
   weekendOf,
+  type PlaceTexts,
 } from "./mashup";
 import type { PostSpec } from "./model";
 import { PlacesError } from "./places";
@@ -78,6 +79,12 @@ export async function makeMashup(o: {
   places: (theme: MashupTheme) => Promise<Place[]>;
   /** An indoor place's opening hours by its place id (null: unknown). */
   indoorHours?: (placeId: string) => Promise<Hours | null>;
+  /**
+   * Google's texts about a chosen place (null: none, or they didn't
+   * load): the facts its pairing reel line is written from. Never
+   * throws; a place without them gets no line.
+   */
+  placeTexts?: (placeId: string) => Promise<PlaceTexts | null>;
   weather?: Weather;
   /** Only this theme (the sample script); default: the rotation. */
   only?: MashupTheme;
@@ -154,7 +161,9 @@ export async function makeMashup(o: {
       } else clean = parksOnly;
       // The cycle over what can really run (after the hours check).
       const { cycle, used } = cycleFor(o.history, theme, clean, weather);
-      const { mix, pairs } = chooseMix(clean, used, weather);
+      const chosen = chooseMix(clean, used, weather);
+      const mix = chosen.mix;
+      let pairs = chosen.pairs;
       if (pairs.length < PAIRS_MIN) {
         tried.push({
           theme,
@@ -175,7 +184,7 @@ export async function makeMashup(o: {
             : [],
         ),
       );
-      const rows = mashupRows(pairs, sites);
+      let rows = mashupRows(pairs, sites);
       const opener = openerFor("mashup", o.slotDate, {
         breaks: o.breaks ?? [],
         previous: previousOpener(o.recent, o.slotDate),
@@ -203,6 +212,27 @@ export async function makeMashup(o: {
         tried.push({ theme, why: problems.join(" ") });
         continue;
       }
+      // The set runs: each chosen place's Google texts, read together
+      // (one request each, only now, so a theme that fails never spends
+      // the make's Places budget on them), kept on its slide for the
+      // pairing reel's line. Never shown as they are.
+      if (o.placeTexts) {
+        const texts = await Promise.all(
+          pairs.map((p) => o.placeTexts!(p.place.placeId).catch(() => null)),
+        );
+        const withTexts = pairs.map((p, i) => {
+          const google = keptTexts(texts[i]);
+          return google ? { ...p, place: { ...p.place, google } } : p;
+        });
+        if (withTexts.some((p, i) => p !== pairs[i])) {
+          const keep = { rows, spec };
+          rows = mashupRows(withTexts, sites);
+          spec = compose(spec.tags ?? []);
+          if (mashupProblems(spec, withTexts, o).length)
+            ({ rows, spec } = keep);
+          else pairs = withTexts;
+        }
+      }
       return { ok: true, theme, mix, spec, pairs, tried, out: found.out };
     }
   } catch (e) {
@@ -211,6 +241,26 @@ export async function makeMashup(o: {
     throw e;
   }
   return { ok: false, tried };
+}
+
+/** A Google text as kept: trimmed, at most 600 characters. */
+const TEXT_MAX = 600;
+
+/** The texts worth keeping (none: null). */
+export function keptTexts(t: PlaceTexts | null): PlaceTexts | null {
+  if (!t) return null;
+  const one = (s: string | null | undefined) => {
+    const x = s?.replace(/\s+/g, " ").trim();
+    // By code points, so an emoji is never cut in half (jsonb refuses a
+    // lone surrogate).
+    return x ? Array.from(x).slice(0, TEXT_MAX).join("") : null;
+  };
+  const out = {
+    editorial: one(t.editorial),
+    generative: one(t.generative),
+    review: one(t.review),
+  };
+  return out.editorial || out.generative || out.review ? out : null;
 }
 
 /**

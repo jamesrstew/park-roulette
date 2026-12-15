@@ -236,7 +236,7 @@ describe.skipIf(!local)(
         expect((await carousel()).status).toBe("queued");
         const p = await reelPost();
         expect(p.status).toBe("creating");
-        expect(p.report.music).toMatch(/^"holiday instrumental"/);
+        expect(p.report.music).toMatch(/^"jingle bell rock"/);
 
         await run(T1945);
         expect(publishes()).toHaveLength(1);

@@ -14,7 +14,7 @@ import {
   reelFactsProblem,
   reelSlot,
 } from "./autopost";
-import { musicKeyword } from "./list-format";
+import { HOLIDAY_KEYWORD, musicKeyword } from "./list-format";
 import {
   AUDIO_ALLOWLIST,
   holidaySeason,
@@ -149,10 +149,10 @@ describe("the music picker", () => {
 
   it("searches the week's keyword (holiday on even ISO weeks in December)", () => {
     // Dec 4 is ISO week 49, Dec 11 week 50, Dec 25 past the 24th.
-    expect(musicKeyword("2026-11-30")).not.toBe("holiday instrumental");
-    expect(musicKeyword("2026-12-07")).toBe("holiday instrumental");
-    expect(musicKeyword("2026-12-21")).not.toBe("holiday instrumental");
-    expect(musicKeyword("2027-01-04")).not.toBe("holiday instrumental");
+    expect(musicKeyword("2026-11-30")).not.toBe(HOLIDAY_KEYWORD);
+    expect(musicKeyword("2026-12-07")).toBe(HOLIDAY_KEYWORD);
+    expect(musicKeyword("2026-12-21")).not.toBe(HOLIDAY_KEYWORD);
+    expect(musicKeyword("2027-01-04")).not.toBe(HOLIDAY_KEYWORD);
   });
 });
 

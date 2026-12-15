@@ -93,6 +93,12 @@ export const ReelItem = z.strictObject({
    * it, but only with its own words (never retitled by hand).
    */
   asListed: z.string().optional(),
+  /**
+   * A pairing reel's place line: written on the Monday run from the
+   * pair's Google texts, in a Bend parent's voice (lib/reels/
+   * pairing-lines.ts checks it). None: the card has no line for it.
+   */
+  aboutLine: z.string().max(500).optional(),
   /** The verified facts the line was written from (never on screen). */
   facts: z.array(z.string()).optional(),
   /**
@@ -129,6 +135,14 @@ export const ReelItem = z.strictObject({
       sheltered: z.boolean(),
       href: z.string(),
       anchorIcon: z.string(),
+      // Google's texts about the place: facts for its line, never shown.
+      google: z
+        .strictObject({
+          editorial: z.string().max(600).nullable().optional(),
+          generative: z.string().max(600).nullable().optional(),
+          review: z.string().max(600).nullable().optional(),
+        })
+        .optional(),
       event: z
         .strictObject({
           slug: z.string(),

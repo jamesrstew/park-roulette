@@ -56,7 +56,13 @@ import {
 import { makeMashup } from "./mashup-make";
 import { openerFor, previousOpener } from "./greeting";
 import { eventHolds, eventInputs } from "./mashup-events";
-import { PlacesError, placeHours, placesKey, themePlaces } from "./places";
+import {
+  PlacesError,
+  placeHours,
+  placesKey,
+  placeTexts,
+  themePlaces,
+} from "./places";
 import {
   composeMashup,
   type MashupRow,
@@ -1710,6 +1716,25 @@ export async function ensureMashup(
               key: `social:indoor-hours:${id}`,
               subject: "An indoor place's hours didn't load",
               text: `Places couldn't read the hours for ${id} (${(e as Error).message}). If it keeps failing, rebuild data/indoor-places.json (scripts/indoor-places.mts).`,
+              everyMinutes: 7 * 24 * 60,
+            });
+          return null;
+        },
+      ),
+    // A chosen place's description: any trouble means none on its card;
+    // a refusal that won't pass by itself (a field, the key) tells James.
+    placeTexts: (id) =>
+      placeTexts(id, { key, fetchImpl: placesFetch, spend, deadline }).catch(
+        (e) => {
+          if (
+            !/requests are used|out of time|daily quota|429|\(5\d\d/.test(
+              (e as Error).message,
+            )
+          )
+            alertLater({
+              key: "social:place-texts",
+              subject: "Places' descriptions didn't load",
+              text: `Places couldn't read a place's description for the pairings (${(e as Error).message}), so its card has none. If it keeps failing, check the Places key and its field mask (lib/social/places.ts placeTexts).`,
               everyMinutes: 7 * 24 * 60,
             });
           return null;

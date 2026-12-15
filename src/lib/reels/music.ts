@@ -17,9 +17,9 @@ export type ReelAudio = {
   from: "search" | "allowlist";
 };
 
-/** Words that mean a vocal, a cover or the wrong mood. */
+/** Words that mean a vocal, a cover or the wrong mood (too sad or sleepy). */
 const NOT_OUR_SOUND =
-  /\b(feat|featuring|ft|remix|remixed|vocal|vocals|explicit|lyric|lyrics|sad|dark|epic)\b/i;
+  /\b(feat|featuring|ft|remix|remixed|vocal|vocals|explicit|lyric|lyrics|sad|dark|epic|calm|chill|lo-?fi|sleep|sleepy|relax|relaxing|lullaby|peaceful|meditation|ambient)\b/i;
 /** Holiday words: only from November 25 to December 31. */
 const HOLIDAY =
   /\b(christmas|xmas|santa|jingle|jingles|sleigh|holiday|holidays|herald|noel)\b/i;

@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { hasReel } from "../../src/lib/reels/autopost";
 import { comingWeekend, weekOfWeekend } from "../../src/lib/reels/events";
 import { specHash } from "../../src/lib/reels/publish";
-import { parseSpec, weekCheck } from "../../src/lib/reels/spec";
+import { parseSpec, type ReelSpec, weekCheck } from "../../src/lib/reels/spec";
 import {
   getReel,
   pairingCarousel,
@@ -30,6 +30,7 @@ import {
   reelsOfWeek,
   specOf,
 } from "../../src/lib/reels/store";
+import { withoutLine } from "../../src/lib/reels/pairing-lines";
 import { mustBeInside, SPECS } from "./paths";
 
 const arg = (name: string) => {
@@ -82,10 +83,22 @@ if (kind === "list" || kind === "pairing") {
       console.error(`check-week: ${parsed.problems.join("; ")}`);
       process.exit(1);
     }
+    // A pairing reel's place lines are Claude's, written after the draft:
+    // a queued reel with the same draft is the same, whatever its lines.
+    const bare = (s: ReelSpec) =>
+      JSON.stringify({
+        ...s,
+        items: s.items.map(withoutLine),
+      });
+    const queued = row ? specOf(row) : null;
     out.same =
       !!post &&
       hasReel(post.body) &&
-      post.body.specHash === specHash(parsed.spec);
+      (post.body.specHash === specHash(parsed.spec) ||
+        (kind === "pairing" &&
+          !!queued &&
+          post.body.specHash === specHash(queued) &&
+          bare(queued) === bare(parsed.spec)));
   }
 }
 console.log(JSON.stringify(out));

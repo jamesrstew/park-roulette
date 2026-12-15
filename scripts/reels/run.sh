@@ -312,7 +312,8 @@ find "$DATA/specs-archive" -mindepth 1 -maxdepth 1 -type d -mtime +90 -exec rm -
 
 echo "== Reels $MODE run ($(date))"
 TOOLS="git node pnpm ffmpeg vercel perl"
-# Only the daily fixes start Claude.
+# The daily fixes start Claude (the pairing reel's place lines too, but
+# without Claude it goes with no lines: pairing_lines checks for itself).
 [ "$MODE" = daily ] && TOOLS="$TOOLS claude"
 for tool in $TOOLS; do
   command -v "$tool" >/dev/null || fail "$tool not found on PATH"
@@ -453,6 +454,95 @@ json_field() {
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[process.argv[1]])))' "$1"
 }
 
+# --- Claude, with no env anywhere --------------------------------------------
+
+# Nothing Claude started may outlive it. Its processes carry PR_REELS_RUN
+# in their environment; anything still running with it is stopped, and if
+# something won't stop, the lock stays held (a stale lock clears in 4 h).
+tagged() {
+  # The tag reaches awk through its environment under another name, so
+  # this search never finds itself.
+  ps eww -axo pid=,command= 2>/dev/null |
+    SWEEP_TAG="$TAG" SWEEP_ME="$$" \
+      awk 'index($0, " PR_REELS_RUN=" ENVIRON["SWEEP_TAG"]) && $1 != ENVIRON["SWEEP_ME"] {print $1}' ||
+    true
+}
+sweep() {
+  local left
+  for sig in TERM TERM KILL; do
+    left="$(tagged)"
+    [ -z "$left" ] && return 0
+    echo "Stopping what Claude left running ($sig): $(echo "$left" | tr '\n' ' ')"
+    # shellcheck disable=SC2086
+    kill "-$sig" $left 2>/dev/null || true
+    sleep 3
+  done
+  [ -z "$(tagged)" ]
+}
+
+# Claude's words never go in the log (or the email): they go to their
+# own file, without control characters, and the log says where.
+keep_text() {
+  LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" >"$2"
+  rm -f "$1"
+}
+
+# run_claude <step> [soft]: one headless step; the env must be closed. The
+# clone isn't trusted again until the checks pass and node_modules is
+# fresh. Soft: Claude's own failure (its exit, its time) returns 1 instead
+# of failing the run; a broken check still fails it.
+run_claude() {
+  [ -z "$ENVDIR" ] || fail "refusing to start Claude while the env exists"
+  local step="$1" soft="${2:-}" out raw code=0 limit="$LIMIT"
+  # The pairing reel's four lines are a short job.
+  [ "$step" = pairing ] && limit="${PR_REELS_LINES_LIMIT:-900}"
+  local args=("/reel-week $step")
+  out="$DATA/logs/$MODE-$STAMP.claude-$step.txt"
+  echo "-- Claude: /reel-week $step"
+  raw="$(mktemp "$DATA/logs/.claude.XXXXXX")" || fail "couldn't make a temp file for Claude"
+  TRUSTED=0
+  PR_REELS_RUN="$TAG" /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$limit" \
+    bash "$REPO/scripts/reels/claude.sh" "$REPO" "${args[@]}" \
+    </dev/null >"$raw" 2>&1 || code=$?
+  keep_text "$raw" "$out"
+  echo "   (Claude said $(wc -l <"$out" | tr -d ' ') lines: $out)"
+  if ! sweep; then
+    # The lock stays: with no pid in it, only its age (4 hours) frees it.
+    rm -f "$LOCK/pid"
+    HAVE_LOCK=0
+    fail "processes Claude started wouldn't stop; the lock stays held"
+  fi
+  # Nothing but the specs may have changed, ignored files included (only
+  # node_modules and the renders may be there). The names go to a file
+  # beside the log, never into it.
+  local bad
+  bad="$(G status --porcelain --untracked-files=all | cut -c4- | grep -Ev "$ALLOWED_RE" || true)"
+  if [ -n "$bad" ]; then
+    printf '%s\n' "$bad" | LC_ALL=C tr -d '\000-\010\013-\037\177' >"$LOG.changed.txt"
+    fail "$(echo "$bad" | wc -l | tr -d ' ') file(s) outside the specs changed (names in $LOG.changed.txt)"
+  fi
+  G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ||
+    fail "tracked files outside the specs differ from origin/$REF"
+  bad="$(ignored_extra)"
+  if [ -n "$bad" ]; then
+    printf '%s\n' "$bad" | LC_ALL=C tr -d '\000-\010\013-\037\177' >"$LOG.changed.txt"
+    fail "$(echo "$bad" | wc -l | tr -d ' ') unexpected file(s) appeared (names in $LOG.changed.txt)"
+  fi
+  reinstall || fail "pnpm install failed after Claude"
+  [ -z "$(ignored_extra)" ] || fail "unexpected files in the clone after Claude"
+  TRUSTED=1
+  if [ "$code" != 0 ]; then
+    local why="claude exited $code"
+    [ "$code" = 142 ] && why="Claude ran past ${limit}s; it and everything it started were stopped"
+    if [ "$soft" = soft ]; then
+      echo "   ($why)"
+      return 1
+    fi
+    fail "$why"
+  fi
+  return 0
+}
+
 # --- The weekly list reel: no Claude, every step the runner's --------------
 
 
@@ -571,7 +661,7 @@ list_reel() {
   echo "$LIST_RESULT"
 }
 
-# --- The pairing reel: no Claude, every step the runner's -------------------
+# --- The pairing reel: the runner's, but for Claude's place lines ----------
 
 
 # pairing_state: this week's pairing reel post and its carousel into POST,
@@ -593,6 +683,35 @@ pairing_state() {
 # place (the env open). Sets PAIRING_RESULT. No queued carousel (or the
 # drafter's exit 3) means no reel, and nothing is wrong: the carousel, if
 # any, goes as it always did. A post past queued is left alone.
+# pairing_lines <id>: Claude writes each food place's line from its Google
+# texts (/reel-week pairing; docs/reels.md "The place lines"), then the
+# runner keeps only the lines that pass every rule (reel:lines --clean): a
+# spec that changed anything else goes back to the draft. Any trouble with
+# Claude means no lines, never no reel. The env must be closed.
+LINES_NOTE=""
+pairing_lines() {
+  local id="$1" draft="$BRIEF/draft-$1.json" said
+  cp "$REPO/scripts/reels/specs/$id.json" "$draft" || fail "couldn't keep the draft"
+  printf '{"pairingId":"%s"}\n' "$id" >"$BRIEF/run.json"
+  if ! command -v claude >/dev/null; then
+    LINES_NOTE="no place lines (claude isn't on PATH)"
+    echo "$LINES_NOTE"
+    return 0
+  fi
+  if ! run_claude pairing soft; then
+    cp "$draft" "$REPO/scripts/reels/specs/$id.json"
+    LINES_NOTE="no place lines (Claude's step failed)"
+    echo "$LINES_NOTE"
+    return 0
+  fi
+  said="$(cd "$REPO" && pnpm exec tsx scripts/reels/lines.mts "scripts/reels/specs/$id.json" --clean --since "$draft" 2>&1)" || {
+    cp "$draft" "$REPO/scripts/reels/specs/$id.json"
+    said="the line check failed; no place lines"
+  }
+  LINES_NOTE="$(plain "$said" 300)"
+  echo "Place lines: $LINES_NOTE"
+}
+
 PAIRING_RESULT=""
 # "waiting" when there was no carousel yet: the 10:37 backup looks again.
 PAIRING_STATUS=ok
@@ -636,8 +755,9 @@ pairing_reel() {
     echo "(dry run: $PAIRING_RESULT)"
     return 0
   fi
-  # The render needs no env: closed while it runs.
+  # Claude and the render need no env: closed while they run.
   env_close
+  pairing_lines "$id"
   code=0
   (cd "$REPO" && /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$RENDER_LIMIT" \
     pnpm exec tsx scripts/reels/render.mts "scripts/reels/specs/$id.json" \
@@ -660,7 +780,7 @@ pairing_reel() {
   code=0
   runenv publish.mts --auto ".reels/$id" "scripts/reels/specs/$id.json" || code=$?
   case "$code" in
-    0) PAIRING_RESULT="queued $id to post Monday 7:45 pm, in the carousel's place" ;;
+    0) PAIRING_RESULT="queued $id to post Monday 7:45 pm, in the carousel's place${LINES_NOTE:+ ($LINES_NOTE)}" ;;
     5) PAIRING_RESULT="this week's pairing reel post moved on; nothing to do" ;;
     *) fail "reel:publish --auto refused $id" ;;
   esac
@@ -756,87 +876,6 @@ if [ -z "$PENDING_IDS" ]; then
   echo "== Done ($(date))"
   exit 0
 fi
-
-# --- Claude, with no env anywhere --------------------------------------------
-
-# Nothing Claude started may outlive it. Its processes carry PR_REELS_RUN
-# in their environment; anything still running with it is stopped, and if
-# something won't stop, the lock stays held (a stale lock clears in 4 h).
-tagged() {
-  # The tag reaches awk through its environment under another name, so
-  # this search never finds itself.
-  ps eww -axo pid=,command= 2>/dev/null |
-    SWEEP_TAG="$TAG" SWEEP_ME="$$" \
-      awk 'index($0, " PR_REELS_RUN=" ENVIRON["SWEEP_TAG"]) && $1 != ENVIRON["SWEEP_ME"] {print $1}' ||
-    true
-}
-sweep() {
-  local left
-  for sig in TERM TERM KILL; do
-    left="$(tagged)"
-    [ -z "$left" ] && return 0
-    echo "Stopping what Claude left running ($sig): $(echo "$left" | tr '\n' ' ')"
-    # shellcheck disable=SC2086
-    kill "-$sig" $left 2>/dev/null || true
-    sleep 3
-  done
-  [ -z "$(tagged)" ]
-}
-
-# Claude's words never go in the log (or the email): they go to their
-# own file, without control characters, and the log says where.
-keep_text() {
-  LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" >"$2"
-  rm -f "$1"
-}
-
-# run_claude <step>: one headless step; the env must be closed. The clone
-# isn't trusted again until the checks pass and node_modules is fresh.
-run_claude() {
-  [ -z "$ENVDIR" ] || fail "refusing to start Claude while the env exists"
-  local step="$1" out raw code=0 limit="$LIMIT"
-  local args=("/reel-week $step")
-  out="$DATA/logs/$MODE-$STAMP.claude-$step.txt"
-  echo "-- Claude: /reel-week $step"
-  raw="$(mktemp "$DATA/logs/.claude.XXXXXX")" || fail "couldn't make a temp file for Claude"
-  TRUSTED=0
-  PR_REELS_RUN="$TAG" /usr/bin/perl "$REPO/scripts/reels/timeout.pl" "$limit" \
-    bash "$REPO/scripts/reels/claude.sh" "$REPO" "${args[@]}" \
-    </dev/null >"$raw" 2>&1 || code=$?
-  keep_text "$raw" "$out"
-  echo "   (Claude said $(wc -l <"$out" | tr -d ' ') lines: $out)"
-  if ! sweep; then
-    # The lock stays: with no pid in it, only its age (4 hours) frees it.
-    rm -f "$LOCK/pid"
-    HAVE_LOCK=0
-    fail "processes Claude started wouldn't stop; the lock stays held"
-  fi
-  # Nothing but the specs may have changed, ignored files included (only
-  # node_modules and the renders may be there). The names go to a file
-  # beside the log, never into it.
-  local bad
-  bad="$(G status --porcelain --untracked-files=all | cut -c4- | grep -Ev "$ALLOWED_RE" || true)"
-  if [ -n "$bad" ]; then
-    printf '%s\n' "$bad" | LC_ALL=C tr -d '\000-\010\013-\037\177' >"$LOG.changed.txt"
-    fail "$(echo "$bad" | wc -l | tr -d ' ') file(s) outside the specs changed (names in $LOG.changed.txt)"
-  fi
-  G diff --quiet "origin/$REF" -- . ':!scripts/reels/specs' ||
-    fail "tracked files outside the specs differ from origin/$REF"
-  bad="$(ignored_extra)"
-  if [ -n "$bad" ]; then
-    printf '%s\n' "$bad" | LC_ALL=C tr -d '\000-\010\013-\037\177' >"$LOG.changed.txt"
-    fail "$(echo "$bad" | wc -l | tr -d ' ') unexpected file(s) appeared (names in $LOG.changed.txt)"
-  fi
-  reinstall || fail "pnpm install failed after Claude"
-  [ -z "$(ignored_extra)" ] || fail "unexpected files in the clone after Claude"
-  TRUSTED=1
-  if [ "$code" != 0 ]; then
-    local why="claude exited $code"
-    [ "$code" = 142 ] && why="Claude ran past ${limit}s; it and everything it started were stopped"
-    fail "$why"
-  fi
-  return 0
-}
 
 run_claude fixes
 

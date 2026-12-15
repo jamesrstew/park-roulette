@@ -227,8 +227,32 @@ export type Place = {
   domain: string | null;
   /** regularOpeningHours, for choosing only (never printed or kept). */
   hours?: Hours | null;
+  /**
+   * Google's texts about the place, read for the chosen pairs only: the
+   * facts the pairing reel's place line is written from (never shown).
+   */
+  google?: PlaceTexts | null;
 };
 
+/**
+ * Google's texts about a place (Place Details), any of them missing:
+ * facts for the pairing reel's place line (lib/reels/pairing-lines.ts),
+ * never shown as they are.
+ */
+export type PlaceTexts = {
+  editorial?: string | null;
+  generative?: string | null;
+  review?: string | null;
+};
+
+/**
+ * Drinks words beyond NO_DRINKS: plurals and every kind of drink or
+ * drinks place ("ciders", "microbrews", "margaritas", "growlers",
+ * "flights"). For the pairing reel's place lines, written from Google's
+ * texts, which say drinks in more ways than our posts do.
+ */
+export const ABOUT_DRINKS =
+  /\b(\w*brew\w*|cider\w*|ciders?|margaritas?|mimosas?|sangrias?|seltzers?|meads?|sake|whiske?y\w*|bourbons?|tequilas?|vodkas?|gins?|rum|growlers?|flights?|sours?|libations?|beverages?|drafts?|craft beers?|kegs?|nightlife|21\+|adults? only|happy hours?|wine\w*|beer\w*|cocktail\w*|spirit\w*|booze\w*|liquor\w*|taproom\w*|taphouse\w*|brewpub\w*|pubs?|bars?|lounges?|pitchers?|spritz\w*|micheladas?)\b/i;
 /** Google's regularOpeningHours periods (day 0 is Sunday), in memory only. */
 export type Hours = {
   open: { day: number; hour: number; minute: number };

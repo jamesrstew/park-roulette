@@ -452,23 +452,29 @@ export function listCaption(o: {
   return text;
 }
 
-const KEYWORDS = [
-  "ukulele happy",
-  "playful acoustic",
-  "whistle cheerful",
-  "glockenspiel playful",
-  "acoustic sunny",
+/**
+ * Upbeat searches (James, December 15, 2026: the music was "really low
+ * energy"). Each was tried on our account's library that day.
+ */
+export const KEYWORDS = [
+  "upbeat",
+  "feel good",
+  "fun energetic",
+  "good vibes",
+  "party",
 ];
+/** December 1 to 24's upbeat holiday search (swing and disco carols). */
+export const HOLIDAY_KEYWORD = "jingle bell rock";
 
 /**
  * The week's music search, in turn (December 1 to 24, every other week
- * is "holiday instrumental").
+ * is HOLIDAY_KEYWORD).
  */
 export function musicKeyword(week: string): string {
   const fri = listWeekend(week).from;
   const [, m, d] = parts(fri);
   const wk = isoWeek(fri);
-  if (m === 12 && d <= 24 && wk % 2 === 0) return "holiday instrumental";
+  if (m === 12 && d <= 24 && wk % 2 === 0) return HOLIDAY_KEYWORD;
   return KEYWORDS[wk % KEYWORDS.length];
 }
 
