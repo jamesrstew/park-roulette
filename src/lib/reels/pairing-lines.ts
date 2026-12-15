@@ -242,19 +242,21 @@ export function lineProblems(
   // The claims a park's glance never makes (a water activity, a fence,
   // safety, hours, a price, a restroom...), on every line, and nothing
   // seasonal on a play line (the reel is evergreen).
-  for (const c of claimProblems(t)) out.push(`${c} (never on a card)`);
+  // A place line only the claims that matter for a food stop ("baked
+  // daily", "gluten-free" and an "open kitchen" are fine there).
+  const claims = claimProblems(t).filter(
+    (c) =>
+      slot === "play" ||
+      PLACE_CLAIMS.has(c) ||
+      (c === "a price claim" && /\$|\b(prices?|admission|tickets?)\b/i.test(t)),
+  );
+  for (const c of claims) out.push(`${c} (never on a card)`);
   if (slot === "play" && SEASONAL_WORDS.test(t))
     out.push("seasonal (the reel is evergreen)");
-  // No steering kids to the water in the cold months (a river gate on the
-  // card is a fact; a play line makes it an outing).
-  if (
-    slot === "play" &&
-    COLD_MONTHS.has(month) &&
-    /\b(rivers?|creeks?|lakes?|ponds?|streams?|water\w*|banks?|shore\w*|beach\w*)\b/i.test(
-      t,
-    )
-  )
-    out.push("water, November to March (never on a play line then)");
+  // Never steering kids to the water, any month (a river gate on the card
+  // is a fact; a play line makes it an outing).
+  if (slot === "play" && PLAY_WATER.test(t))
+    out.push("water (never on a play line)");
   if (/\b(alone|by themselves|on their own|unsupervised)\b/i.test(t))
     out.push("kids on their own (a grown-up is always along)");
   if (NO_DRINKS.test(t) || ABOUT_DRINKS.test(t)) out.push("a drinks word");
@@ -412,8 +414,21 @@ export function cleanLines(
   return { keep: new Set(kept.map(lineKey)), dropped };
 }
 
-/** Trait kinds that are about water: never a play line from November to March. */
+/** Trait kinds about water: never a play line's facts, any month. */
 const WATER_KINDS = new Set(["water", "splash_pad"]);
+
+/** Water words a play line never says (compounds too: "riverbank"). */
+const PLAY_WATER =
+  /\b(river\w*|creek\w*|lake\w*|pond\w*|stream\w*|water\w*|\w*banks?|shore\w*|beach\w*|canal\w*|falls)\b/i;
+
+/** The claims a place line is held to (the rest suit a park, not a cafe). */
+const PLACE_CLAIMS = new Set([
+  "a fence claim",
+  "an accessibility claim",
+  "a safety claim",
+  "a restroom claim",
+  "a water-activity claim",
+]);
 const COLD_MONTHS = new Set([11, 12, 1, 2, 3]);
 
 /**
@@ -422,8 +437,8 @@ const COLD_MONTHS = new Set([11, 12, 1, 2, 3]);
  * the server checks): our own profile's traits that back a claim (not
  * "nearby" or "history"), there all year (a seasonal one isn't evergreen),
  * fresh (a Google one under 12 months old), no shade in the cold months
- * (as the card's own line, mashup.ts parkLine) and no water from November
- * to March; their words, keys and sources' quotes; and the card's own
+ * (as the card's own line, mashup.ts parkLine) and never water; their
+ * words, keys and sources' quotes; and the card's own
  * line. An event or an indoor place has no play line: null.
  */
 export function anchorFacts(
@@ -439,7 +454,8 @@ export function anchorFacts(
       !t.season &&
       !CONTEXT_KINDS.has(t.kind) &&
       googleFresh(t, now) &&
-      !(cold && (t.kind === "shade" || WATER_KINDS.has(t.kind))),
+      !WATER_KINDS.has(t.kind) &&
+      !(cold && t.kind === "shade"),
   );
   return [
     row.trait,

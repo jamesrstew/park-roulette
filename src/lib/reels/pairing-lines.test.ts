@@ -251,13 +251,70 @@ describe("a park's play line (James, December 15, 2026)", () => {
     );
     expect(
       play("Let the kids find the river gate behind the Boat House", harmon),
-    ).toMatch(/water, November to March/);
+    ).toMatch(/water \(never on a play line\)/);
     expect(play("Let the kids roam the train engine alone")).toMatch(
       /kids on their own/,
     );
     expect(
       play("Send the kids to the train engine and the tree-house"),
     ).toMatch(/not a recommendation/);
+  });
+
+  it("never says water, any month, compounds too; a food line keeps its everyday words", () => {
+    const harmonJul = anchorFacts(HARMON, 7, JUL)!;
+    // The river gate is a water trait: never a play line's fact, even in July.
+    expect(harmonJul).not.toMatch(/Boat House.*Boat House/);
+    for (const [line, month] of [
+      ["Let the kids find the river gate behind the Boat House", 7],
+      ["Race to the river gate behind the Boat House", 7],
+      ["Head down the short trail to the riverbank", 12],
+      ["Walk the riverside path to the playground", 1],
+    ] as const)
+      expect(
+        lineProblems({ slot: "play", line, facts: harmonJul }, month).join(
+          "; ",
+        ),
+        line,
+      ).toMatch(/water \(never on a play line\)/);
+    const g = {
+      review:
+        "People love the gluten-free pastries baked daily, the open kitchen, the dairy-free scones and the quiet patio garden.",
+    };
+    for (const line of [
+      "Grab the gluten-free pastries baked daily",
+      "Try the dairy-free scones by the open kitchen",
+      "Claim a seat on the quiet patio garden",
+    ])
+      expect(
+        lineProblems({ slot: "place", line, facts: googleFacts(g) }, 12),
+        line,
+      ).toEqual([]);
+    expect(
+      lineProblems(
+        {
+          slot: "place",
+          line: "Grab pastries for $5 at the kitchen",
+          facts: googleFacts(g),
+        },
+        12,
+      ).join("; "),
+    ).toMatch(/price claim/);
+  });
+
+  it("drops a stale Google trait, and a play line never says anything seasonal", () => {
+    const stale = anchorFacts(AL_MOODY, 12, new Date("2040-01-01T12:00:00Z"))!;
+    const fresh = anchorFacts(AL_MOODY, 12, DEC)!;
+    expect(stale.length).toBeLessThanOrEqual(fresh.length);
+    expect(
+      lineProblems(
+        {
+          slot: "play",
+          line: "Let the kids sled down the tree-house hill",
+          facts: fresh,
+        },
+        12,
+      ).join("; "),
+    ).toMatch(/seasonal/);
   });
 
   it("isn't too like an earlier reel's line for its place, and \"kids\" isn't a shared word", () => {

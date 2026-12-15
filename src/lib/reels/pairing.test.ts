@@ -378,6 +378,21 @@ describe("a card's words", () => {
     );
   });
 
+  it("checks a play line against the facts snapshotted when it was drafted, never today's profiles", () => {
+    const spec = drafted();
+    const park = spec.items.find((i) => i.pair?.kind === "park")!;
+    // The snapshot says something the profile doesn't (and vice versa).
+    park.playFacts = "A climbing dome and a dragon slide by the gazebo";
+    park.playLine = "Climb the dome, then ride the dragon slide";
+    expect(
+      pairingProblems(spec, isIconName).filter((p) => /play line/.test(p)),
+    ).toEqual([]);
+    park.playLine = "Let the kids climb the old lumber mill";
+    expect(pairingProblems(spec, isIconName).join(" ")).toMatch(
+      /play line: (nothing|only one thing) on it is in our facts/,
+    );
+  });
+
   it("is out of date when the carousel's words or Google texts changed", () => {
     const rows = fixtureRows();
     rows[0] = { ...rows[0], google: { editorial: "Cozy cafe." } };
