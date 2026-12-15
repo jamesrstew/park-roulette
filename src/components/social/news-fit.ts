@@ -9,7 +9,7 @@ const MONTH =
  */
 export function newsWords(
   text: string,
-  { glueLast = false }: { glueLast?: boolean } = {},
+  glue?: { size: number; width: number },
 ): string[] {
   const words = text
     .trim()
@@ -17,10 +17,11 @@ export function newsWords(
     .replace(/\b(\d{1,2}(?::\d\d)?) ([ap]m)\b/gi, "$1\u00a0$2")
     .split(/[ \t\n\r]+/)
     .filter(Boolean);
-  // A headline never leaves its last word alone on a line: the last two
-  // go together (joined by a no-break space).
-  if (glueLast && words.length >= 3)
-    words.splice(-2, 2, `${words.at(-2)}${NBSP}${words.at(-1)}`);
+  // With `glue`, the last word never sits alone on a line: the last two
+  // go together (a no-break space), when together they fit the line.
+  const pair = `${words.at(-2)} ${words.at(-1)}`;
+  if (glue && words.length >= 3 && textWidth(pair, glue.size) <= glue.width)
+    words.splice(-2, 2, pair.replace(" ", NBSP));
   return words;
 }
 
@@ -44,7 +45,7 @@ export function lines(
   const space = textWidth(" ", size);
   let n = 1;
   let cur = 0;
-  for (const w of newsWords(text, { glueLast })) {
+  for (const w of newsWords(text, glueLast ? { size, width } : undefined)) {
     let ww = textWidth(w.replace(/\u00a0/g, " "), size);
     if (ww > width) {
       if (!breakLong) return Infinity;
@@ -73,7 +74,7 @@ export function stranded(text: string, size: number, width: number) {
   const space = textWidth(" ", size);
   const rows: string[][] = [];
   let cur = 0;
-  for (const w of newsWords(text, { glueLast: true })) {
+  for (const w of newsWords(text, { size, width })) {
     const ww = textWidth(w.replace(/ /g, " "), size);
     if (rows.length && cur + space + ww <= width) {
       rows[rows.length - 1].push(w);
@@ -118,6 +119,11 @@ export const TEASER = {
   /** The foot with no date chip: the one row, "Swipe" beside the icon. */
   footBare: 170,
   icon: 150,
+  /**
+   * The most spare room above or below the hero, a share of the card, the
+   * fit aims for: under the layout check's 25% with room for its estimate.
+   */
+  hole: 0.16,
 } as const;
 
 /** The masthead after "Bend": "family news", "+ nearby family news". */
@@ -181,9 +187,16 @@ export function teaserFit(
   const fits = TEASER.head.filter(
     (size) => teaserHeight(title, headline, size, when) <= height,
   );
-  // The largest that leaves no short word alone on a line; else the largest.
+  // The largest that leaves no short word alone on a line and no big hole
+  // around the hero (the spare room is split above and below it); else
+  // the largest with no big hole; else the largest that fits.
+  const hole = (size: number) =>
+    (height - teaserHeight(title, headline, size, when)) / 2 + SPACE.l;
+  const snug = fits.filter((s) => hole(s) <= TEASER.hole * height);
   const size =
-    fits.find((s) => !stranded(headline, s, CONTENT.width)) ?? fits[0];
+    snug.find((s) => !stranded(headline, s, CONTENT.width)) ??
+    snug[0] ??
+    fits[0];
   if (size) return { size, fits: true };
   return { size: TEASER.head[TEASER.head.length - 1], fits: false };
 }
@@ -198,8 +211,8 @@ export const DETAIL = {
    * heading is always at least 1.35x the points, and the points never go
    * under 44 px.
    */
-  title: [120, 110, 104, 98, 94, 88, 82, 76, 72, 66, 60],
-  body: [88, 80, 76, 72, 68, 64, 60, 56, 52, 48, 44],
+  title: [144, 132, 120, 110, 104, 98, 94, 88, 82, 76, 72, 66, 60],
+  body: [104, 96, 88, 80, 76, 72, 68, 64, 60, 56, 52, 48, 44],
   titleLine: 1.06,
   bodyLine: 1.22,
   /** A point's dot column. */
@@ -227,13 +240,14 @@ export const ONE_SLIDE_BODY = 56;
  * fill the card's height without ever running into it.
  */
 export const STATEMENT = {
-  label: 64,
-  /** The point, largest first (a short one sets bigger). */
-  sizes: [160, 148, 136, 128, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 44],
+  /** The heading, as the point's label: at least 0.55 of the point. */
+  label: 84,
+  /** The point, largest first (a short one sets bigger), across the card. */
+  sizes: [152, 144, 136, 128, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 44],
   line: 1.1,
   doodle: 160,
-  /** The words' width: the doodle's column (and a gap) off the card's. */
-  width: CONTENT.width - 160 - SPACE.m,
+  /** The chips' and source's width: the doodle's corner beside them. */
+  foot: CONTENT.width - 160 - SPACE.m,
 } as const;
 
 export type DetailCopy = {
@@ -268,14 +282,13 @@ function chipRows(chips: number[], width: number): number {
   return rows;
 }
 
-/** The chips and the source line under the points (the last detail slide). */
+/** The chips and the source line (the last detail slide), at this width. */
 function footHeight(s: DetailCopy, width: number = CONTENT.width): number {
   if (!s.chips) return 0;
   const chips = [s.when, s.town]
     .filter(Boolean)
     .map((t) => DETAIL.chipIcon + textWidth(t, DETAIL.chip) + DETAIL.chipPad);
   return (
-    SPACE.l +
     (chips.length ? chipRows(chips, width) * (DETAIL.chipH + SPACE.s) : 0) +
     SPACE.s +
     lines(s.source, DETAIL.source, width, { breakLong: true }) *
@@ -299,26 +312,38 @@ export function detailHeight(
       sec.points.reduce(
         (p, pt) =>
           p +
-          lines(pt, body, CONTENT.width - DETAIL.dot) * body * DETAIL.bodyLine +
+          lines(pt, body, CONTENT.width - DETAIL.dot, { glueLast: true }) *
+            body *
+            DETAIL.bodyLine +
           SPACE.s,
         0,
       ),
     0,
   );
-  return sections + footHeight(s);
+  return sections + (s.chips ? SPACE.xl + footHeight(s) : 0);
 }
 
 /** A statement slide's height with its point at `size`. */
-export function statementHeight(s: DetailCopy, size: number): number {
+export function statementHeight(
+  s: DetailCopy,
+  size: number,
+  doodle = true,
+): number {
   const sec = s.sections[0];
+  const foot = Math.max(
+    doodle ? STATEMENT.doodle : 0,
+    footHeight(s, doodle ? STATEMENT.foot : CONTENT.width),
+  );
   return (
-    lines(sec.title, STATEMENT.label, STATEMENT.width) *
+    lines(sec.title, STATEMENT.label, CONTENT.width) *
       STATEMENT.label *
       DETAIL.titleLine +
     DETAIL.scribble +
     SPACE.m +
-    lines(sec.points[0], size, STATEMENT.width) * size * STATEMENT.line +
-    footHeight(s, STATEMENT.width)
+    lines(sec.points[0], size, CONTENT.width, { glueLast: true }) *
+      size *
+      STATEMENT.line +
+    (foot ? SPACE.l + foot : 0)
   );
 }
 

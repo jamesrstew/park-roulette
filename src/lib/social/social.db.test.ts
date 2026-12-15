@@ -1308,26 +1308,46 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       values ('2026-11-26', 'sent', '{}', '${JSON.stringify(issue).replace(/'/g, "''")}'::jsonb, now(), now())`);
   }
 
-  it("a post code made that the layout check flags still goes; James gets one email with the slides", async () => {
-    await sendIssue();
-    layoutNext = () => [
-      { slide: 2, kind: "hollow", text: "35% empty at the bottom" },
-    ];
-    const thu = new Date("2026-11-26T15:30:00Z");
-    expect(await store.ensureCodePost("teaser", thu)).toMatch(/^made/);
+  /** What the stub layout check finds when a test flags a post. */
+  const FLAGGED = () => [
+    { slide: 1, kind: "hollow" as const, text: "30% empty at the bottom" },
+  ];
+  /** A flagged post code made: queued anyway, warned, one email with its slides. */
+  async function expectFlagged(kind: string) {
     const [row] = await q(
-      `select id, status, report from social_posts where kind = 'teaser'`,
+      `select id, status, report from social_posts where kind = '${kind}' and status = 'queued'`,
     );
     expect(row.status).toBe("queued");
     expect((row.report as { warnings: string[] }).warnings).toContain(
-      "Layout check: Slide 2: 35% empty at the bottom.",
+      "Layout check: Slide 1: 30% empty at the bottom.",
     );
-    const told = alerts.filter((a) => /layout check flagged/.test(a.subject));
+    const told = alerts.filter(
+      (a) =>
+        a.subject.startsWith(`Instagram ${kind} `) &&
+        /layout check flagged/.test(a.subject),
+    );
     expect(told).toHaveLength(1);
-    expect(told[0].key).toBe(`social:layout:${row.id}`);
-    expect(told[0].text).toMatch(new RegExp(`/social/${row.id}/2\\.png\\?k=`));
+    expect(told[0].key).toMatch(
+      new RegExp(`^social:layout:${row.id}:[0-9a-f]{12}$`),
+    );
+    expect(told[0].text).toMatch(new RegExp(`/social/${row.id}/1\\.png\\?k=`));
     expect(told[0].text).toContain("stop the post on /admin");
+    return row.id as number;
+  }
+
+  it("Thursday's teaser and Friday's Story still go when the layout check flags them; James gets one email each", async () => {
+    await sendIssue();
+    layoutNext = FLAGGED;
+    expect(
+      await store.ensureCodePost("teaser", new Date("2026-11-26T15:30:00Z")),
+    ).toMatch(/^made/);
+    await expectFlagged("teaser");
+    expect(
+      await store.ensureCodePost("story", new Date("2026-11-28T00:40:00Z")),
+    ).toMatch(/^made/);
+    await expectFlagged("story");
   });
+
   const THU = new Date("2026-11-26T15:30:00Z");
   const teaserRow = async () =>
     (
@@ -1965,6 +1985,14 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await addEvent("c", "2026-11-28", "Sisters");
     await addEvent("d", "2026-11-30", "La Pine");
   }
+
+  it("Tuesday: a roundup the layout check flags still goes; James gets one email", async () => {
+    await fourEvents();
+    layoutNext = FLAGGED;
+    const r = await store.runSocial(TUE_0645, { fetchImpl });
+    expect(r.notes).toContain("events_week: made");
+    await expectFlagged("events_week");
+  });
 
   it("Tuesday: the roundup is made from kid_events an hour ahead, then goes out (dry run)", async () => {
     await fourEvents();
@@ -3279,6 +3307,21 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       ('sam-johnson-park-redmond', 'Sam Johnson Park', 'Redmond', ${SAMJ.lat}, ${SAMJ.lng}, now(), '{}')`);
   }
 
+  it("park pairings: a carousel the layout check flags still goes; James gets one email", async () => {
+    process.env.GOOGLE_PLACES_KEY = "test-places-key";
+    placesDown = false;
+    await pairingParks();
+    layoutNext = FLAGGED;
+    expect(
+      await store.ensureMashup(MON_1800, {
+        placesFetch: places,
+        forecastFetch: weather,
+        placesBackoffMs: 1,
+      }),
+    ).toMatch(/^made/);
+    await expectFlagged("mashup");
+  });
+
   it("park pairings: made by code on a mashup Monday from 5 am, once, then out (dry run)", async () => {
     process.env.GOOGLE_PLACES_KEY = "test-places-key";
     placesCalls.length = 0;
@@ -3589,8 +3632,13 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     await q(
       `update kid_events set status = 'canceled' where slug = 'train-show'`,
     );
+    layoutNext = FLAGGED;
     const got = await store.pruneMashup(post, MON_1915);
     expect(got).toMatch(/redrawn without 1 changed event/);
+    // The redraw is new slides: James hears about them, once.
+    const told = alerts.filter((a) => /layout check flagged/.test(a.subject));
+    expect(told).toHaveLength(1);
+    expect(told[0].key).toMatch(new RegExp(`^social:layout:${post.id}:`));
     const [after] = await q(
       `select status, spec, caption from social_posts where id = ${post.id}`,
     );

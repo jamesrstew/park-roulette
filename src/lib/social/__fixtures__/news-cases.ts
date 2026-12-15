@@ -232,7 +232,27 @@ export const CASES: Record<string, NewsItem> = {
     ...dated,
     topic: "closure",
     headline: "Pool closes",
-    details: [{ title: "Know", points: ["Closed all week"] }],
+    details: [{ title: "What to know", points: ["Closed all week"] }],
+  },
+  long3_short2: {
+    ...base,
+    ...dated,
+    topic: "registration",
+    headline: "Spring youth soccer sign-ups open",
+    details: [
+      {
+        title: "Who can play",
+        points: [
+          "Kids in kindergarten through 8th grade, teamed by grade",
+          "Practices start in April on weeknights at Big Sky Park",
+          "Games are Saturday mornings from mid-April to early June",
+        ],
+      },
+      {
+        title: "How to sign up",
+        points: ["Sign up online", "Call 541-389-7275"],
+      },
+    ],
   },
   two_points: {
     ...base,
@@ -288,3 +308,21 @@ export const CASES: Record<string, NewsItem> = {
     ],
   },
 };
+
+/** Realistic teaser headlines (8 words, 48 characters at most), short to long. */
+export const HEADLINES = [
+  "Big Sky Park gets new swings",
+  "Library story time returns",
+  "Juniper Swim reopens Monday",
+  "Pool closes",
+  "Free skate at The Pavilion",
+  "BPRD winter sign-ups open",
+  "Harmon Park is getting a new play boat",
+  "Sawyer Park's parking lot is closed",
+  "Pine Nursery Park adds a nature play area",
+  "Bend-La Pine winter break runs two full weeks",
+  "Riverbend splash pad gets new jets",
+  "Ice skating lessons open for kids ages 4 to 12",
+  "Farmers market moves indoors for winter",
+  "New all-abilities playground opens at Alpenglow",
+];

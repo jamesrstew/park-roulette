@@ -9,7 +9,7 @@ import {
   detailCopy,
 } from "@/components/social/news-fit";
 import { fixtureCarousel } from "@/lib/reels/__fixtures__/pairing-week";
-import { CASES } from "./__fixtures__/news-cases";
+import { CASES, HEADLINES } from "./__fixtures__/news-cases";
 import { composeBendNews } from "./bend-news";
 import {
   type LayoutMetrics,
@@ -21,6 +21,7 @@ import {
   ruleFor,
 } from "./layout-check";
 import type { SlideSpec } from "./model";
+import { drawNews } from "./news-draw";
 import { renderChecked, slideLayout } from "./render";
 
 const FIX = join(__dirname, "__fixtures__/layout");
@@ -104,12 +105,12 @@ describe("layoutProblems", () => {
     expect(kinds(m({ blank: true }), "loose")).toEqual(["blank"]);
   });
 
-  it("compares the middles of one post's slides, not their tops", () => {
-    // A fuller slide sits taller at the same type: same middle, fine.
+  it("wants one post's detail slides to start at one height", () => {
+    // Headings pinned to the top: a sparer slide only ends higher.
     expect(
       postLayoutProblems([
-        { t: "newsdetail", m: m({ top: 0.02, bottom: 0.02 }) },
-        { t: "newsdetail", m: m({ top: 0.18, bottom: 0.18 }) },
+        { t: "newsdetail", m: m({ top: 0.01, bottom: 0.02 }) },
+        { t: "newsdetail", m: m({ top: 0.02, bottom: 0.2, offset: -0.09 }) },
       ]),
     ).toEqual([]);
     const p = postLayoutProblems([
@@ -118,7 +119,7 @@ describe("layoutProblems", () => {
       { t: "newsdetail", m: m({ top: 0.19, bottom: 0.19 }) },
     ]);
     expect(p.map((x) => x.kind)).toEqual(["uneven"]);
-    expect(p[0].text).toMatch(/slides 2 and 3 sit at different heights/);
+    expect(p[0].text).toMatch(/slides 2 and 3 start at different heights/);
   });
 
   it("tells the writer which slide and what to change", () => {
@@ -190,21 +191,51 @@ describe("the layout check on real slides", () => {
     expect(layoutProblems(statement, "fill")).toEqual([]);
   });
 
+  const OTHERS = [
+    "events-1",
+    "events-6",
+    "teaser-1",
+    "teaser-4",
+    "at-home-1",
+    "at-home-6",
+    "unpack-2",
+    "mashup-2",
+    "mashup-6",
+  ];
+
+  it("keeps its limits clear of the good slides, with room to spare", async () => {
+    const worst = (ms: LayoutMetrics[]) => ({
+      band: Math.max(...ms.map((m) => Math.max(m.top, m.bottom, m.gap))),
+      edges: Math.max(...ms.map((m) => m.top + m.bottom)),
+      offset: Math.max(...ms.map((m) => Math.abs(m.offset))),
+      coverage: Math.min(...ms.map((m) => m.coverage)),
+    });
+    const short = composeBendNews(CASES.one_short, { slotDate: "2026-12-14" });
+    const news = worst([
+      ...(await measure(
+        [1, 2, 3].map((i) => `news-new-${i}`),
+        harmon.slides,
+      )),
+      ...(await measure(["news-statement-2"], [short.slides[1]])),
+    ]);
+    const others = worst(await measure(OTHERS));
+    for (const [w, rule] of [
+      [news, "fill"],
+      [others, "loose"],
+    ] as const) {
+      expect(LIMITS.band[rule] - w.band, rule).toBeGreaterThanOrEqual(0.03);
+      expect(LIMITS.edges[rule] - w.edges, rule).toBeGreaterThanOrEqual(0.05);
+      expect(LIMITS.offset[rule] - w.offset, rule).toBeGreaterThanOrEqual(0.05);
+      expect(w.coverage - LIMITS.coverage[rule], rule).toBeGreaterThanOrEqual(
+        0.02,
+      );
+    }
+  });
+
   it("passes today's slides of every other kind", async () => {
-    const names = [
-      "events-1",
-      "events-6",
-      "teaser-1",
-      "teaser-4",
-      "at-home-1",
-      "at-home-6",
-      "unpack-2",
-      "mashup-2",
-      "mashup-6",
-    ];
-    const ms = await measure(names);
+    const ms = await measure(OTHERS);
     ms.forEach((m, i) =>
-      expect(layoutProblems(m, "loose"), names[i]).toEqual([]),
+      expect(layoutProblems(m, "loose"), OTHERS[i]).toEqual([]),
     );
     // The Story's photo fills its card: its margins aren't checked.
     const [story] = await measure(["story-1"], [{ t: "story" } as SlideSpec]);
@@ -219,17 +250,19 @@ describe(
   () => {
     it("passes the layout check with every realistic story", async () => {
       for (const [name, item] of Object.entries(CASES)) {
-        const spec = composeBendNews(item, { slotDate: "2026-12-14" });
-        const { files, problems } = await renderChecked(spec);
+        const { spec, files, problems } = await drawNews(
+          composeBendNews(item, { slotDate: "2026-12-14" }),
+        );
         expect(files).toHaveLength(spec.slides.length);
         expect(problems, name).toEqual([]);
         for (const s of spec.slides) {
           if (s.t !== "newsdetail") continue;
           if (isStatement(s)) {
+            // The label at least 0.55 of the point.
             expect(
-              statementFit(detailCopy(s)).size,
+              STATEMENT.label / statementFit(detailCopy(s)).size,
               name,
-            ).toBeGreaterThanOrEqual(STATEMENT.sizes.at(-1)!);
+            ).toBeGreaterThanOrEqual(0.55);
             continue;
           }
           // Points never under 44 px, headings 1.35x the points at least.
@@ -269,20 +302,38 @@ describe(
       ]);
     });
 
+    it("fits every realistic teaser headline, new or not, dated or not", async () => {
+      // The teaser alone, drawn as the hand-in draws it (refit when hollow).
+      const failed: string[] = [];
+      for (const headline of HEADLINES)
+        for (const isNew of [false, true])
+          for (const base of [CASES.one_date, CASES.one_nodate]) {
+            const spec = composeBendNews(
+              { ...base, headline, isNew },
+              { slotDate: "2026-12-14" },
+            );
+            spec.slides = spec.slides.slice(0, 1);
+            const { problems } = await drawNews(spec);
+            if (problems.length)
+              failed.push(`${headline} (new ${isNew}, ${base.whenLabel})`);
+          }
+      expect(failed).toEqual([]);
+    });
+
+    it("never loses a post to the check itself breaking", async () => {
+      const spec = composeBendNews(CASES.p22, { slotDate: "2026-12-14" });
+      const got = await renderChecked(spec, [], async () => {
+        throw new Error("sharp fell over");
+      });
+      expect(got.files).toHaveLength(spec.slides.length);
+      expect(got.problems).toEqual([]);
+      expect(got.checkError).toMatch(/couldn't run \(sharp fell over\)/);
+    });
+
     it("draws the park pairings carousel cleanly", async () => {
       const { spec } = fixtureCarousel();
       const { problems } = await renderChecked(spec);
       expect(problems).toEqual([]);
-    });
-
-    it("keeps its limits where the samples leave room", () => {
-      // Today's samples: the biggest news band 22%, edges 38%, coverage 8.6%;
-      // other kinds' biggest band 22%, edges 34%, coverage 7.9%.
-      expect(LIMITS.band.fill).toBeGreaterThan(0.22);
-      expect(LIMITS.edges.fill).toBeGreaterThan(0.38);
-      expect(LIMITS.coverage.fill).toBeLessThan(0.086);
-      expect(LIMITS.band.loose).toBeGreaterThan(0.22);
-      expect(LIMITS.coverage.loose).toBeLessThan(0.079);
     });
   },
 );

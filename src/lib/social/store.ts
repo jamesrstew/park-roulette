@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -735,26 +735,43 @@ export function layoutFlagged(
   problems: readonly LayoutProblem[],
 ) {
   if (!problems.length) return;
+  const lines = problemLines(problems);
+  // One email a post and set of problems: a redraw of the same post (an
+  // event dropped from the roundup or the pairings) with new problems is
+  // new slides James hasn't seen, so it emails again; the same problems
+  // don't.
+  const seen = createHash("sha256")
+    .update(lines.join("\n"))
+    .digest("hex")
+    .slice(0, 12);
   alertLater({
-    key: `social:layout:${post.id}`,
+    key: `social:layout:${post.id}:${seen}`,
     subject: `Instagram ${post.kind} for ${post.slotDate}: the layout check flagged it`,
     text: [
       "Code made this post, so it goes out as drawn. The layout check saw:",
-      ...problemLines(problems),
+      ...lines,
       "",
       "Look at the slides:",
       ...previewUrls(post.id, slides),
       "",
       "If they look wrong, stop the post on /admin before it goes out. If they look fine, the check needs loosening (LIMITS in src/lib/social/layout-check.ts).",
     ].join("\n"),
-    // One email a post.
     everyMinutes: 30 * 24 * 60,
+    // Never held back by the hourly budget: the post goes out regardless,
+    // so this is James's only look (a budget-held alert frees its key but
+    // is never sent again).
+    priority: true,
   });
 }
 
-/** The layout check's problems as report warnings. */
-export const layoutWarnings = (problems: readonly LayoutProblem[]) =>
-  problemLines(problems).map((l) => `Layout check: ${l}`);
+/** The layout check's problems (or its own failure) as report warnings. */
+export const layoutWarnings = (d: {
+  problems: readonly LayoutProblem[];
+  checkError?: string;
+}) => [
+  ...problemLines(d.problems).map((l) => `Layout check: ${l}`),
+  ...(d.checkError ? [d.checkError] : []),
+];
 
 /**
  * Validate each post on its own; store the good ones (rendered and in
@@ -789,6 +806,8 @@ export async function handleDrafts(
         continue;
       }
       files = drawn.files;
+      // A check that broke never holds a hand-in: it's noted instead.
+      if (drawn.checkError) r.warnings.push(drawn.checkError);
     } catch (e) {
       console.error("[social] draft render failed", (e as Error)?.message);
       out.push({ ...r, stored: false, error: "Rendering failed; try again." });
@@ -1334,7 +1353,7 @@ export async function ensureCodePost(
   }
   const drawn = await R.renderChecked(spec, photos);
   const media = await R.storeMedia(drawn.files);
-  warnings.push(...layoutWarnings(drawn.problems));
+  warnings.push(...layoutWarnings(drawn));
   const id = await upsertPost({
     kind,
     slotDate: date,
@@ -1430,7 +1449,7 @@ export async function ensureEventsWeek(
     media,
     report: {
       errors: [],
-      warnings: layoutWarnings(drawn.problems),
+      warnings: layoutWarnings(drawn),
       cut: [...pick.left, ...fit.cut],
     },
   });
@@ -1862,7 +1881,7 @@ export async function ensureMashup(
     media,
     report: {
       errors: [],
-      warnings: layoutWarnings(drawn.problems),
+      warnings: layoutWarnings(drawn),
       cut: made.tried.map((t) => `${THEME_LABEL[t.theme]}: ${t.why}`),
     },
   });

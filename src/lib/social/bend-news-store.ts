@@ -47,6 +47,7 @@ import { HASHTAGS, type PostSpec, slotFor } from "./model";
 import { mainPage } from "./news-page";
 import { expireSocial } from "./public";
 import { bendNewsState } from "./settings";
+import { drawNews } from "./news-draw";
 import { upsertPost } from "./store";
 import { layoutErrors, problemLines } from "./layout-check";
 import type { Rendered } from "./render";
@@ -314,40 +315,52 @@ function previewUrls(id: number, n: number): string[] {
 }
 
 /**
- * The layout check on a hand-in: its post drawn, and each backup drawn
- * as the gate would draw it if the story stopped holding. Errors name
- * the candidate, the slide and what to change; empty when all pass.
+ * The layout check on a hand-in. Each backup is drawn as the gate would
+ * draw it if the story stopped holding: one whose slides fail is dropped
+ * with a warning (as validation drops a backup whose facts fail), never
+ * the hand-in. Then the story's own post is drawn (its teaser refit when
+ * hollow): its problems are errors that name the slide and what to
+ * change. The spec comes back as drawn (without dropped backups, its
+ * teaser at the refit size).
  */
-async function newsLayoutErrors(
+async function newsLayout(
   spec: PostSpec,
   slotDate: string,
   hashtags: readonly string[],
-): Promise<string[]> {
-  const R = await render();
-  const out: string[] = [];
+): Promise<{
+  spec: PostSpec;
+  files: Rendered[];
+  errors: string[];
+  warnings: string[];
+}> {
+  const errors: string[] = [];
+  const warnings: string[] = [];
   const items = spec.facts.news?.items ?? [];
-  const drawn = await R.renderChecked(spec);
-  out.push(
-    ...layoutErrors(spec.slides, drawn.problems).map((e) => `Story: ${e}`),
-  );
+  const kept: NewsItem[] = [];
   for (const [j, it] of items.slice(1).entries()) {
-    const b = composeBendNews(it, {
-      slotDate,
-      hashtags,
-      backups: items.slice(j + 2),
-    });
-    const where = `backups[${j}] (${it.headline})`;
+    const b = composeBendNews(it, { slotDate, hashtags, backups: [] });
     const bad = specProblems(b);
-    if (bad.length) {
-      out.push(...bad.map((e) => `${where}: ${e}`));
-      continue;
-    }
-    const d = await R.renderChecked(b);
-    out.push(
-      ...layoutErrors(b.slides, d.problems).map((e) => `${where}: ${e}`),
-    );
+    const why = bad.length
+      ? bad
+      : layoutErrors(b.slides, (await drawNews(b)).problems);
+    if (why.length)
+      warnings.push(
+        `backups[${j}] dropped: its slides fail the layout check. ${why.join(" ")}`,
+      );
+    else kept.push(it);
   }
-  return out;
+  const story =
+    kept.length < items.length - 1
+      ? composeBendNews(items[0], { slotDate, hashtags, backups: kept })
+      : spec;
+  const drawn = await drawNews(story);
+  errors.push(
+    ...layoutErrors(drawn.spec.slides, drawn.problems).map(
+      (e) => `Story: ${e}`,
+    ),
+  );
+  if (drawn.checkError) warnings.push(drawn.checkError);
+  return { spec: drawn.spec, files: drawn.files, errors, warnings };
 }
 
 /**
@@ -415,9 +428,11 @@ export async function handleNewsDraft(
   // would draw it, also when only checking: a hand-in that passes the
   // check passes for real.
   const R = await render();
-  const layout = await newsLayoutErrors(r.spec, slotDate, draft.hashtags);
-  if (layout.length) {
-    r.errors.push(...layout);
+  const layout = await newsLayout(r.spec, slotDate, draft.hashtags);
+  r.spec = layout.spec;
+  r.warnings.push(...layout.warnings);
+  if (layout.errors.length) {
+    r.errors.push(...layout.errors);
     return { status: 422, body: { ...r, ok: false, stored: false } };
   }
   if (!store) return { status: 200, body: { ...r, stored: false } };
@@ -433,9 +448,14 @@ export async function handleNewsDraft(
           "James said don't post every one of these stories this week (the preview's veto). Pick others, or stop.",
       },
     };
-  r.spec = kept;
-  // The candidate that leads now passed the check above.
-  const media = await R.storeMedia(await R.renderPost(r.spec));
+  // The candidate that leads now passed the check above (drawn again
+  // when a veto made a backup the lead).
+  const lead =
+    kept.slides === r.spec.slides
+      ? { spec: kept, files: layout.files }
+      : await drawNews(kept);
+  r.spec = lead.spec;
+  const media = await R.storeMedia(lead.files);
   const id = await upsertPost({
     kind: "bend_news",
     slotDate,
@@ -605,14 +625,14 @@ export async function bendNewsGate(
       );
       continue;
     }
-    const drawn = await R.renderChecked(next);
+    const drawn = await drawNews(next);
     if (drawn.problems.length) {
       why.push(
         `Backup ${i} (${it.headline}): its slides failed the layout check: ${problemLines(drawn.problems).join(" ")}`,
       );
       continue;
     }
-    pick = { item: it, at: i, spec: next, files: drawn.files };
+    pick = { item: it, at: i, spec: drawn.spec, files: drawn.files };
     break;
   }
   if (!pick) {

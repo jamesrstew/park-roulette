@@ -143,11 +143,11 @@ export const LIMITS = {
   /** The top and bottom bands together. */
   edges: { fill: 0.45, loose: 0.55 },
   /** The ink's middle off the box's middle. */
-  offset: { fill: 0.1, loose: 0.2 },
+  offset: { fill: 0.13, loose: 0.2 },
   /** The least ink: a few lines spread thin over the card don't pass. */
   coverage: { fill: 0.05, loose: 0.04 },
-  /** Slides of one kind in one post: their middles this far apart. */
-  set: 0.08,
+  /** Slides of one kind in one post: their first ink this far apart. */
+  set: 0.05,
 } as const;
 
 /** What kind of thing is wrong (the advice for the writer depends on it). */
@@ -198,9 +198,9 @@ export const ruleFor = (t: string): LayoutRule =>
 
 /**
  * A post's slides, measured: each slide's problems, and "fill" slides of
- * one kind whose middles sit apart (one at the top, the next mid-card).
- * Slides of one kind share one type size, so a fuller one sits a little
- * taller than a sparer one: only the middles are compared.
+ * one kind that start at different heights (one heading at the top, the
+ * next mid-card). A news detail slide pins its heading to the top, so
+ * every one of them starts at the same place.
  */
 export function postLayoutProblems(
   slides: readonly { t: string; m: LayoutMetrics }[],
@@ -216,13 +216,13 @@ export function postLayoutProblems(
       .map((s, i) => ({ ...s, n: i + 1 }))
       .filter((s) => s.t === t && !s.m.blank);
     if (same.length < 2) continue;
-    const hi = same.reduce((a, b) => (b.m.offset > a.m.offset ? b : a));
-    const lo = same.reduce((a, b) => (b.m.offset < a.m.offset ? b : a));
-    if (hi.m.offset - lo.m.offset > LIMITS.set)
+    const hi = same.reduce((a, b) => (b.m.top > a.m.top ? b : a));
+    const lo = same.reduce((a, b) => (b.m.top < a.m.top ? b : a));
+    if (hi.m.top - lo.m.top > LIMITS.set)
       out.push({
-        slide: lo.n,
+        slide: Math.min(lo.n, hi.n),
         kind: "uneven",
-        text: `slides ${lo.n} and ${hi.n} sit at different heights (their middles ${pct(hi.m.offset - lo.m.offset)} apart)`,
+        text: `slides ${Math.min(lo.n, hi.n)} and ${Math.max(lo.n, hi.n)} start at different heights (${pct(lo.m.top)} and ${pct(hi.m.top)} down)`,
       });
   }
   return out;

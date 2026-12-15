@@ -123,9 +123,10 @@ function WholeWords({
 }) {
   // A date ("Dec 14") and a time ("6 am") stay on one line, and each
   // piece is one nowrap item.
-  const words = newsWords(text, { glueLast }).map((w) =>
-    w.replace(/\u00a0/g, " "),
-  );
+  const words = newsWords(
+    text,
+    glueLast ? { size, width: max } : undefined,
+  ).map((w) => w.replace(/\u00a0/g, " "));
   const gap = Math.round(size * 0.24);
   // The fit's own widths (fit.ts textWidth, a little generous), so the box
   // keeps the number of lines the fit counted: no word left alone below.
@@ -446,7 +447,6 @@ function DetailFoot({
         flexDirection: "column",
         flexShrink: 0,
         width,
-        marginTop: SPACE.l,
       }}
     >
       <div style={{ display: "flex", flexWrap: "wrap", gap: SPACE.s }}>
@@ -473,9 +473,9 @@ function DetailFoot({
 }
 
 /**
- * One point: a single big statement. The heading sits small above it as
- * its label, the point big with no bullet, the chips under it, the block
- * centered, and the story's doodle pinned in the corner.
+ * One point: a single big statement. The heading sits at the top as its
+ * label, the point big across the card with no bullet, and at the foot
+ * the chips and source with the story's doodle in its corner beside them.
  */
 function StatementSlide({
   s,
@@ -490,38 +490,40 @@ function StatementSlide({
   const fit = statementFit(detailCopy(s));
   return (
     <Frame page={page} color={color} story={story}>
-      <Gap />
       <WholeWords
         text={sec.title}
         size={STATEMENT.label}
         lineHeight={DETAIL.titleLine}
-        max={STATEMENT.width}
       />
       <HeadScribble text={sec.title} size={STATEMENT.label} color={color} />
-      <div style={{ display: "flex", flexShrink: 0, marginTop: SPACE.m }}>
-        <WholeWords
-          text={sec.points[0]}
-          size={fit.size}
-          lineHeight={STATEMENT.line}
-          max={STATEMENT.width}
-          balance={false}
-        />
-      </div>
-      {s.chips ? (
-        <DetailFoot s={s} color={color} width={STATEMENT.width} />
-      ) : null}
-      <Gap />
-      {s.icon ? (
+      <Gap min={SPACE.m} />
+      <WholeWords
+        text={sec.points[0]}
+        size={fit.size}
+        lineHeight={STATEMENT.line}
+        balance={false}
+        glueLast
+      />
+      <Gap min={SPACE.l} />
+      {s.chips || s.icon ? (
         <div
           style={{
-            position: "absolute",
-            right: 0,
-            bottom: 0,
             display: "flex",
-            transform: "rotate(-6deg)",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            flexShrink: 0,
           }}
         >
-          <Icon name={s.icon} size={STATEMENT.doodle} />
+          {s.chips ? (
+            <DetailFoot s={s} color={color} width={STATEMENT.foot} />
+          ) : (
+            <div style={{ display: "flex" }} />
+          )}
+          {s.icon ? (
+            <div style={{ display: "flex", transform: "rotate(-6deg)" }}>
+              <Icon name={s.icon} size={STATEMENT.doodle} />
+            </div>
+          ) : null}
         </div>
       ) : null}
     </Frame>
@@ -540,66 +542,66 @@ export function NewsDetailSlide({
     s.titleSize && s.body
       ? { title: s.titleSize, body: s.body }
       : detailSizes([detailCopy(s)]);
-  return (
-    <Frame page={page} color={color} story={story}>
-      {/*
-       * One rule on every list slide: the type as big as the post's
-       * fullest list slide allows (news-fit.ts), and the words centered,
-       * so a set sits alike and never top-heavy over a half-empty card.
-       */}
-      <Gap />
-      {s.sections.map((sec, k) => (
+  // One rule on every list slide: the first heading pinned to the top (it
+  // sits at the same place on every slide), the type as big as the slide
+  // allows (news-fit.ts), and the points spread a little and centered in
+  // the room under the heading.
+  const blocks: ReactNode[] = [];
+  s.sections.forEach((sec, k) => {
+    if (k) blocks.push(<Gap key={`s${k}`} min={SPACE.l} max={SPACE.xl} />);
+    blocks.push(
+      <div
+        key={`h${k}`}
+        style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}
+      >
+        <WholeWords
+          text={sec.title}
+          size={fit.title}
+          lineHeight={DETAIL.titleLine}
+        />
+        <HeadScribble text={sec.title} size={fit.title} color={color} />
+      </div>,
+    );
+    // Under the first heading, the room splits above the points and below
+    // them; between points it grows a little.
+    if (!k) blocks.push(<Gap key="top" min={SPACE.s} />);
+    sec.points.forEach((p, i) => {
+      if (i || k)
+        blocks.push(<Gap key={`g${k}-${i}`} min={SPACE.s} max={SPACE.xl} />);
+      blocks.push(
         <div
-          key={k}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flexShrink: 0,
-            marginTop: k ? SPACE.l : 0,
-          }}
+          key={`p${k}-${i}`}
+          style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}
         >
-          <WholeWords
-            text={sec.title}
-            size={fit.title}
-            lineHeight={DETAIL.titleLine}
-          />
-          <HeadScribble text={sec.title} size={fit.title} color={color} />
           <div
             style={{
               display: "flex",
-              flexDirection: "column",
-              gap: SPACE.s,
-              marginTop: SPACE.s,
+              flexShrink: 0,
+              width: 22,
+              height: 22,
+              marginTop: fit.body * 0.42,
+              marginRight: DETAIL.dot - 22,
+              borderRadius: "50% 40% 55% 45%",
+              background: color,
             }}
-          >
-            {sec.points.map((p, i) => (
-              <div
-                key={i}
-                style={{ display: "flex", alignItems: "flex-start" }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexShrink: 0,
-                    width: 22,
-                    height: 22,
-                    marginTop: fit.body * 0.42,
-                    marginRight: DETAIL.dot - 22,
-                    borderRadius: "50% 40% 55% 45%",
-                    background: color,
-                  }}
-                />
-                <WholeWords
-                  text={p}
-                  size={fit.body}
-                  lineHeight={DETAIL.bodyLine}
-                  max={CONTENT.width - DETAIL.dot}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
+          />
+          <WholeWords
+            text={p}
+            size={fit.body}
+            lineHeight={DETAIL.bodyLine}
+            max={CONTENT.width - DETAIL.dot}
+            glueLast
+          />
+        </div>,
+      );
+    });
+  });
+  return (
+    <Frame page={page} color={color} story={story}>
+      {blocks}
+      {/* The chips stand apart from the points (no fragment: Satori lays
+          a fragment's children out in a row). */}
+      {s.chips ? <Gap min={SPACE.xl} max={SPACE.xl * 2} /> : null}
       {s.chips ? <DetailFoot s={s} color={color} /> : null}
       <Gap />
     </Frame>

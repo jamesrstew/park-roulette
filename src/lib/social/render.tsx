@@ -456,12 +456,27 @@ export async function renderPost(
 export async function renderChecked(
   spec: PostSpec,
   photos: (SlidePhoto | null)[] = [],
-): Promise<{ files: Rendered[]; problems: LayoutProblem[] }> {
+  check: typeof layoutCheck = layoutCheck,
+): Promise<{
+  files: Rendered[];
+  problems: LayoutProblem[];
+  /** The check itself broke (never the post's fault): it goes unchecked. */
+  checkError?: string;
+}> {
   const pngs: Buffer[] = [];
   for (let i = 0; i < spec.slides.length; i++)
     pngs.push(await slidePng(spec.slides, i, photos[i] ?? null));
-  const problems = await layoutCheck(spec.slides, pngs);
-  return { files: await toFiles(spec, pngs), problems };
+  const files = await toFiles(spec, pngs);
+  try {
+    return { files, problems: await check(spec.slides, pngs) };
+  } catch (e) {
+    console.error("[social] layout check failed", (e as Error)?.message);
+    return {
+      files,
+      problems: [],
+      checkError: `The layout check couldn't run (${(e as Error)?.message ?? e}); the slides went unchecked.`,
+    };
+  }
 }
 
 async function toFiles(spec: PostSpec, pngs: Buffer[]): Promise<Rendered[]> {

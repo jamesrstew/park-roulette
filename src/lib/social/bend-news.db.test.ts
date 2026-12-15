@@ -305,7 +305,8 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     );
   });
 
-  it("refuses a hand-in whose story or backup fails the layout check, the same when checking", async () => {
+  it("drops a backup whose slides fail the layout check, and refuses a story that fails, the same when checking", async () => {
+    // A failing backup: dropped with a warning, the hand-in goes on.
     layoutNext = (spec) =>
       leads(spec).startsWith("Juniper Park")
         ? [{ slide: 1, kind: "overflow", text: "words run off the card's box" }]
@@ -315,9 +316,29 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
         store: store_,
         deps: deps(),
       });
+      expect(r.status).toBe(200);
+      const body = r.body as { warnings: string[]; spec: PostSpec };
+      expect(body.warnings.join(" ")).toMatch(
+        /backups\[0\] dropped: its slides fail the layout check\. Slide 1 \(the headline\): words run off the card's box\. Say the headline shorter\./,
+      );
+      expect(
+        body.spec.facts.news?.items.map((x) => x.headline.split(" ")[0]),
+      ).toEqual(["Harmon", "Pine"]);
+    }
+    // The story itself failing: refused, with what to change.
+    await q("truncate social_posts restart identity cascade");
+    layoutNext = (spec) =>
+      leads(spec).startsWith("Harmon Park")
+        ? [{ slide: 2, kind: "hollow", text: "40% empty at the bottom" }]
+        : [];
+    for (const store_ of [false, true]) {
+      const r = await news.handleNewsDraft(draft(), SUNDAY, {
+        store: store_,
+        deps: deps(),
+      });
       expect(r.status).toBe(422);
       expect("errors" in r.body && r.body.errors.join(" ")).toMatch(
-        /backups\[0\] \(Juniper Park.*\): Slide 1 \(the headline\): words run off the card's box\. Say the headline shorter\./,
+        /Story: Slide 2 \(".+"\): 40% empty at the bottom\. Add a point/,
       );
     }
     expect(await q("select id from social_posts")).toHaveLength(0);
