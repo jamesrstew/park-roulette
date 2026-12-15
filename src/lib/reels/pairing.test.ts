@@ -302,32 +302,52 @@ describe("a card's words", () => {
     expect(c.line).toBe("Open play for ages 6\u00a0and\u00a0under");
   });
 
-  it("shows the place's Google description, and refuses one with a drinks word", () => {
+  it("shows the place line the Monday run wrote, by every rule", () => {
     const rows = fixtureRows();
-    rows[0] = { ...rows[0], about: "Cozy cafe with a reading nook" };
+    rows[0] = {
+      ...rows[0],
+      google: {
+        review: "People love the cinnamon rolls and the reading nook.",
+      },
+    };
+    rows[1] = {
+      ...rows[1],
+      google: { editorial: "Bright cafe with big windows and a kids' corner." },
+    };
     const spec = drafted(rows);
-    expect(pairingView(spec).pairs[0].about).toBe(
-      "Cozy cafe with a reading nook",
-    );
+    spec.items[0].aboutLine = "Grab a cinnamon roll for the walk over";
+    spec.items[1].aboutLine = "Claim the kids' corner by the windows";
     expect(pairingProblems(spec, isIconName)).toEqual([]);
+    const v = pairingView(spec);
+    expect(v.pairs.map((p) => p.about)).toEqual([
+      "Grab a cinnamon roll for the walk over",
+      "Claim the kids' corner by the windows",
+      "",
+      "",
+    ]);
+    // A line holds its card longer.
+    expect(pairHolds(spec)[0]).toBeGreaterThan(pairHolds(drafted(rows))[0]);
     const bad = structuredClone(spec);
-    bad.items[0].pair!.about = "Cozy cafe with ciders on draft";
+    bad.items[1].aboutLine = "Lively cafe with ciders";
     expect(pairingProblems(bad, isIconName).join(" ")).toMatch(
-      /description has a drinks word/,
+      /pair 2's place line/,
+    );
+    // No Google texts, no line.
+    const none = structuredClone(spec);
+    none.items[2].aboutLine = "Try the scones by the window seat";
+    expect(pairingProblems(none, isIconName).join(" ")).toMatch(
+      /needs its Google texts/,
     );
   });
 
-  it("is out of date when the carousel's words changed (a description too)", () => {
+  it("is out of date when the carousel's words or Google texts changed", () => {
     const rows = fixtureRows();
-    rows[0] = { ...rows[0], about: "Cozy cafe with a reading nook" };
+    rows[0] = { ...rows[0], google: { editorial: "Cozy cafe." } };
     const spec = drafted(rows);
     expect(carouselMismatch(spec, fixtureCarousel(rows).spec)).toBeNull();
     const other = [...rows];
-    other[0] = { ...rows[0], about: "Bright cafe with big windows" };
+    other[0] = { ...rows[0], google: { editorial: "Bright cafe." } };
     expect(carouselMismatch(spec, fixtureCarousel(other).spec)).toMatch(
-      /words changed/,
-    );
-    expect(carouselMismatch(spec, fixtureCarousel(fixtureRows()).spec)).toMatch(
       /words changed/,
     );
   });

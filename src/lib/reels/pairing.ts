@@ -1,4 +1,5 @@
 import {
+  CLEARS_UP,
   composeMashup,
   fridayToSunday,
   type MashupRow,
@@ -14,7 +15,6 @@ import {
   mashupPayoff,
   MASHUP_EPOCH,
   comboWord,
-  ABOUT_DRINKS,
   NO_DRINKS,
   PAIRS_MAX,
   PAIRS_MIN,
@@ -35,6 +35,7 @@ import {
   musicKeyword,
   WEEK_COLORS,
 } from "./list-format";
+import { linesProblems } from "./pairing-lines";
 import type { ReelItem, ReelPair, ReelSpec, ReelSpecInput } from "./spec";
 
 /**
@@ -253,8 +254,6 @@ export function pairCard(r: MashupRow) {
   return {
     place: shortPlace(r.place),
     town: r.town,
-    // Google's description of the place (mashup.ts placeAbout), if any.
-    about: r.about ?? "",
     chip: r.walk ? r.apart : "Short drive",
     walk: r.walk,
     label,
@@ -281,17 +280,12 @@ export const keepName = (s: string) =>
 /** A line whose last two words never part (a no-break space between). */
 export const keepLastTwo = (s: string) => s.replace(/ (\S+)$/, "\u00a0$1");
 
-/** The words a card shows (its hold time grows with them). */
-export function cardWords(c: ReturnType<typeof pairCard>): number {
-  return [
-    c.place,
-    c.town,
-    c.about,
-    c.walk ? c.chip : "",
-    c.label,
-    c.park,
-    c.line,
-  ]
+/**
+ * The words a card shows (its hold time grows with them), its place line
+ * (`about`, the item's written line) too.
+ */
+export function cardWords(c: ReturnType<typeof pairCard>, about = ""): number {
+  return [c.place, c.town, about, c.walk ? c.chip : "", c.label, c.park, c.line]
     .join(" ")
     .split(/\s+/)
     .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
@@ -309,8 +303,10 @@ export function cardSeconds(words: number): number {
  * 4.5 s a card).
  */
 export function pairHolds(spec: Pick<ReelSpec, "items">): number[] {
-  const holds = pairingRows(spec).map((r) =>
-    cardSeconds(cardWords(pairCard(r))),
+  const lines = new Map(spec.items.map((i) => [i.n, i.aboutLine ?? ""]));
+  const order = [...spec.items].sort((a, b) => a.n - b.n);
+  const holds = pairingRows(spec).map((r, i) =>
+    cardSeconds(cardWords(pairCard(r), lines.get(order[i]?.n) ?? "")),
   );
   const room = PAIRING.maxSeconds - PAIRING.hookSeconds - PAIRING.endSeconds;
   const total = holds.reduce((a, b) => a + b, 0);
@@ -344,8 +340,16 @@ export function pairingFields(o: {
   const wed = pairingDay(o.week);
   const month = Number(wed.slice(5, 7));
   const m = o.pairing;
-  const rows = o.rows as readonly MashupRow[];
-  const facts = rowFacts(rows, { weather: m.weather, shops: m.shops });
+  // The reel stays evergreen (James, December 15, 2026): the weather chose
+  // its pairs (indoor picks first) but is never said, on screen or in the
+  // caption (the carousel's own caption still says it, and its rows'
+  // "If it clears up" is "At the park" here).
+  const rows = (o.rows as readonly MashupRow[]).map((r) =>
+    r.kind === "park" && r.label === CLEARS_UP
+      ? { ...r, label: "At the park" }
+      : r,
+  );
+  const facts = rowFacts(rows, { weather: null, shops: m.shops });
   const copy = mashupCopy(m.theme, facts, month, m.variant, wed);
   const post = composeMashup(m.theme, rows, copy, {
     month,
@@ -482,8 +486,9 @@ export function carouselMismatch(
     return "The carousel's theme changed since the reel was made.";
   if (theirs.join("|") !== ours.join("|"))
     return "The carousel's pairs changed since the reel was made (an event moved or a pair dropped).";
-  // Every word the reel shows is the carousel's (a place's description
-  // too): a spec drafted from a stale copy is out of date.
+  // Every word the reel shows from its rows is the carousel's, and so
+  // are the facts its place lines were written from: a spec drafted from
+  // a stale copy is out of date.
   const shown = (r: MashupRow | ReelPair) =>
     JSON.stringify([
       r.place,
@@ -492,7 +497,7 @@ export function carouselMismatch(
       r.apart,
       r.trait,
       r.label,
-      r.about ?? null,
+      r.google ?? null,
     ]);
   const want = rowsOf(carousel).map(shown);
   if (pairingRows(spec).some((r, i) => shown(r) !== want[i]))
@@ -583,18 +588,29 @@ export function pairingProblems(
       if (!isIcon(name))
         out.push(`pair ${it.n}: icon "${name}" isn't in the kit`);
   });
-  // No drinks talk, ever, in anything shown or said (lib/social/mashup.ts);
-  // Google's free text by the stricter rule too.
-  for (const it of items)
-    if (it.pair?.about && ABOUT_DRINKS.test(it.pair.about))
-      out.push(`pair ${it.n}: its description has a drinks word`);
+  // The place lines, written on the Monday run: each by every rule
+  // (lib/reels/pairing-lines.ts), together too, and only from Google's
+  // texts about its place.
+  const lines = items.flatMap((it) =>
+    it.aboutLine === undefined
+      ? []
+      : [{ n: it.n, line: it.aboutLine, google: it.pair!.google }],
+  );
+  for (const l of lines)
+    if (!l.google) out.push(`pair ${l.n}: a place line needs its Google texts`);
+  for (const p of linesProblems(
+    lines,
+    Number(pairingDay(spec.week).slice(5, 7)),
+  ))
+    out.push(`pair ${p.n}'s place line: ${p.why}`);
+  // No drinks talk, ever, in anything shown or said (lib/social/mashup.ts).
   const shown = [
     spec.title,
     spec.hook,
     ...items.flatMap((i) => [
       i.name,
       i.say,
-      i.pair!.about ?? "",
+      i.aboutLine ?? "",
       i.pair!.park,
       i.pair!.label,
       i.pair!.town,
@@ -637,7 +653,7 @@ const keepPark = (s: string) => s.replace(/ (Park)$/, "\u00a0$1");
 export function pairingView(spec: ReelSpec) {
   const m = spec.pairing!;
   const rows = pairingRows(spec);
-  const facts = rowFacts(rows, { weather: m.weather, shops: m.shops });
+  const facts = rowFacts(rows, { weather: null, shops: m.shops });
   const week = spec.week ?? "2026-11-30";
   const month = Number(pairingDay(week).slice(5, 7));
   const icon = THEME_ICON[m.theme];
@@ -651,10 +667,14 @@ export function pairingView(spec: ReelSpec) {
     anchor: anchorDoodle(rows),
     pairs: rows.map((r, i) => {
       const c = pairCard(r);
+      // The place line the Monday run wrote (none: no line on the card).
+      const about =
+        [...spec.items].sort((a, b) => a.n - b.n)[i]?.aboutLine ?? "";
       return {
         n: i + 1,
         of: rows.length,
         ...c,
+        about,
         place: keepName(c.place),
         park: keepName(keepPark(c.park)),
         anchorIcon: r.anchorIcon,

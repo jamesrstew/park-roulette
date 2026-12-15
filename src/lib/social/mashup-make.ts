@@ -19,18 +19,12 @@ import {
   themeOrder,
   type Weather,
   weekendOf,
-  placeAbout,
   type PlaceTexts,
 } from "./mashup";
 import type { PostSpec } from "./model";
 import { PlacesError } from "./places";
 import { weekdayOf } from "@/lib/news/time";
-import {
-  mashupProblems,
-  pairProblems,
-  type RecentPost,
-  textProblems,
-} from "./validate";
+import { mashupProblems, pairProblems, type RecentPost } from "./validate";
 import { type GreetingBreak, openerFor, previousOpener } from "./greeting";
 
 /**
@@ -87,8 +81,8 @@ export async function makeMashup(o: {
   indoorHours?: (placeId: string) => Promise<Hours | null>;
   /**
    * Google's texts about a chosen place (null: none, or they didn't
-   * load): its description on the pairing reel's card (placeAbout).
-   * Never throws; a place without one has no description.
+   * load): the facts its pairing reel line is written from. Never
+   * throws; a place without them gets no line.
    */
   placeTexts?: (placeId: string) => Promise<PlaceTexts | null>;
   weather?: Weather;
@@ -218,32 +212,25 @@ export async function makeMashup(o: {
         tried.push({ theme, why: problems.join(" ") });
         continue;
       }
-      // The set runs: each chosen place's description, read together
+      // The set runs: each chosen place's Google texts, read together
       // (one request each, only now, so a theme that fails never spends
-      // the make's Places budget on them). A description goes only
-      // through every text rule; a set that then breaks one keeps none.
+      // the make's Places budget on them), kept on its slide for the
+      // pairing reel's line. Never shown as they are.
       if (o.placeTexts) {
         const texts = await Promise.all(
           pairs.map((p) => o.placeTexts!(p.place.placeId).catch(() => null)),
         );
-        const withAbout = pairs.map((p, i) => {
-          const about = texts[i] ? placeAbout(texts[i]) : null;
-          const ok =
-            about &&
-            !textProblems(about, {
-              month: o.month,
-              label: "A place's description",
-              plural: false,
-            }).length;
-          return ok ? { ...p, place: { ...p.place, about } } : p;
+        const withTexts = pairs.map((p, i) => {
+          const google = keptTexts(texts[i]);
+          return google ? { ...p, place: { ...p.place, google } } : p;
         });
-        if (withAbout.some((p, i) => p !== pairs[i])) {
+        if (withTexts.some((p, i) => p !== pairs[i])) {
           const keep = { rows, spec };
-          rows = mashupRows(withAbout, sites);
+          rows = mashupRows(withTexts, sites);
           spec = compose(spec.tags ?? []);
-          if (mashupProblems(spec, withAbout, o).length)
+          if (mashupProblems(spec, withTexts, o).length)
             ({ rows, spec } = keep);
-          else pairs = withAbout;
+          else pairs = withTexts;
         }
       }
       return { ok: true, theme, mix, spec, pairs, tried, out: found.out };
@@ -254,6 +241,24 @@ export async function makeMashup(o: {
     throw e;
   }
   return { ok: false, tried };
+}
+
+/** A Google text as kept: trimmed, at most 600 characters. */
+const TEXT_MAX = 600;
+
+/** The texts worth keeping (none: null). */
+export function keptTexts(t: PlaceTexts | null): PlaceTexts | null {
+  if (!t) return null;
+  const one = (s: string | null | undefined) => {
+    const x = s?.replace(/\s+/g, " ").trim();
+    return x ? x.slice(0, TEXT_MAX) : null;
+  };
+  const out = {
+    editorial: one(t.editorial),
+    generative: one(t.generative),
+    review: one(t.review),
+  };
+  return out.editorial || out.generative || out.review ? out : null;
 }
 
 /**

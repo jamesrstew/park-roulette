@@ -507,8 +507,9 @@ live (owner's call, December 5, 2026), and moved from Wednesday to Monday
 with its carousel (December 6, 2026: Monday is free since the park post
 retired, and the week starts with a plan): the first one is Monday,
 December 14. Wednesday's Unpack keeps its own weeks (the odd ones), so a
-pairing week's Wednesday has no carousel. No line is written by anyone,
-so no Claude step makes it (`src/lib/reels/pairing.ts`).
+pairing week's Wednesday has no carousel. Every word but the place lines
+is code's, and its only Claude step writes the food places' lines ("The place
+lines"; `src/lib/reels/pairing.ts`).
 
 - **Bend first** (James, December 2026: locals rarely see content made
   for Bend, and @park_roulette doesn't say it). The hook and the cover
@@ -642,28 +643,55 @@ so no Claude step makes it (`src/lib/reels/pairing.ts`).
   96 to 904, y 262 to 1556, checked on every overlay frame. A place, a
   brand or an anchor is never in two pairs (the carousel picks them that
   way, `pickPairs`, and the spec is refused otherwise).
-- **The place's description** (James, December 15, 2026: "I want place
-  descriptions from Google"): when the server makes the carousel, it
-  reads each chosen place's editorial summary and generated overview
-  (Place Details, one request a place, from the make's Places budget;
-  any trouble is just no description) and keeps one on the pair slide
-  (`about`, `placeAbout`): the editorial summary, else the overview,
-  cut back to the nearest clause before any drinks word, by `NO_DRINKS`
-  and the stricter `ABOUT_DRINKS` for Google's free text ("ciders",
-  "microbrews", "margaritas", "growlers", "flights"...): "Chill outdoor
-  hub with food carts, lots of draft beer & ..." is "Chill outdoor hub
-  with food carts"; only with 4 words or more left and at most 56
-  characters, with no end period, and only when it passes every text
-  rule (`textProblems`). The descriptions are read only once a set
-  passes its checks (so a theme that fails never spends the budget on
-  them); a refusal that won't pass by itself (a field, the key) tells
-  James. The server refuses a reel whose description has a drinks word,
-  and one whose words (a description too) aren't its carousel's
-  (`carouselMismatch`). A description that won't fit its three lines,
-  or a card too tall with it, is left off that card, never the reel.
-  Google's review summary isn't used (it reads as filler). Shown with no
-  Google attribution: James's call, knowing Google's terms ask for one.
-  The carousel doesn't show it yet.
+- **The place lines** (James, December 15, 2026: "place descriptions
+  from Google", then "follow our brand voice rules... you are sharing the
+  POV of a Bend dad. Offer recommendations and points of view... check
+  descriptions across slides for uniqueness"). Under each food place's
+  name, one line in a tinted box: a Bend parent's recommendation, not a
+  description ("Get chicken and waffles, then claim a heated bench",
+  "Order poke bowls and tacos for a quick meal"). Where it comes from:
+  - When the server makes the carousel, once a set passes its checks, it
+    reads each chosen place's Google texts (Place Details: the editorial
+    summary, generated overview and review summary; one request a place,
+    from the make's Places budget; any trouble is just no texts, and a
+    refusal that won't pass by itself tells James) and keeps them on the
+    pair slide (`google`, `keptTexts`, 600 characters each at most).
+    They're facts for the writer, never shown as they are, and the
+    carousel doesn't use them.
+  - On the Mac's Monday run, after the draft and before the render, the
+    runner starts Claude (`/reel-week pairing`, the same locked-down
+    headless step as the daily fixes, with no env anywhere, at most 15
+    minutes) to write each item's `aboutLine` from its pair's `google`
+    texts (`.claude/commands/reel-week.md` section 4P), and nothing else.
+  - The runner then keeps only what passes (`reel:lines --clean --since
+<the draft>`, `src/lib/reels/pairing-lines.ts`): a spec that changed
+    anything but its lines goes back to the draft, and a line that
+    breaks a rule is left off its card, never the reel. Claude failing
+    or running long means no lines, never no reel; the run's result
+    says what was kept and why the rest went.
+  - The rules (`lineProblems`, `setProblems`): it opens with a
+    recommendation verb (`LINE_VERBS`: Get, Grab, Order, Try, Split...),
+    each card a different one; at most 56 characters, 4 words or more,
+    no end punctuation; no first person; no drinks (`NO_DRINKS` and the
+    stricter `ABOUT_DRINKS`: "ciders", "microbrews", "margaritas",
+    "growlers", "flights"...); no generic word (`GENERIC`: lively,
+    vibrant, vibe, chill, cozy, delicious, great, perfect, variety,
+    options, offers, atmosphere, spot, hub, fun, best...); every
+    `textProblems` rule; grounded (a word of 4 letters or more on it is
+    in Google's texts about that place: a dish, a seat, a feature); and
+    no two cards share a word of 4 letters or more (by stem) or a
+    two-word phrase.
+  - The server checks every line again before the reel goes
+    (`pairingProblems`), and `carouselMismatch` compares the pairs'
+    Google texts with the carousel's. A queued reel is "the same" to a
+    later run when only its lines differ from a new draft (check-week),
+    so the 10:37 backup never re-renders it for new words.
+  - Shown with no Google attribution: James's call, knowing Google's
+    terms ask for one.
+- **Evergreen:** the weather still picks the set (indoor first), but the
+  reel never says it: no weather on screen, and the reel's caption is
+  composed without it (no weather sentence; a park's "If it clears up"
+  is "At the park"). The carousel, when it goes instead, still says it.
 - **B-roll:** the list reel's library, cut on each card's deal: the hook
   on the week's pairing clip (half the approved list away from that
   week's list reel's), each card on the other approved clips in turn

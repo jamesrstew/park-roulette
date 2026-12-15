@@ -13,8 +13,8 @@
 # sessions, no worktrees, no skills, no tool search). Within those:
 #   - a /reel-week step reads files inside the clone, writes only
 #     scripts/reels/specs/*.json and *.skip (one level), and runs only the
-#     render, by the clone's absolute path (so a `cd` can't point it
-#     anywhere else);
+#     render and the pairing reel's line check, by the clone's absolute
+#     path (so a `cd` can't point it anywhere else);
 #   - the critique only reads (the runner saves what it says).
 # dontAsk refuses everything else. Only the project's settings and
 # claude-settings.json load (none of James's user permissions, no hooks),
@@ -50,6 +50,7 @@ else
     "Edit(./scripts/reels/specs/*.json)"
     "Edit(./scripts/reels/specs/*.skip)"
     "Bash(pnpm --dir $REPO reel:render:*)"
+    "Bash(pnpm --dir $REPO reel:lines:*)"
   )
   DENY=(
     "${NEVER[@]}"

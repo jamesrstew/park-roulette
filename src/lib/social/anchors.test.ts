@@ -388,7 +388,7 @@ describe("the mix", () => {
 describe("the post", () => {
   const P1 = park("alpha-park-bend", 44.05, -121.31);
 
-  it("keeps each chosen place's Google description, drinks cut, on its slide and row (December 15, 2026)", async () => {
+  it("keeps each chosen place's Google texts on its slide and row, for its reel line (December 15, 2026)", async () => {
     const P2b = park("beta-park-bend", 44.08, -121.28);
     const P3 = park("gamma-park-bend", 44.02, -121.33);
     const anchors = [P1, P2b, P3];
@@ -406,32 +406,37 @@ describe("the post", () => {
         asked.push(id);
         if (id === "c0")
           return {
-            editorial:
-              "Chill outdoor hub with food carts, lots of draft beer & covered seating.",
+            editorial: "  Chill outdoor hub with food carts.  ",
+            review: "People say the poke bowls and heated benches are great.",
           };
         if (id === "c1") throw new Error("Places details failed (500)");
-        return null;
+        return { editorial: "   ", generative: null };
       },
     });
     expect(made.ok).toBe(true);
     if (!made.ok) return;
-    // Only the chosen places are asked; a failure is just no description.
+    // Only the chosen places are asked; a failure or nothing is no texts.
     expect(asked.sort()).toEqual(made.pairs.map((p) => p.place.placeId).sort());
-    const abouts = Object.fromEntries(
+    const texts = Object.fromEntries(
       made.spec.slides.flatMap((s) =>
-        s.t === "pair" ? [[s.placeId, s.about ?? null]] : [],
+        s.t === "pair" ? [[s.placeId, s.google ?? null]] : [],
       ),
     );
-    expect(abouts).toEqual({
-      c0: "Chill outdoor hub with food carts",
+    expect(texts).toEqual({
+      c0: {
+        editorial: "Chill outdoor hub with food carts.",
+        generative: null,
+        review: "People say the poke bowls and heated benches are great.",
+      },
       c1: null,
       c2: null,
     });
-    // The reel reads it back from the carousel's slides.
-    expect(rowsOf(made.spec).find((r) => r.placeId === "c0")?.about).toBe(
-      "Chill outdoor hub with food carts",
-    );
+    // The reel reads them back from the carousel's slides.
+    expect(
+      rowsOf(made.spec).find((r) => r.placeId === "c0")?.google?.review,
+    ).toMatch(/poke bowls/);
   });
+
   const P2 = park("beta-park-bend", 44.08, -121.28);
   const lib = indoorAnchors().find((x) => x.indoorType === "library")!;
   const ev = eventAnchors(

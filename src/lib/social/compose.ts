@@ -38,6 +38,7 @@ import {
   townLead,
   THEME_ICON,
   traitClause,
+  type PlaceTexts,
 } from "./mashup";
 import {
   type AtHomeDraft,
@@ -941,8 +942,8 @@ export type MashupRow = {
   sheltered: boolean;
   href: string;
   anchorIcon: string;
-  /** Google's description of the place (model.ts pair slide `about`). */
-  about?: string;
+  /** Google's texts about the place (model.ts pair slide `google`). */
+  google?: PlaceTexts;
   event?: {
     slug: string;
     day: string;
@@ -975,7 +976,7 @@ export function mashupRows(
     sheltered: p.park.sheltered,
     href: p.park.href,
     anchorIcon: p.park.icon,
-    ...(p.place.about ? { about: p.place.about } : {}),
+    ...(p.place.google ? { google: p.place.google } : {}),
     ...(p.park.event
       ? {
           event: {
@@ -1047,7 +1048,7 @@ export function rowsOf(spec: PostSpec): MashupRow[] {
         sheltered: s.sheltered ?? false,
         href: s.href ?? `/parks/${s.parkSlug}`,
         anchorIcon: s.anchorIcon ?? "playground",
-        ...(s.about ? { about: s.about } : {}),
+        ...(s.google ? { google: s.google } : {}),
         ...(f?.event ? { event: f.event } : {}),
       },
     ];
@@ -1158,7 +1159,7 @@ export function composeMashup(
       sheltered: r.sheltered,
       href: r.href,
       anchorIcon: r.anchorIcon,
-      ...(r.about ? { about: r.about } : {}),
+      ...(r.google ? { google: r.google } : {}),
       nameSize,
       body,
     })),

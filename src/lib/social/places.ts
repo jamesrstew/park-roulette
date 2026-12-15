@@ -17,7 +17,7 @@ import {
  * Terms: we read factual fields (open, good for children, kids' menu,
  * patio, sit-down, where it is, its name and website) and use the rating
  * and review count only to choose. No photos and no rating are ever
- * shown; a chosen place's description is (placeTexts). The key is GOOGLE_PLACES_KEY (never logged, never
+ * shown; a chosen place's texts are kept for its line (placeTexts). The key is GOOGLE_PLACES_KEY (never logged, never
  * committed).
  *
  * The project's quota is small (about 100 searches a day), so a theme
@@ -144,11 +144,11 @@ export async function placeHours(
 
 /**
  * Google's texts about a place by its id (Place Details, one request,
- * counted like any other): its editorial summary and generated overview,
- * for its description on the pairing reel's card
- * (mashup.ts placeAbout). James, December 15, 2026: shown without Google
- * attribution, a risk he chose to take. Kept on the post (the slide's
- * `about`), cleaned of drinks talk.
+ * counted like any other): its editorial summary, generated overview and
+ * review summary, the facts its pairing reel line is written from
+ * (lib/reels/pairing-lines.ts). Kept on the post (the slide's `google`),
+ * never shown as they are. James, December 15, 2026: our words from
+ * Google's, with no Google attribution, a risk he chose to take.
  */
 export async function placeTexts(
   placeId: string,
@@ -162,7 +162,8 @@ export async function placeTexts(
     {
       headers: {
         "x-goog-api-key": key,
-        "x-goog-fieldmask": "editorialSummary,generativeSummary.overview",
+        "x-goog-fieldmask":
+          "editorialSummary,generativeSummary.overview,reviewSummary.text",
       },
       signal: AbortSignal.timeout(10_000),
       cache: "no-store",
@@ -171,6 +172,7 @@ export async function placeTexts(
   const body = (await res.json().catch(() => null)) as {
     editorialSummary?: { text?: string };
     generativeSummary?: { overview?: { text?: string } };
+    reviewSummary?: { text?: { text?: string } };
     error?: { status?: string };
   } | null;
   if (!res.ok || !body || body.error) {
@@ -184,6 +186,7 @@ export async function placeTexts(
   return {
     editorial: body.editorialSummary?.text ?? null,
     generative: body.generativeSummary?.overview?.text ?? null,
+    review: body.reviewSummary?.text?.text ?? null,
   };
 }
 
