@@ -162,7 +162,10 @@ export async function seasonDrawsState(): Promise<"on" | "off" | "unknown"> {
       .from(newsSettings)
       .where(eq(newsSettings.id, 1));
     return s?.on === true ? "on" : "off";
-  } catch {
+  } catch (e) {
+    // The column itself missing (code deployed before migration 0043)
+    // means it was never turned on: off, never a skipped make.
+    if ((e as { code?: string })?.code === "42703") return "off";
     return "unknown";
   }
 }

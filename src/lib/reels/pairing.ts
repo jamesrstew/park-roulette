@@ -573,6 +573,12 @@ export function carouselMismatch(
     return "The carousel's theme changed since the reel was made.";
   if (theirs.join("|") !== ours.join("|"))
     return "The carousel's pairs changed since the reel was made (an event moved or a pair dropped).";
+  // Made with the season switch on or off, as its carousel was.
+  if (
+    (spec.pairing?.seasonDraws === true) !==
+    (carousel.facts?.mashup?.seasonDraws === true)
+  )
+    return "The carousel's season stamp isn't the reel's.";
   // Every word the reel shows from its rows is the carousel's, and so
   // are the facts its place lines were written from: a spec drafted from
   // a stale copy is out of date.
@@ -584,6 +590,8 @@ export function carouselMismatch(
       r.apart,
       r.trait,
       r.label,
+      // The evergreen card line, fixed when the carousel was made.
+      r.cardLine ?? null,
       // By value: the carousel's jsonb keeps its keys in its own order.
       r.google
         ? [

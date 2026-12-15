@@ -45,12 +45,14 @@ export async function seasonDigestWeekly(now: Date): Promise<DigestOutcome> {
   );
   if (!lines.length) return "nothing to say";
   const last = until ?? addDays(today.date, 7 * (DIGEST_WEEKS - 1));
-  if (!until) await setSeasonDigestUntil(last);
-  return sendAlert({
+  const sent = await sendAlert({
     key: `season:digest:${today.date}`,
     ...digestEmail(lines, today.date, last),
     everyMinutes: 6 * 24 * 60,
   });
+  // The three weeks start with the first preview James actually gets.
+  if (!until && sent === "sent") await setSeasonDigestUntil(last);
+  return sent;
 }
 
 /** The preview's words; the one whose next Monday is past `last` says so. */

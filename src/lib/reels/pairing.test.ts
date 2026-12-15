@@ -394,6 +394,20 @@ describe("a card's words", () => {
     );
   });
 
+  it("is out of date when the carousel's card line or season stamp isn't the reel's", () => {
+    const rows = fixtureRows();
+    rows[0] = { ...rows[0], cardLine: "A tree-house play garden" };
+    const spec = drafted(rows);
+    const carousel = fixtureCarousel(rows).spec;
+    expect(carouselMismatch(spec, carousel)).toBeNull();
+    const forged = structuredClone(spec);
+    forged.items[0].pair!.cardLine = "Splash pad open now";
+    expect(carouselMismatch(forged, carousel)).toMatch(/words changed/);
+    const unstamped = structuredClone(spec);
+    unstamped.pairing = { ...unstamped.pairing!, seasonDraws: true };
+    expect(carouselMismatch(unstamped, carousel)).toMatch(/season stamp/);
+  });
+
   it("is out of date when the carousel's words or Google texts changed", () => {
     const rows = fixtureRows();
     rows[0] = { ...rows[0], google: { editorial: "Cozy cafe." } };
