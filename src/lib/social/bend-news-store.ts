@@ -338,6 +338,9 @@ async function newsLayout(
   const items = spec.facts.news?.items ?? [];
   const kept: NewsItem[] = [];
   for (const [j, it] of items.slice(1).entries()) {
+    // Drawn as the gate draws it (bendNewsGate: composeBendNews(it, {...,
+    // backups: items.slice(i + 1)})): its backups change only the facts
+    // and caption, never a slide, so `backups: []` draws the same slides.
     const b = composeBendNews(it, { slotDate, hashtags, backups: [] });
     const bad = specProblems(b);
     const why = bad.length
@@ -448,8 +451,11 @@ export async function handleNewsDraft(
           "James said don't post every one of these stories this week (the preview's veto). Pick others, or stop.",
       },
     };
-  // The candidate that leads now passed the check above (drawn again
-  // when a veto made a backup the lead).
+  // keepRefusals keeps the drawn slides when the story still leads (the
+  // same slides array), so the files drawn above are stored. A veto that
+  // made a backup the lead recomposed it: that backup passed the check
+  // above (or was dropped), so it's drawn again here, teaser refit and
+  // all; its problems can only be none, and nothing is refused for them.
   const lead =
     kept.slides === r.spec.slides
       ? { spec: kept, files: layout.files }

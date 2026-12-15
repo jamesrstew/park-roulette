@@ -240,10 +240,12 @@ export const ONE_SLIDE_BODY = 56;
  * fill the card's height without ever running into it.
  */
 export const STATEMENT = {
-  /** The heading, as the point's label: at least 0.55 of the point. */
+  /** The heading, as the point's label: 84 px, and at least 0.55 of the point. */
   label: 84,
   /** The point, largest first (a short one sets bigger), across the card. */
   sizes: [152, 144, 136, 128, 120, 112, 104, 96, 88, 80, 72, 64, 56, 48, 44],
+  /** A point of 2 to 4 words may go bigger still. */
+  short: [192, 176, 160],
   line: 1.1,
   doodle: 160,
   /** The chips' and source's width: the doodle's corner beside them. */
@@ -323,6 +325,10 @@ export function detailHeight(
   return sections + (s.chips ? SPACE.xl + footHeight(s) : 0);
 }
 
+/** The statement's label size with its point at `size`. */
+export const statementLabel = (size: number) =>
+  Math.max(STATEMENT.label, Math.ceil(size * 0.55));
+
 /** A statement slide's height with its point at `size`. */
 export function statementHeight(
   s: DetailCopy,
@@ -335,8 +341,8 @@ export function statementHeight(
     footHeight(s, doodle ? STATEMENT.foot : CONTENT.width),
   );
   return (
-    lines(sec.title, STATEMENT.label, CONTENT.width) *
-      STATEMENT.label *
+    lines(sec.title, statementLabel(size), CONTENT.width) *
+      statementLabel(size) *
       DETAIL.titleLine +
     DETAIL.scribble +
     SPACE.m +
@@ -347,9 +353,20 @@ export function statementHeight(
   );
 }
 
-/** The statement's type: the largest at which it fits the card. */
-export function statementFit(s: DetailCopy): { size: number; fits: boolean } {
-  for (const size of STATEMENT.sizes)
+/**
+ * The statement's type: the largest at which it fits the card, and no
+ * bigger than `max` (a cap from its neighbor slides, bend-news.ts).
+ */
+export function statementFit(
+  s: DetailCopy,
+  max = Infinity,
+): { size: number; fits: boolean } {
+  const words = newsWords(s.sections[0]?.points[0] ?? "").length;
+  const ladder = [
+    ...(words >= 2 && words <= 4 ? STATEMENT.short : []),
+    ...STATEMENT.sizes,
+  ].filter((size) => size <= max);
+  for (const size of ladder)
     if (statementHeight(s, size) <= CONTENT.height) return { size, fits: true };
   return { size: STATEMENT.sizes.at(-1)!, fits: false };
 }

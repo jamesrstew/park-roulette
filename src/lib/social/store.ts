@@ -1,8 +1,9 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  alertLog,
   kidEvents,
   newsIssues,
   newsSettings,
@@ -722,6 +723,9 @@ function previewUrls(id: number, n: number): string[] {
   );
 }
 
+/** Flagged-post emails a day at most (then one note that more were flagged). */
+export const LAYOUT_ALERTS_PER_DAY = 3;
+
 /**
  * A post code made (the teaser, the Story, the roundup, the pairings)
  * whose drawn slides the layout check flagged. Code can't rewrite its
@@ -729,27 +733,44 @@ function previewUrls(id: number, n: number): string[] {
  * it goes out as drawn, the problems ride in its report, and James gets
  * one email with the slides to look at.
  */
-export function layoutFlagged(
+
+export async function layoutFlagged(
   post: { id: number; kind: string; slotDate: string },
   slides: number,
   problems: readonly LayoutProblem[],
 ) {
   if (!problems.length) return;
-  const lines = problemLines(problems);
-  // One email a post and set of problems: a redraw of the same post (an
-  // event dropped from the roundup or the pairings) with new problems is
-  // new slides James hasn't seen, so it emails again; the same problems
-  // don't.
-  const seen = createHash("sha256")
-    .update(lines.join("\n"))
-    .digest("hex")
-    .slice(0, 12);
+  // One email a post and set of (slide, problem) pairs: a redraw of the
+  // same post (an event dropped from the roundup or the pairings) with new
+  // problems is new slides James hasn't seen, so it emails again; the
+  // same problems at a slightly different size don't.
+  const pairs = [...new Set(problems.map((p) => `${p.slide}${p.kind}`))]
+    .sort()
+    .join("-");
+  // Priority skips the hourly budget, so cap these at a few a day.
+  const [sent] = await db
+    .execute<{ n: number }>(
+      sql`select count(*)::int as n from ${alertLog}
+        where key like 'social:layout:%' and key not like 'social:layout:day:%'
+          and key <> 'social:layout:broken'
+          and sent_at > now() - interval '24 hours'`,
+    )
+    .catch(() => [{ n: 0 }]);
+  if (Number(sent?.n) >= LAYOUT_ALERTS_PER_DAY) {
+    alertLater({
+      key: `social:layout:day:${pacific(new Date()).date}`,
+      subject: "Instagram: more posts the layout check flagged today",
+      text: `The layout check flagged more than ${LAYOUT_ALERTS_PER_DAY} posts code made today (the latest: ${post.kind} for ${post.slotDate}). They go out as drawn; each one's report on /admin lists the problems. So many at once usually means the check or a layout broke.`,
+      everyMinutes: 24 * 60,
+    });
+    return;
+  }
   alertLater({
-    key: `social:layout:${post.id}:${seen}`,
+    key: `social:layout:${post.id}:${pairs}`,
     subject: `Instagram ${post.kind} for ${post.slotDate}: the layout check flagged it`,
     text: [
       "Code made this post, so it goes out as drawn. The layout check saw:",
-      ...lines,
+      ...problemLines(problems),
       "",
       "Look at the slides:",
       ...previewUrls(post.id, slides),
@@ -759,7 +780,7 @@ export function layoutFlagged(
     everyMinutes: 30 * 24 * 60,
     // Never held back by the hourly budget: the post goes out regardless,
     // so this is James's only look (a budget-held alert frees its key but
-    // is never sent again).
+    // is never sent again). The day cap above bounds it instead.
     priority: true,
   });
 }
@@ -1365,7 +1386,7 @@ export async function ensureCodePost(
     report: { errors: [], warnings, cut: [] },
   });
   if (id != null)
-    layoutFlagged(
+    await layoutFlagged(
       { id, kind, slotDate: date },
       spec.slides.length,
       drawn.problems,
@@ -1454,7 +1475,7 @@ export async function ensureEventsWeek(
     },
   });
   if (id != null)
-    layoutFlagged(
+    await layoutFlagged(
       { id, kind: "events_week", slotDate: date },
       spec.slides.length,
       drawn.problems,
@@ -1620,7 +1641,8 @@ export async function pruneMashup(
     .where(and(eq(socialPosts.id, post.id), eq(socialPosts.status, "queued")))
     .returning({ id: socialPosts.id });
   expireSocial();
-  if (done.length) layoutFlagged(post, next.slides.length, drawn.problems);
+  if (done.length)
+    await layoutFlagged(post, next.slides.length, drawn.problems);
   // Not queued any more (skipped meanwhile): never publish the old one.
   return done.length
     ? `redrawn without ${dropped} changed event(s)`
@@ -1886,7 +1908,7 @@ export async function ensureMashup(
     },
   });
   if (id != null)
-    layoutFlagged(
+    await layoutFlagged(
       { id, kind: "mashup", slotDate: date },
       made.spec.slides.length,
       drawn.problems,

@@ -1,6 +1,6 @@
 import "server-only";
 import { TEASER } from "@/components/social/news-fit";
-import { layoutProblems } from "./layout-check";
+import { type LayoutProblem, layoutProblems } from "./layout-check";
 import type { PostSpec } from "./model";
 
 /**
@@ -11,8 +11,23 @@ import type { PostSpec } from "./model";
  * it stops at the first size that runs off the card. Rendering is lazy,
  * as in store.ts.
  */
-export async function drawNews(spec: PostSpec) {
+export async function drawNews(
+  spec: PostSpec,
+  {
+    measure,
+  }: {
+    /** The teaser's problems at a size (tests stub it; default: drawn). */
+    measure?: (slides: PostSpec["slides"]) => Promise<LayoutProblem[]>;
+  } = {},
+) {
   const R = await import("./render");
+  const teaserAt =
+    measure ??
+    (async (slides: PostSpec["slides"]) =>
+      layoutProblems(
+        await R.slideLayout(await R.slidePng(slides, 0, null), slides[0]),
+        "fill",
+      ).map((p) => ({ slide: 1, ...p })));
   const drawn = await R.renderChecked(spec);
   const t = spec.slides[0];
   const hollow = drawn.problems.some(
@@ -22,8 +37,8 @@ export async function drawNews(spec: PostSpec) {
   for (const size of [...TEASER.head].reverse()) {
     if (size <= (t.size ?? 0)) continue;
     const slides = [{ ...t, size }, ...spec.slides.slice(1)];
-    const m = await R.slideLayout(await R.slidePng(slides, 0, null), slides[0]);
-    const ps = layoutProblems(m, "fill");
+    const ps = await teaserAt(slides);
+    // Bigger only runs further off the card: keep the size we had.
     if (ps.some((p) => p.kind === "overflow")) break;
     if (!ps.length) {
       const next = { ...spec, slides };

@@ -1,13 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import {
-  DETAIL,
-  isStatement,
-  STATEMENT,
-  statementFit,
-  detailCopy,
-} from "@/components/social/news-fit";
+import { describe, expect, it, vi } from "vitest";
+import { DETAIL, isStatement } from "@/components/social/news-fit";
+
+const alerts = vi.hoisted(() => [] as { key: string }[]);
+vi.mock("@/lib/alerts", () => ({
+  alertLater: (a: { key: string }) => alerts.push(a),
+}));
 import { fixtureCarousel } from "@/lib/reels/__fixtures__/pairing-week";
 import { CASES, HEADLINES } from "./__fixtures__/news-cases";
 import { composeBendNews } from "./bend-news";
@@ -258,11 +257,9 @@ describe(
         for (const s of spec.slides) {
           if (s.t !== "newsdetail") continue;
           if (isStatement(s)) {
-            // The label at least 0.55 of the point.
-            expect(
-              STATEMENT.label / statementFit(detailCopy(s)).size,
-              name,
-            ).toBeGreaterThanOrEqual(0.55);
+            // The label at least 0.55 of the point (and 84 px).
+            expect(s.titleSize! / s.body!, name).toBeGreaterThanOrEqual(0.55);
+            expect(s.titleSize!, name).toBeGreaterThanOrEqual(84);
             continue;
           }
           // Points never under 44 px, headings 1.35x the points at least.
@@ -328,6 +325,68 @@ describe(
       expect(got.files).toHaveLength(spec.slides.length);
       expect(got.problems).toEqual([]);
       expect(got.checkError).toMatch(/couldn't run \(sharp fell over\)/);
+      // James hears the check is down.
+      expect(alerts.map((a) => a.key)).toContain("social:layout:broken");
+    });
+
+    it("keeps one post's detail slides within a step of each other", () => {
+      for (const [name, item] of Object.entries(CASES)) {
+        const d = composeBendNews(item, {
+          slotDate: "2026-12-14",
+        }).slides.flatMap((s) => (s.t === "newsdetail" ? [s] : []));
+        for (let i = 1; i < d.length; i++) {
+          const [a, b] = [d[i - 1], d[i]];
+          if (isStatement(a) || isStatement(b)) {
+            // A statement's point at most 1.2x the heading (or point) beside it.
+            const [st, other] = isStatement(a) ? [a, b] : [b, a];
+            const near = isStatement(other) ? other.body! : other.titleSize!;
+            expect(st.body!, name).toBeLessThanOrEqual(Math.round(near * 1.2));
+            continue;
+          }
+          const step = (x: typeof a) =>
+            (DETAIL.body as readonly number[]).indexOf(x.body!);
+          expect(Math.abs(step(a) - step(b)), name).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+
+    it("refits a teaser drawn too small: up the ladder until it passes", async () => {
+      const spec = composeBendNews(
+        { ...CASES.one_nodate, headline: "Big Sky Park gets new swings" },
+        { slotDate: "2026-12-14" },
+      );
+      spec.slides = spec.slides.slice(0, 1);
+      if (spec.slides[0].t === "newsteaser") spec.slides[0].size = 88;
+      const got = await drawNews(spec);
+      const size =
+        got.spec.slides[0].t === "newsteaser" && got.spec.slides[0].size;
+      expect(size).toBeGreaterThan(88);
+      expect(got.problems).toEqual([]);
+    });
+
+    it("stops the refit at the first size that runs off the card", async () => {
+      const spec = composeBendNews(
+        { ...CASES.one_short, headline: "Pool closes" },
+        { slotDate: "2026-12-14" },
+      );
+      spec.slides = spec.slides.slice(0, 1);
+      if (spec.slides[0].t === "newsteaser") spec.slides[0].size = 88;
+      const tried: number[] = [];
+      const got = await drawNews(spec, {
+        measure: async (slides) => {
+          const size = slides[0].t === "newsteaser" ? slides[0].size! : 0;
+          tried.push(size);
+          return size >= 112
+            ? [{ slide: 1, kind: "overflow", text: "off" }]
+            : [{ slide: 1, kind: "hollow", text: "hollow" }];
+        },
+      });
+      // 96 and 104 still hollow, 112 runs off: it stops there, as drawn.
+      expect(tried).toEqual([96, 104, 112]);
+      expect(
+        got.spec.slides[0].t === "newsteaser" && got.spec.slides[0].size,
+      ).toBe(88);
+      expect(got.problems.map((p) => p.kind)).toContain("hollow");
     });
 
     it("draws the park pairings carousel cleanly", async () => {

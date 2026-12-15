@@ -1327,13 +1327,32 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
         /layout check flagged/.test(a.subject),
     );
     expect(told).toHaveLength(1);
-    expect(told[0].key).toMatch(
-      new RegExp(`^social:layout:${row.id}:[0-9a-f]{12}$`),
-    );
+    // Keyed by post and (slide, problem) pairs, never by the percentages.
+    expect(told[0].key).toBe(`social:layout:${row.id}:1hollow`);
     expect(told[0].text).toMatch(new RegExp(`/social/${row.id}/1\\.png\\?k=`));
     expect(told[0].text).toContain("stop the post on /admin");
     return row.id as number;
   }
+
+  it("flagged-post emails stop at 3 a day; then one note says more were flagged", async () => {
+    await sendIssue();
+    await q(`insert into alert_log (key, sent_at, suppressed) values
+      ('social:layout:901:1hollow', now(), 0),
+      ('social:layout:902:2thin', now(), 0),
+      ('social:layout:903:1overflow', now() - interval '2 hours', 0)`);
+    layoutNext = FLAGGED;
+    expect(
+      await store.ensureCodePost("teaser", new Date("2026-11-26T15:30:00Z")),
+    ).toMatch(/^made/);
+    const [row] = await q(
+      `select status from social_posts where kind = 'teaser'`,
+    );
+    expect(row.status).toBe("queued");
+    expect(alerts.map((a) => a.key)).toEqual([
+      expect.stringMatching(/^social:layout:day:\d{4}-\d\d-\d\d$/),
+    ]);
+    await q(`delete from alert_log where key like 'social:layout:%'`);
+  });
 
   it("Thursday's teaser and Friday's Story still go when the layout check flags them; James gets one email each", async () => {
     await sendIssue();

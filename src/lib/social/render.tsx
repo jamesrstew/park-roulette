@@ -471,6 +471,15 @@ export async function renderChecked(
     return { files, problems: await check(spec.slides, pngs) };
   } catch (e) {
     console.error("[social] layout check failed", (e as Error)?.message);
+    // Never the post's fault, but James hears the check is down (once a
+    // day). Imported here: scripts that draw slides have no database.
+    const { alertLater } = await import("@/lib/alerts");
+    alertLater({
+      key: "social:layout:broken",
+      subject: "Instagram: the layout check is broken",
+      text: `The layout check threw (${(e as Error)?.message ?? e}), so posts go out with their slides unchecked until it's fixed (src/lib/social/layout-check.ts, render.tsx renderChecked).`,
+      everyMinutes: 24 * 60,
+    });
     return {
       files,
       problems: [],

@@ -4,10 +4,15 @@ import { monthDay, shortDate } from "@/lib/events/model";
 import { addDays, daysBetween } from "@/lib/news/time";
 import { blockedLink, normalizeText, quoteHasPrice } from "@/lib/news/validate";
 import {
+  DETAIL,
   detailFits,
   detailSizes,
+  detailStep,
+  isStatement,
   ONE_SLIDE_BODY,
   sourceLine,
+  statementFit,
+  statementLabel,
   teaserFit,
 } from "@/components/social/news-fit";
 import type { NewsFacts, NewsItem, NewsWhen } from "./bend-news-types";
@@ -1039,6 +1044,45 @@ const MONTH_DAY_ANY = new RegExp(
 );
 
 /**
+ * Each detail slide's type: as big as its own copy allows (a split slide
+ * with two short points isn't held to its fuller neighbor's size), but
+ * one post keeps one voice: a list slide is at most one ladder step
+ * bigger than a list beside it, and a statement's point at most 1.2x the
+ * heading (or point) beside it. The room a cap leaves goes under the
+ * points (NewsSlides.tsx). A statement's `body` is its point's size, its
+ * `titleSize` its label's.
+ */
+export function detailTypes(
+  copies: readonly Parameters<typeof detailSizes>[0][number][],
+): { title: number; body: number }[] {
+  const own = copies.map((c) =>
+    isStatement(c)
+      ? { statement: true, step: 0, size: statementFit(c).size }
+      : { statement: false, step: detailStep(c), size: 0 },
+  );
+  // Twice: a cap can pass along a row of three.
+  for (let pass = 0; pass < 2; pass++)
+    own.forEach((o, i) => {
+      for (const n of [own[i - 1], own[i + 1]]) {
+        if (!n) continue;
+        if (!o.statement && !n.statement) o.step = Math.max(o.step, n.step - 1);
+        if (o.statement) {
+          const near = n.statement ? n.size : DETAIL.title[n.step];
+          o.size = Math.min(
+            o.size,
+            statementFit(copies[i], Math.round(near * 1.2)).size,
+          );
+        }
+      }
+    });
+  return own.map((o) =>
+    o.statement
+      ? { title: statementLabel(o.size), body: o.size }
+      : { title: DETAIL.title[o.step], body: DETAIL.body[o.step] },
+  );
+}
+
+/**
  * The carousel: the teaser (slide 1), the detail slide (two when the
  * points don't fit one), the close. `backups` ride along in the facts
  * for the Monday re-check.
@@ -1099,9 +1143,7 @@ export function composeBendNews(
       ? shown.map((d) => [d])
       : [shown];
   const copies = groups.map((g, i) => copy(g, i === groups.length - 1));
-  // Each slide sets its own type, as big as its own copy allows (a split
-  // slide with two short points isn't held to its fuller neighbor's size;
-  // the headings sit at one place on every slide instead).
+  const sizes = detailTypes(copies);
   const details: SlideSpec[] = groups.map((g, i) => ({
     t: "newsdetail",
     n: i + 1,
@@ -1112,8 +1154,8 @@ export function composeBendNews(
     town: story.town,
     source: named,
     ...(checked ? { checked } : {}),
-    titleSize: detailSizes([copies[i]]).title,
-    body: detailSizes([copies[i]]).body,
+    titleSize: sizes[i].title,
+    body: sizes[i].body,
     icon: topic?.icon ?? "heads_up",
   }));
   const close: SlideSpec = {

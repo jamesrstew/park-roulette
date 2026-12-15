@@ -30,6 +30,7 @@ import {
   sourceLine,
   STATEMENT,
   statementFit,
+  statementLabel,
   TEASER,
   teaserFit,
   teaserFoot,
@@ -487,15 +488,13 @@ function StatementSlide({
   color: string;
 }) {
   const sec = s.sections[0];
-  const fit = statementFit(detailCopy(s));
+  // The point's size as composed (capped beside its neighbors), else its fit.
+  const fit = { size: s.body ?? statementFit(detailCopy(s)).size };
+  const label = statementLabel(fit.size);
   return (
     <Frame page={page} color={color} story={story}>
-      <WholeWords
-        text={sec.title}
-        size={STATEMENT.label}
-        lineHeight={DETAIL.titleLine}
-      />
-      <HeadScribble text={sec.title} size={STATEMENT.label} color={color} />
+      <WholeWords text={sec.title} size={label} lineHeight={DETAIL.titleLine} />
+      <HeadScribble text={sec.title} size={label} color={color} />
       <Gap min={SPACE.m} />
       <WholeWords
         text={sec.points[0]}
@@ -564,10 +563,12 @@ export function NewsDetailSlide({
     );
     // Under the first heading, the room splits above the points and below
     // them; between points it grows a little.
+    // The room left (a slide capped beside a fuller neighbor has some)
+    // spreads evenly under the heading, between the points and above the
+    // chips, which sit at the foot; with no chips, below the points too.
     if (!k) blocks.push(<Gap key="top" min={SPACE.s} />);
     sec.points.forEach((p, i) => {
-      if (i || k)
-        blocks.push(<Gap key={`g${k}-${i}`} min={SPACE.s} max={SPACE.xl} />);
+      if (i || k) blocks.push(<Gap key={`g${k}-${i}`} min={SPACE.s} />);
       blocks.push(
         <div
           key={`p${k}-${i}`}
@@ -601,9 +602,8 @@ export function NewsDetailSlide({
       {blocks}
       {/* The chips stand apart from the points (no fragment: Satori lays
           a fragment's children out in a row). */}
-      {s.chips ? <Gap min={SPACE.xl} max={SPACE.xl * 2} /> : null}
-      {s.chips ? <DetailFoot s={s} color={color} /> : null}
-      <Gap />
+      {s.chips ? <Gap min={SPACE.xl} /> : null}
+      {s.chips ? <DetailFoot s={s} color={color} /> : <Gap />}
     </Frame>
   );
 }
