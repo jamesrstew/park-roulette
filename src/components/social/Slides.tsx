@@ -279,11 +279,7 @@ export function Frame({
 }: {
   children: ReactNode;
   page?: { n: number; of: number };
-  /**
-   * The slide's crayon. It once drew a stripe down the card's left edge;
-   * James, December 15, 2026: "Remove them from all future posts." Kept
-   * so every caller still says its color (unused by the frame).
-   */
+  /** The slide's crayon: unused (the edge stripe is gone); kept for callers. */
   color?: string;
   story?: boolean;
 }) {

@@ -295,14 +295,13 @@ const STORY_SAFE = 250;
 
 /**
  * A feed slide's content re-laid out for a 9:16 Story frame: the same
- * paper card (no crayon stripe since December 15, 2026), with every word
- * between the safe bands.
+ * paper card, with every word between the safe bands.
  */
 function StoryFrame({
   children,
 }: {
   children: ReactNode;
-  /** The slide's crayon (its stripe is gone; kept so callers still say it). */
+  /** The slide's crayon: unused (the edge stripe is gone); kept for callers. */
   color?: string;
 }) {
   return (
