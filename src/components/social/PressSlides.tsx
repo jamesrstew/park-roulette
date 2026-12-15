@@ -295,14 +295,15 @@ const STORY_SAFE = 250;
 
 /**
  * A feed slide's content re-laid out for a 9:16 Story frame: the same
- * paper card and crayon stripe, with every word between the safe bands.
+ * paper card (no crayon stripe since December 15, 2026), with every word
+ * between the safe bands.
  */
 function StoryFrame({
   children,
-  color,
 }: {
   children: ReactNode;
-  color: string;
+  /** The slide's crayon (its stripe is gone; kept so callers still say it). */
+  color?: string;
 }) {
   return (
     <div
@@ -328,18 +329,6 @@ function StoryFrame({
           borderRadius: "46px 20px 52px 18px",
           background: CARD,
           boxShadow: `12px 14px 0 ${INK}`,
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          left: 34,
-          top: STORY_SAFE + 30,
-          width: 14,
-          height: 260,
-          background: color,
-          borderRadius: 8,
-          display: "flex",
         }}
       />
       <div
