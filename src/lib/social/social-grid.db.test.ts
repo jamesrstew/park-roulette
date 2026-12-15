@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LayoutProblem } from "./layout-check";
 
 /**
  * The link-in-bio grid (/social) against a real (local) Postgres: what the
@@ -12,22 +13,34 @@ vi.mock("@/lib/alerts", () => ({
   alertLater: () => {},
   sendAlert: async () => {},
 }));
-vi.mock("./render", () => ({
-  photosFor: async () => [],
-  renderPost: async (spec: { slides: unknown[] }) =>
-    spec.slides.map((_, i) => ({
-      bytes: Buffer.from(String(i)),
-      file: {
-        sha: `d${i}`.repeat(32),
-        ext: "jpg",
-        role: "slide",
-        width: 1080,
-        height: 1350,
-        alt: `crayon ${i + 1}`,
-      },
-    })),
-  storeMedia: async (files: { file: unknown }[]) => files.map((f) => f.file),
-}));
+/** The stub layout check: clean (the grid never draws a flagged post). */
+const layoutNext: (spec: { slides: unknown[] }) => LayoutProblem[] = () => [];
+vi.mock("./render", () => {
+  const R = {
+    photosFor: async () => [],
+    renderPost: async (spec: { slides: unknown[] }) =>
+      spec.slides.map((_, i) => ({
+        bytes: Buffer.from(String(i)),
+        file: {
+          sha: `d${i}`.repeat(32),
+          ext: "jpg",
+          role: "slide",
+          width: 1080,
+          height: 1350,
+          alt: `crayon ${i + 1}`,
+        },
+      })),
+    storeMedia: async (files: { file: unknown }[]) => files.map((f) => f.file),
+  };
+  return {
+    ...R,
+    // The layout check: what a test sets in layoutNext (else clean).
+    renderChecked: async (spec: { slides: unknown[] }) => ({
+      files: await R.renderPost(spec),
+      problems: layoutNext(spec),
+    }),
+  };
+});
 
 const PHOTO = {
   src: "https://www.bendparksandrec.org/wp-content/uploads/2015/05/Larkspur-2-1024x685.jpg",

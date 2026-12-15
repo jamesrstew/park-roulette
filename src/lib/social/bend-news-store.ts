@@ -47,7 +47,10 @@ import { HASHTAGS, type PostSpec, slotFor } from "./model";
 import { mainPage } from "./news-page";
 import { expireSocial } from "./public";
 import { bendNewsState } from "./settings";
+import { drawNews } from "./news-draw";
 import { upsertPost } from "./store";
+import { layoutErrors, problemLines } from "./layout-check";
+import type { Rendered } from "./render";
 import { venueHosts } from "./validate";
 import { NEWS_PIN_DAYS } from "./links";
 
@@ -312,6 +315,58 @@ function previewUrls(id: number, n: number): string[] {
 }
 
 /**
+ * The layout check on a hand-in. Each backup is drawn as the gate would
+ * draw it if the story stopped holding: one whose slides fail is dropped
+ * with a warning (as validation drops a backup whose facts fail), never
+ * the hand-in. Then the story's own post is drawn (its teaser refit when
+ * hollow): its problems are errors that name the slide and what to
+ * change. The spec comes back as drawn (without dropped backups, its
+ * teaser at the refit size).
+ */
+async function newsLayout(
+  spec: PostSpec,
+  slotDate: string,
+  hashtags: readonly string[],
+): Promise<{
+  spec: PostSpec;
+  files: Rendered[];
+  errors: string[];
+  warnings: string[];
+}> {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const items = spec.facts.news?.items ?? [];
+  const kept: NewsItem[] = [];
+  for (const [j, it] of items.slice(1).entries()) {
+    // Drawn as the gate draws it (bendNewsGate: composeBendNews(it, {...,
+    // backups: items.slice(i + 1)})): its backups change only the facts
+    // and caption, never a slide, so `backups: []` draws the same slides.
+    const b = composeBendNews(it, { slotDate, hashtags, backups: [] });
+    const bad = specProblems(b);
+    const why = bad.length
+      ? bad
+      : layoutErrors(b.slides, (await drawNews(b)).problems);
+    if (why.length)
+      warnings.push(
+        `backups[${j}] dropped: its slides fail the layout check. ${why.join(" ")}`,
+      );
+    else kept.push(it);
+  }
+  const story =
+    kept.length < items.length - 1
+      ? composeBendNews(items[0], { slotDate, hashtags, backups: kept })
+      : spec;
+  const drawn = await drawNews(story);
+  errors.push(
+    ...layoutErrors(drawn.spec.slides, drawn.problems).map(
+      (e) => `Story: ${e}`,
+    ),
+  );
+  if (drawn.checkError) warnings.push(drawn.checkError);
+  return { spec: drawn.spec, files: drawn.files, errors, warnings };
+}
+
+/**
  * Check a hand-in (store: false) or check, draw and queue it. Answers
  * the HTTP status with the body: 400 malformed, 409 off, the wrong week
  * or too late, 503 when the switch can't be read, 422 failed checks, 200.
@@ -370,8 +425,20 @@ export async function handleNewsDraft(
     { slotDate, publishAt, checkDay: pacific(now).date },
     deps ?? (await newsDeps(slotDate, now)),
   );
-  if (!r.ok || !r.spec || !store)
+  if (!r.ok || !r.spec)
     return { status: r.ok ? 200 : 422, body: { ...r, stored: false } };
+  // Drawn and layout-checked, the story and every backup as the gate
+  // would draw it, also when only checking: a hand-in that passes the
+  // check passes for real.
+  const R = await render();
+  const layout = await newsLayout(r.spec, slotDate, draft.hashtags);
+  r.spec = layout.spec;
+  r.warnings.push(...layout.warnings);
+  if (layout.errors.length) {
+    r.errors.push(...layout.errors);
+    return { status: 422, body: { ...r, ok: false, stored: false } };
+  }
+  if (!store) return { status: 200, body: { ...r, stored: false } };
   // A hand-in never brings back a story James refused this week.
   const kept = await keepRefusals(r.spec, slotDate, draft.hashtags);
   if (!kept)
@@ -384,9 +451,17 @@ export async function handleNewsDraft(
           "James said don't post every one of these stories this week (the preview's veto). Pick others, or stop.",
       },
     };
-  r.spec = kept;
-  const R = await render();
-  const media = await R.storeMedia(await R.renderPost(r.spec));
+  // keepRefusals keeps the drawn slides when the story still leads (the
+  // same slides array), so the files drawn above are stored. A veto that
+  // made a backup the lead recomposed it: that backup passed the check
+  // above (or was dropped), so it's drawn again here, teaser refit and
+  // all; its problems can only be none, and nothing is refused for them.
+  const lead =
+    kept.slides === r.spec.slides
+      ? { spec: kept, files: layout.files }
+      : await drawNews(kept);
+  r.spec = lead.spec;
+  const media = await R.storeMedia(lead.files);
   const id = await upsertPost({
     kind: "bend_news",
     slotDate,
@@ -492,8 +567,14 @@ export async function bendNewsGate(
   const day =
     pacific(now).date > post.slotDate ? pacific(now).date : post.slotDate;
   const why: string[] = [];
-  let pick: NewsItem | null = null;
-  let at = -1;
+  let pick: {
+    item: NewsItem;
+    at: number;
+    spec: PostSpec;
+    files: Rendered[];
+  } | null = null;
+  const body = BendNewsDraft.safeParse(post.body);
+  const R = await render();
   // Every refusal for this Monday, in any hand-in (belt and braces for a
   // veto that landed while this row was stored).
   const refusedNow = await refusedFor(post.slotDate);
@@ -530,14 +611,36 @@ export async function bendNewsGate(
       anyTown: anyTown(it.source.url),
       sameSource: (u) => sourceFor(u, venueSites())?.name === name,
     });
-    if (!bad) {
-      pick = it;
-      at = i;
-      break;
+    if (bad) {
+      why.push(`${i ? `Backup ${i}` : "The story"} (${it.headline}): ${bad}`);
+      continue;
     }
-    why.push(`${i ? `Backup ${i}` : "The story"} (${it.headline}): ${bad}`);
+    // The story as stored passed the layout check at hand-in.
+    if (i === 0) return null;
+    // A backup is drawn now: one that fails a check (its copy too long,
+    // or its slides hollow) gives way to the next.
+    const next = composeBendNews(it, {
+      slotDate: post.slotDate,
+      hashtags: body.success ? body.data.hashtags : [...HASHTAGS],
+      backups: items.slice(i + 1),
+    });
+    const problems = specProblems(next);
+    if (problems.length) {
+      why.push(
+        `Backup ${i} (${it.headline}): its redraw failed a check: ${problems.join(" ")}`,
+      );
+      continue;
+    }
+    const drawn = await drawNews(next);
+    if (drawn.problems.length) {
+      why.push(
+        `Backup ${i} (${it.headline}): its slides failed the layout check: ${problemLines(drawn.problems).join(" ")}`,
+      );
+      continue;
+    }
+    pick = { item: it, at: i, spec: drawn.spec, files: drawn.files };
+    break;
   }
-  if (at === 0) return null;
   if (!pick) {
     await skipPost(
       post,
@@ -545,19 +648,8 @@ export async function bendNewsGate(
     );
     return "skipped (the story changed)";
   }
-  const body = BendNewsDraft.safeParse(post.body);
-  const next = composeBendNews(pick, {
-    slotDate: post.slotDate,
-    hashtags: body.success ? body.data.hashtags : [...HASHTAGS],
-    backups: items.slice(at + 1),
-  });
-  const problems = specProblems(next);
-  if (problems.length) {
-    await skipPost(post, `The redraw failed a check: ${problems.join(" ")}`);
-    return "skipped (redraw failed)";
-  }
-  const R = await render();
-  const media = await R.storeMedia(await R.renderPost(next));
+  const { at, spec: next } = pick;
+  const media = await R.storeMedia(pick.files);
   const done = await db
     .update(socialPosts)
     .set({
@@ -585,7 +677,7 @@ export async function bendNewsGate(
     tell(
       post,
       "redrawn",
-      `The story no longer held, so backup ${at} ("${pick.headline}") goes out instead. ${why.join(" ")}`,
+      `The story no longer held, so backup ${at} ("${pick.item.headline}") goes out instead. ${why.join(" ")}`,
     );
   return done.length ? `redrawn with backup ${at}` : "no longer queued";
 }

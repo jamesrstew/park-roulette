@@ -4,9 +4,15 @@ import { monthDay, shortDate } from "@/lib/events/model";
 import { addDays, daysBetween } from "@/lib/news/time";
 import { blockedLink, normalizeText, quoteHasPrice } from "@/lib/news/validate";
 import {
+  DETAIL,
   detailFits,
   detailSizes,
+  detailStep,
+  isStatement,
+  ONE_SLIDE_BODY,
   sourceLine,
+  statementFit,
+  statementLabel,
   teaserFit,
 } from "@/components/social/news-fit";
 import type { NewsFacts, NewsItem, NewsWhen } from "./bend-news-types";
@@ -1038,6 +1044,45 @@ const MONTH_DAY_ANY = new RegExp(
 );
 
 /**
+ * Each detail slide's type: as big as its own copy allows (a split slide
+ * with two short points isn't held to its fuller neighbor's size), but
+ * one post keeps one voice: a list slide is at most one ladder step
+ * bigger than a list beside it, and a statement's point at most 1.2x the
+ * heading (or point) beside it. The room a cap leaves goes under the
+ * points (NewsSlides.tsx). A statement's `body` is its point's size, its
+ * `titleSize` its label's.
+ */
+export function detailTypes(
+  copies: readonly Parameters<typeof detailSizes>[0][number][],
+): { title: number; body: number }[] {
+  const own = copies.map((c) =>
+    isStatement(c)
+      ? { statement: true, step: 0, size: statementFit(c).size }
+      : { statement: false, step: detailStep(c), size: 0 },
+  );
+  // Twice: a cap can pass along a row of three.
+  for (let pass = 0; pass < 2; pass++)
+    own.forEach((o, i) => {
+      for (const n of [own[i - 1], own[i + 1]]) {
+        if (!n) continue;
+        if (!o.statement && !n.statement) o.step = Math.max(o.step, n.step - 1);
+        if (o.statement) {
+          const near = n.statement ? n.size : DETAIL.title[n.step];
+          o.size = Math.min(
+            o.size,
+            statementFit(copies[i], Math.round(near * 1.2)).size,
+          );
+        }
+      }
+    });
+  return own.map((o) =>
+    o.statement
+      ? { title: statementLabel(o.size), body: o.size }
+      : { title: DETAIL.title[o.step], body: DETAIL.body[o.step] },
+  );
+}
+
+/**
  * The carousel: the teaser (slide 1), the detail slide (two when the
  * points don't fit one), the close. `backups` ride along in the facts
  * for the Monday re-check.
@@ -1056,17 +1101,18 @@ export function composeBendNews(
 ): PostSpec {
   const title = newsTitle(story.town);
   const topic = NEWS_TOPICS[story.topic as NewsTopic];
+  // A short verb keeps slide 1's chip big ("Opens Tue, Dec 8 · 6 am").
+  const when = whenLabel(story.when, slotDate, story.topic, true);
   const teaser: SlideSpec = {
     t: "newsteaser",
     title,
     headline: story.headline,
     topic: topic?.label ?? "News",
     icon: topic?.icon ?? "heads_up",
-    // A short verb keeps slide 1's chip big ("Opens Tue, Dec 8 · 6 am").
-    when: whenLabel(story.when, slotDate, story.topic, true),
+    when,
     town: story.town,
     isNew: story.isNew,
-    size: teaserFit(title, story.headline).size,
+    size: teaserFit(title, story.headline, when).size,
   };
   const checked = story.whenLabel ? undefined : checkedLabel(slotDate);
   const named = sourceName(story.source.name);
@@ -1084,16 +1130,20 @@ export function composeBendNews(
     source,
     chips,
   });
-  // One detail slide when the points fit it; else one per section, with
-  // the chips and the source once, on the last.
+  // One detail slide when the points fit it in big enough type; else one
+  // per section (split at the heading), with the chips and the source
+  // once, on the last.
   const total = shown.reduce((n, d) => n + d.points.length, 0);
+  const together = copy(shown, true);
   const groups =
     shown.length > 1 &&
-    (total > ONE_SLIDE_POINTS || !detailFits(copy(shown, true)))
+    (total > ONE_SLIDE_POINTS ||
+      !detailFits(together) ||
+      detailSizes([together]).body < ONE_SLIDE_BODY)
       ? shown.map((d) => [d])
       : [shown];
   const copies = groups.map((g, i) => copy(g, i === groups.length - 1));
-  const sizes = detailSizes(copies);
+  const sizes = detailTypes(copies);
   const details: SlideSpec[] = groups.map((g, i) => ({
     t: "newsdetail",
     n: i + 1,
@@ -1104,8 +1154,9 @@ export function composeBendNews(
     town: story.town,
     source: named,
     ...(checked ? { checked } : {}),
-    titleSize: sizes.title,
-    body: sizes.body,
+    titleSize: sizes[i].title,
+    body: sizes[i].body,
+    icon: topic?.icon ?? "heads_up",
   }));
   const close: SlideSpec = {
     t: "newsclose",
@@ -1707,7 +1758,7 @@ export async function validateBendNews(
 export function specProblems(spec: PostSpec): string[] {
   const out: string[] = [];
   for (const s of spec.slides) {
-    if (s.t === "newsteaser" && !teaserFit(s.title, s.headline).fits)
+    if (s.t === "newsteaser" && !teaserFit(s.title, s.headline, s.when).fits)
       out.push(`"${s.headline}": too long for the teaser; say it shorter.`);
     if (
       s.t === "newsdetail" &&
@@ -1737,7 +1788,7 @@ export function newsRules() {
     story: `Exactly one story a post: the week's best Bend family news, or a county- or region-wide story that includes Bend. A story in another single town (Redmond, Sisters...) only when no Bend or region-wide story holds: then it may lead (under the "Bend-area family news" masthead), and as a backup it always comes after every Bend and region-wide one. Add up to ${BACKUPS_MAX} backups, best first: if the story no longer holds Monday morning, code posts the first backup that does.`,
     headline: `The teaser's hero, our words: the thing and what to do or what's at stake, ${HEADLINE_WORDS_MAX} words and ${HEADLINE_MAX} characters at most ("BPRD winter sign-ups open", with the chip "Opens Tue, Dec 8 · 6 am" under it). No period, never "breaking", "just in" or "update", at most one "!" in the post. No date, day or time: the date chip right under it carries those (and the caption adds them). Never "Tuesday" or "next week" either (the post is pinned for a week). Another town's story names the town ("Redmond's Hub pool closes for repairs"). Every day, time and number in it must be backed by your quotes.`,
     what: `What it means for a family, 1 or 2 sentences, ${WHAT_MAX} characters, ${SENTENCE_MAX_WORDS} words a sentence at most (the caption's second line).`,
-    details: `1 or 2 sections, each a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, what to do ("Sign-ups open at 6 am on Tuesday, Dec 8"). Up to ${ONE_SLIDE_POINTS} points together share one slide.`,
+    details: `1 or 2 sections, each a heading (${DETAIL_TITLE_MAX} characters) and 1 to ${POINTS_MAX} points (${POINT_MAX} characters each): who it's for, what, when, where, how much, what to do ("Sign-ups open at 6 am on Tuesday, Dec 8"). Two sections share one slide only when their points (${ONE_SLIDE_POINTS} at most) still set at ${ONE_SLIDE_BODY} px or more; otherwise each gets its own slide. A heading is a full label ("What to know", never "Know"): a section with one point shows its heading as the label over one big statement.`,
     claims:
       'Every date or weekday in your words is the story\'s or printed in a quote, and a weekday beside a date is that date\'s own. Dates are words ("Dec 9"), never "12/9", "tomorrow", "this weekend", "next Tuesday" or "the 9th". Every clock time is printed, to the minute and a.m. or p.m., in the sentence or listing line that gives the story\'s date (an as_of story: its dated line). Every hour you write carries its own a.m. or p.m., or is noon or midnight ("9 a.m. to 2 p.m.", "10 a.m. to noon"; never "9 to 2", "6-8 pm" or "6 pm to 10"). Every day in a run of yours ("Dec 12 and 19", "Dec 14-16") is printed, and a range of yours is a range the page prints, first and last day alike. A time range\'s two ends, and a time with what it\'s for (doors, the show, sign-ups, skating, swimming), come from one piece of the dated line. Open or closed on a date is what the page says for that date, and a closure\'s start and end are printed in one quote sentence. A price\'s condition ("with a paying adult", "with paid admission", members, residents, pass holders, a donation) is in your words too. A day the page lists with hours is open. A price or "free" is printed in one quote sentence for the same people or thing named on either side of it (kids, adults, rentals, admission, lessons), each group its own, and kids with the ages the page gives ("Children under 3 are free" backs "Kids under 3 skate free", never "Kids skate free"). Every age you give ("ages 6-12", "under 3") is an age a quote gives. Every other number is printed in one quote sentence with the thing it counts ("500 spots"). "Bucks", "half price" and "percent off" only when printed. "Every Tuesday", "weekly" and "daily" only when a quote says so. A place you name with a date is printed with that date in one quote sentence. Numbers are digits, never words.',
     names:

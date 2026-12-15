@@ -16,16 +16,24 @@ import { CRAYONS } from "@/lib/crayons";
 import type { NewsSlideSpec } from "@/lib/social/bend-news-types";
 import { CONTENT, SPACE, textWidth } from "./fit";
 import {
+  CLOSE,
+  closeFit,
   DETAIL,
+  detailCopy,
   detailSizes,
+  isStatement,
   mastheadRest,
   mastheadRestSize,
   newsWords,
   justInWidth,
   teaserChipSize,
   sourceLine,
+  STATEMENT,
+  statementFit,
+  statementLabel,
   TEASER,
   teaserFit,
+  teaserFoot,
 } from "./news-fit";
 import {
   CARD,
@@ -101,6 +109,7 @@ function WholeWords({
   max = CONTENT.width,
   balance = true,
   center = false,
+  glueLast = false,
 }: {
   text: string;
   size: number;
@@ -110,11 +119,19 @@ function WholeWords({
   balance?: boolean;
   /** Center each line (the close's words). */
   center?: boolean;
+  /** Keep the last two words together (a headline: no word alone below). */
+  glueLast?: boolean;
 }) {
-  // A date ("Dec 14") and a time ("6 am") stay on one line.
-  const words = newsWords(text).map((w) => w.replace(/\u00a0/g, " "));
+  // A date ("Dec 14") and a time ("6 am") stay on one line, and each
+  // piece is one nowrap item.
+  const words = newsWords(
+    text,
+    glueLast ? { size, width: max } : undefined,
+  ).map((w) => w.replace(/\u00a0/g, " "));
   const gap = Math.round(size * 0.24);
-  const widths = words.map((w) => textWidth(w, size, 1));
+  // The fit's own widths (fit.ts textWidth, a little generous), so the box
+  // keeps the number of lines the fit counted: no word left alone below.
+  const widths = words.map((w) => textWidth(w, size));
   const linesAt = (box: number) => {
     let n = 1;
     let x = 0;
@@ -287,7 +304,7 @@ export function NewsTeaserSlide({
   page,
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsteaser" }> }) {
-  const size = s.size ?? teaserFit(s.title, s.headline).size;
+  const size = s.size ?? teaserFit(s.title, s.headline, s.when).size;
   // "Just in" sits beside the date chip when both stay big; else it takes
   // the icon's corner. Either way the stamp replaces the doodle.
   const stampRoom = justInWidth(50) + SPACE.m;
@@ -314,7 +331,10 @@ export function NewsTeaserSlide({
           text={s.headline}
           size={size}
           lineHeight={TEASER.headLine}
+          // Wrapped as the fit wrapped it (news-fit.ts teaserFit): the last
+          // two words together, no short word alone on a line.
           balance={false}
+          glueLast
         />
         <Gap min={SPACE.l} />
         <div
@@ -324,7 +344,7 @@ export function NewsTeaserSlide({
             justifyContent: "flex-end",
             gap: SPACE.m,
             flexShrink: 0,
-            height: TEASER.foot,
+            height: teaserFoot(s.when),
           }}
         >
           {beside ? (
@@ -386,133 +406,204 @@ export function NewsTeaserSlide({
 
 const DETAIL_CRAYONS = [CRAYONS.blue, CRAYONS.green, CRAYONS.purple];
 
+/** A heading's crayon underline, about as long as its last line. */
+function HeadScribble({
+  text,
+  size,
+  color,
+}: {
+  text: string;
+  size: number;
+  color: string;
+}) {
+  return (
+    <div style={{ display: "flex", marginTop: 4, flexShrink: 0 }}>
+      <Scribble
+        width={Math.round(
+          Math.max(
+            180,
+            Math.min(480, 0.6 * Math.min(textWidth(text, size), CONTENT.width)),
+          ),
+        )}
+        color={color}
+      />
+    </div>
+  );
+}
+
+/** The date and town chips and the source line (the last detail slide). */
+function DetailFoot({
+  s,
+  color,
+  width = CONTENT.width,
+}: {
+  s: Extract<NewsSlideSpec, { t: "newsdetail" }>;
+  color: string;
+  width?: number;
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        flexShrink: 0,
+        width,
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", gap: SPACE.s }}>
+        {s.when ? (
+          <NewsChip icon="calendar" text={s.when} fill={tint(color, 0.22)} />
+        ) : null}
+        <NewsChip icon="pin" text={s.town} fill={CARD} />
+      </div>
+      <div
+        style={{
+          display: "flex",
+          marginTop: SPACE.s,
+          fontSize: DETAIL.source,
+          lineHeight: DETAIL.sourceLine,
+          color: SOFT,
+          // A long site name breaks rather than running off the card.
+          wordBreak: "break-word",
+        }}
+      >
+        {sourceLine(s.source, s.checked)}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One point: a single big statement. The heading sits at the top as its
+ * label, the point big across the card with no bullet, and at the foot
+ * the chips and source with the story's doodle in its corner beside them.
+ */
+function StatementSlide({
+  s,
+  page,
+  story,
+  color,
+}: Where & {
+  s: Extract<NewsSlideSpec, { t: "newsdetail" }>;
+  color: string;
+}) {
+  const sec = s.sections[0];
+  // The point's size as composed (capped beside its neighbors), else its fit.
+  const fit = { size: s.body ?? statementFit(detailCopy(s)).size };
+  const label = statementLabel(fit.size);
+  return (
+    <Frame page={page} color={color} story={story}>
+      <WholeWords text={sec.title} size={label} lineHeight={DETAIL.titleLine} />
+      <HeadScribble text={sec.title} size={label} color={color} />
+      <Gap min={SPACE.m} />
+      <WholeWords
+        text={sec.points[0]}
+        size={fit.size}
+        lineHeight={STATEMENT.line}
+        balance={false}
+        glueLast
+      />
+      <Gap min={SPACE.l} />
+      {s.chips || s.icon ? (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-between",
+            flexShrink: 0,
+          }}
+        >
+          {s.chips ? (
+            <DetailFoot s={s} color={color} width={STATEMENT.foot} />
+          ) : (
+            <div style={{ display: "flex" }} />
+          )}
+          {s.icon ? (
+            <div style={{ display: "flex", transform: "rotate(-6deg)" }}>
+              <Icon name={s.icon} size={STATEMENT.doodle} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </Frame>
+  );
+}
+
 export function NewsDetailSlide({
   s,
   page,
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsdetail" }> }) {
   const color = DETAIL_CRAYONS[(s.n - 1) % DETAIL_CRAYONS.length];
-  const sparse = s.sections.length === 1 && s.sections[0].points.length <= 2;
+  if (isStatement(s))
+    return <StatementSlide s={s} page={page} story={story} color={color} />;
   const fit =
     s.titleSize && s.body
       ? { title: s.titleSize, body: s.body }
-      : detailSizes([
-          {
-            sections: s.sections,
-            when: s.when,
-            town: s.town,
-            source: sourceLine(s.source, s.checked),
-            chips: s.chips,
-          },
-        ]);
-  return (
-    <Frame page={page} color={color} story={story}>
-      {/* Top-aligned, unless it's sparse (one or two points): then centered. */}
-      {sparse ? <Gap /> : null}
-      <div style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
-        {s.sections.map((sec, k) => (
+      : detailSizes([detailCopy(s)]);
+  // One rule on every list slide: the first heading pinned to the top (it
+  // sits at the same place on every slide), the type as big as the slide
+  // allows (news-fit.ts), and the points spread a little and centered in
+  // the room under the heading.
+  const blocks: ReactNode[] = [];
+  s.sections.forEach((sec, k) => {
+    if (k) blocks.push(<Gap key={`s${k}`} min={SPACE.l} max={SPACE.xl} />);
+    blocks.push(
+      <div
+        key={`h${k}`}
+        style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}
+      >
+        <WholeWords
+          text={sec.title}
+          size={fit.title}
+          lineHeight={DETAIL.titleLine}
+        />
+        <HeadScribble text={sec.title} size={fit.title} color={color} />
+      </div>,
+    );
+    // Under the first heading, the room splits above the points and below
+    // them; between points it grows a little.
+    // The room left (a slide capped beside a fuller neighbor has some)
+    // spreads evenly under the heading, between the points and above the
+    // chips, which sit at the foot; with no chips, below the points too.
+    if (!k) blocks.push(<Gap key="top" min={SPACE.s} />);
+    sec.points.forEach((p, i) => {
+      if (i || k) blocks.push(<Gap key={`g${k}-${i}`} min={SPACE.s} />);
+      blocks.push(
+        <div
+          key={`p${k}-${i}`}
+          style={{ display: "flex", alignItems: "flex-start", flexShrink: 0 }}
+        >
           <div
-            key={k}
             style={{
               display: "flex",
-              flexDirection: "column",
-              marginTop: k ? SPACE.l : 0,
+              flexShrink: 0,
+              width: 22,
+              height: 22,
+              marginTop: fit.body * 0.42,
+              marginRight: DETAIL.dot - 22,
+              borderRadius: "50% 40% 55% 45%",
+              background: color,
             }}
-          >
-            <WholeWords
-              text={sec.title}
-              size={fit.title}
-              lineHeight={DETAIL.titleLine}
-            />
-            <div style={{ display: "flex", marginTop: 4 }}>
-              {/* About as long as the heading's last line. */}
-              <Scribble
-                width={Math.round(
-                  Math.max(
-                    180,
-                    Math.min(
-                      480,
-                      0.6 *
-                        Math.min(
-                          textWidth(sec.title, fit.title),
-                          CONTENT.width,
-                        ),
-                    ),
-                  ),
-                )}
-                color={color}
-              />
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: SPACE.s,
-                marginTop: SPACE.s,
-              }}
-            >
-              {sec.points.map((p, i) => (
-                <div
-                  key={i}
-                  style={{ display: "flex", alignItems: "flex-start" }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      flexShrink: 0,
-                      width: 22,
-                      height: 22,
-                      marginTop: fit.body * 0.42,
-                      marginRight: DETAIL.dot - 22,
-                      borderRadius: "50% 40% 55% 45%",
-                      background: color,
-                    }}
-                  />
-                  <WholeWords
-                    text={p}
-                    size={fit.body}
-                    lineHeight={DETAIL.bodyLine}
-                    max={CONTENT.width - DETAIL.dot}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-        {s.chips ? (
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: SPACE.s,
-                marginTop: SPACE.l,
-              }}
-            >
-              {s.when ? (
-                <NewsChip
-                  icon="calendar"
-                  text={s.when}
-                  fill={tint(color, 0.22)}
-                />
-              ) : null}
-              <NewsChip icon="pin" text={s.town} fill={CARD} />
-            </div>
-            <div
-              style={{
-                display: "flex",
-                marginTop: SPACE.s,
-                fontSize: DETAIL.source,
-                lineHeight: 1.2,
-                color: SOFT,
-              }}
-            >
-              {sourceLine(s.source, s.checked)}
-            </div>
-          </div>
-        ) : null}
-      </div>
-      <Gap />
+          />
+          <WholeWords
+            text={p}
+            size={fit.body}
+            lineHeight={DETAIL.bodyLine}
+            max={CONTENT.width - DETAIL.dot}
+            glueLast
+          />
+        </div>,
+      );
+    });
+  });
+  return (
+    <Frame page={page} color={color} story={story}>
+      {blocks}
+      {/* The chips stand apart from the points (no fragment: Satori lays
+          a fragment's children out in a row). */}
+      {s.chips ? <Gap min={SPACE.xl} /> : null}
+      {s.chips ? <DetailFoot s={s} color={color} /> : <Gap />}
     </Frame>
   );
 }
@@ -540,11 +631,17 @@ function UpArrow({ color }: { color: string }) {
   );
 }
 
+/**
+ * The close: the arrow and the taped note as one group, as big as the
+ * card allows and centered over "Plus: ...", which sits just above the
+ * footer in full ink. No band of empty card anywhere.
+ */
 export function NewsCloseSlide({
   s,
   page,
   story,
 }: Where & { s: Extract<NewsSlideSpec, { t: "newsclose" }> }) {
+  const size = closeFit(s.line, s.plus);
   return (
     <Frame page={page} color={CRAYONS.blue} story={story}>
       <Gap />
@@ -553,6 +650,7 @@ export function NewsCloseSlide({
           display: "flex",
           justifyContent: "center",
           flexShrink: 0,
+          height: CLOSE.arrow,
         }}
       >
         <UpArrow color={CRAYONS.red} />
@@ -567,6 +665,9 @@ export function NewsCloseSlide({
           flexShrink: 0,
           marginTop: SPACE.m,
           padding: "52px 44px 44px",
+          // Inset a little: its tilted corners stay inside the card's box.
+          marginLeft: CLOSE.inset,
+          marginRight: CLOSE.inset,
           background: tint(CRAYONS.yellow, 0.3),
           border: `6px solid ${INK}`,
           borderRadius: "30px 16px 34px 14px",
@@ -574,32 +675,28 @@ export function NewsCloseSlide({
         }}
       >
         <Tape left={330} top={-26} width={190} rotate={-3} />
-        <WholeWords text={s.line} size={84} lineHeight={1.08} center />
+        <WholeWords
+          text={s.line}
+          size={size}
+          lineHeight={CLOSE.lineHeight}
+          max={CLOSE.width}
+          center
+        />
         <div
           style={{
             display: "flex",
             marginTop: SPACE.m,
-            fontSize: 60,
+            fontSize: CLOSE.tap,
             color: CRAYONS.red,
           }}
         >
           {s.tap}
         </div>
       </div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          flexShrink: 0,
-          marginTop: SPACE.xl,
-          fontSize: 50,
-          color: SOFT,
-          textAlign: "center",
-        }}
-      >
-        <WholeWords text={s.plus} size={50} lineHeight={1.2} center />
+      <Gap min={SPACE.xl} />
+      <div style={{ display: "flex", justifyContent: "center", flexShrink: 0 }}>
+        <WholeWords text={s.plus} size={CLOSE.plus} lineHeight={1.2} center />
       </div>
-      <Gap />
     </Frame>
   );
 }
