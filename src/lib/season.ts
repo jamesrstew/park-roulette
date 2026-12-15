@@ -1,11 +1,13 @@
 /**
  * The season model: every named month set, defined once, and the tests
- * that read them. Months are 1 to 12. Pure: no imports.
+ * that read them. Months are 1 to 12. Pure.
  *
  * Facts about a park stay true all year (lib/park-profiles inSeason);
  * isDraw is the stricter test for what we recommend: worth selling in
  * the outing's month.
  */
+
+import { pacific } from "./news/time";
 
 export type MonthSet = ReadonlySet<number>;
 
@@ -30,13 +32,20 @@ export const WARM = span(5, 9);
 /** Park restrooms are open (April to October); many close for the winter. */
 export const RESTROOMS = span(4, 10);
 
-/** Splash pads run, as our traits and the social checker say (May to September). */
+/**
+ * Splash pads run (May to September): the kind's default, and the social
+ * checker's. The widest real season: Alpenglow "will re-open early May"
+ * (BPRD). A park's own trait season narrows it (Stryker runs June to
+ * September, per ccprd.org; Sahalee's season is unverified).
+ */
 export const SPLASH = span(5, 9);
 
 /**
  * Splash pads run, as the catalog's seasonal_defaults says ("off from
  * October to May"): June to September. The Wheel Pick's hot-week nudge
- * reads this one. Two sets until we settle on one.
+ * reads this one. It differs from SPLASH because the catalog matches the
+ * shortest season we know (Stryker's) and SPLASH the longest
+ * (Alpenglow's); step 1b decides whether the nudge reads park seasons.
  */
 export const SPLASH_CATALOG = span(6, 9);
 
@@ -88,18 +97,33 @@ export function inWindow(day: string, w: DayWindow): boolean {
 /** A day's month ("2027-03-04" is 3). */
 export const monthOf = (day: string) => Number(day.slice(5, 7));
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
- * The month a weekend recommendation is for: the month of the coming
- * weekend's Saturday (on or after the send day), not of the send day. A
- * Thursday, September 30 issue recommends for October. A send on the
- * weekend itself is for that weekend.
+ * The months a weekend recommendation is for: those of the weekend's
+ * days still ahead, not of the send day. A Thursday, September 30 issue
+ * recommends for October; a weekend of Saturday, October 30 and Sunday,
+ * October 31 is October; Saturday, July 31 and Sunday, August 1 is both.
+ * A Saturday send covers Saturday and Sunday; a Sunday send only Sunday.
+ * Takes a Pacific day (YYYY-MM-DD) or an instant (read in Pacific time).
  */
-export function outingMonth(sendDay: string): number {
-  const d = new Date(`${sendDay.slice(0, 10)}T12:00:00Z`);
-  // Sunday looks back a day to its own weekend's Saturday.
-  const toSat = d.getUTCDay() === 0 ? -1 : 6 - d.getUTCDay();
-  d.setUTCDate(d.getUTCDate() + toSat);
-  return d.getUTCMonth() + 1;
+export function outingMonths(when: string | Date): number[] {
+  const day = typeof when === "string" ? when : pacific(when).date;
+  const d = new Date(`${day}T12:00:00Z`);
+  if (
+    !DAY.test(day) ||
+    Number.isNaN(d.getTime()) ||
+    d.toISOString().slice(0, 10) !== day
+  )
+    throw new Error(`Not a day (YYYY-MM-DD): "${day}"`);
+  const dow = d.getUTCDay();
+  const ahead = dow === 0 ? [0] : [6 - dow, 7 - dow];
+  const months = ahead.map((n) => {
+    const x = new Date(d);
+    x.setUTCDate(x.getUTCDate() + n);
+    return x.getUTCMonth() + 1;
+  });
+  return [...new Set(months)];
 }
 
 // --- Draws -------------------------------------------------------------------------

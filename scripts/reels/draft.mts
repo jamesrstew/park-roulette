@@ -450,7 +450,9 @@ async function main() {
   const week = arg("week") ?? nextMonday(now);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(week))
     fail(`--week is the Monday, YYYY-MM-DD (got "${week}")`);
-  // The month it airs (its --week), never the machine's clock.
+  // The month it airs, never the machine's clock. A countdown isn't
+  // about a weekend and goes up the week of its Monday, so the Monday's
+  // month stands for it (a week that crosses a month keeps the Monday's).
   const month = monthOf(week);
   const id = arg("id") ?? `${week}-${slugify(topic)}`;
   if (!REEL_ID.test(id))

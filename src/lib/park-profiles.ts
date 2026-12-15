@@ -88,7 +88,18 @@ export const Trait = z
   })
   .refine((t) => t.source === "google_places" || t.evidence.length > 0, {
     message: "An official, news or OSM trait needs {url, quote} evidence",
-  });
+  })
+  .refine(
+    (t) => !Array.isArray(t.draw) || new Set(t.draw).size === t.draw.length,
+    { message: "A draw lists each month once" },
+  )
+  .refine(
+    (t) =>
+      !t.season ||
+      !t.draw ||
+      (t.draw !== "all" && t.draw.every((m) => t.season!.includes(m))),
+    { message: "A draw sits inside the trait's season" },
+  );
 export type Trait = z.infer<typeof Trait>;
 
 /** Plain facts about the place, in our own terms (booleans only). */
@@ -351,6 +362,8 @@ export function oneLinerFor(
 ): string | null {
   if (!p?.one_liner || !p.traits[0]) return null;
   // Hidden while any trait it names (the lead included) is out of season.
+  // TODO(season 1b): on recommending surfaces, also hide it while a trait
+  // it names is out of its draw (Stone Creek's names the water trough).
   const off = p.traits.filter((t) => !inSeason(t, month));
   if (!inSeason(p.traits[0], month) || traitIn(p.one_liner, off)) return null;
   return p.one_liner;

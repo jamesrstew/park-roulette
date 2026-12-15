@@ -449,6 +449,8 @@ export function anchorFacts(
   if (row.kind !== "park") return null;
   const p = PROFILES.get(row.parkSlug);
   const cold = COLD.has(month);
+  // TODO(season 1b): keep only all-year draws too (isDraw for every
+  // month), so a seasonal draw like Stone Creek's water trough is no fact.
   const traits = (p?.traits ?? []).filter(
     (t) =>
       !t.season &&

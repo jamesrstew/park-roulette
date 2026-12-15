@@ -1099,9 +1099,9 @@
         "draw": [5, 6, 7, 8, 9]
       },
       {
-        "text": "Wide paths around the playground",
+        "text": "Wide paths at the playground",
         "keys": ["wide paths"],
-        "kind": "all_abilities",
+        "kind": "paved_loop",
         "source": "official",
         "evidence": [
           {
@@ -2097,7 +2097,11 @@
         "evidence": [
           {
             "url": "https://www.bendparksandrec.org/park/stone-creek/",
-            "quote": "The natural play areas feature sand boxes with \"log steppers,\" a water trough, a mini \"excavator\""
+            "quote": "The natural play areas feature sand boxes with \"log steppers,\""
+          },
+          {
+            "url": "https://www.bendparksandrec.org/park/stone-creek/",
+            "quote": "a mini \"excavator\" and smoothed logs for unstructured, creative play"
           }
         ],
         "verified_on": "2026-11-21"
@@ -2808,14 +2812,18 @@
         "keys": ["splash park", "splash pad", "kiwanis splash"],
         "kind": "splash_pad",
         "source": "official",
-        "season": [5, 6, 7, 8, 9],
+        "season": [6, 7, 8, 9],
         "evidence": [
           {
             "url": "https://www.ccprd.org/styrker-park",
             "quote": "Along with the Kiwanis Splash Park the first phase of the Stryker Park Playground"
+          },
+          {
+            "url": "https://www.ccprd.org/kiwanis-splash-pad",
+            "quote": "the Splash Pad is open from June to September during daylight hours"
           }
         ],
-        "verified_on": "2026-11-21"
+        "verified_on": "2026-12-15"
       },
       {
         "text": "A toddler playground for ages 2 to 5",

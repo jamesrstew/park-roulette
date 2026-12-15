@@ -32,7 +32,6 @@ import { addDays, pacific, pacificInstant } from "@/lib/news/time";
 import { normalizeText, type Fetcher } from "@/lib/news/validate";
 import { SITE_URL } from "@/lib/site";
 import { oneLinerIn, postTraitsIn } from "@/lib/park-profiles";
-import { monthOf, RESTROOMS } from "@/lib/season";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { type RecentIdea, themesFor } from "./at-home";
 import { listableParks } from "./candidates";
@@ -56,6 +55,7 @@ import {
   THEME_LABEL,
 } from "./mashup";
 import { makeMashup } from "./mashup-make";
+import { planMonths, restroomRule, venueHolds } from "./plan-months";
 import { openerFor, previousOpener } from "./greeting";
 import { eventHolds, eventInputs } from "./mashup-events";
 import {
@@ -586,16 +586,9 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
   const mashupWeek = mashupParity(weekOf);
   // Either way, only a whole-district break of 3 or more weekdays.
   const sundayOk = !!holidayBreak(CATALOG, weekOf);
-  // Each post's month is its own slot's, not the Monday's. The Unpack's
-  // parks and venues hold in every slot it may take (Wednesday, Sunday).
-  const unpackDays = [
-    ...(mashupWeek ? [] : [wed.date]),
-    ...(sundayOk ? [sun.date] : []),
-  ];
-  const unpackMonths = [
-    ...new Set((unpackDays.length ? unpackDays : [wed.date]).map(monthOf)),
-  ];
-  const postMonths = [...new Set([...unpackMonths, monthOf(sat.date)])];
+  // Each post's month is its own slot's, not the Monday's.
+  const months = planMonths(weekOf, { mashupWeek, sundayOk });
+  const unpackMonths = months.unpack;
   return {
     week_of: weekOf,
     slots: {
@@ -643,9 +636,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
       at_home: planOpener("at_home", sat.date),
     },
     venues: CATALOG.venues
-      .filter(
-        (v) => v.verified && unpackMonths.every((m) => v.months.includes(m)),
-      )
+      .filter((v) => v.verified && venueHolds(v, unpackMonths))
       .map((v) => ({
         ref: `venue:${v.id}`,
         name: v.name,
@@ -700,9 +691,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         "The Unpack and at home carousels take an intro: 1 or 2 short sentences above the list, setting the week or the morning. A town is the only name. No price, free, hours, holiday or indoor/heated claims; any number is the item count after cuts (or the idea count). An Unpack intro makes no place claims (the items do); an at home intro follows the hazard and household rules for the youngest idea.",
       what_lines:
         "A carousel item's what line may only use words from its own source (the venue's or event's what, or the park's features).",
-      restrooms: postMonths.some((m) => !RESTROOMS.has(m))
-        ? "No restroom claims (November to March)."
-        : "Restroom claims only when the park's features list restrooms.",
+      restrooms: restroomRule(months.posts),
       first_person:
         'No I, me or my. "We", "our" and "us" only as Park Roulette in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
