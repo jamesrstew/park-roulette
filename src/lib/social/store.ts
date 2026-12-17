@@ -483,6 +483,47 @@ export async function checkedPhoto(
   return mediaInSeason(tag, months) ? ref : null;
 }
 
+/**
+ * Why a park's photo can't be drawn now (checkedPhoto said no), in words
+ * for the post's report; `fixable` when a look would fix it (never looked
+ * at, an old flag, a changed file), so James is emailed only for those.
+ * Null when it can be drawn.
+ */
+export async function photoWhyNot(
+  slug: string,
+  months: readonly number[],
+): Promise<{ text: string; fixable: boolean } | null> {
+  const photo = catalogPhoto(CATALOG, slug);
+  if (!photo)
+    return { text: "the park has no photo in our catalog", fixable: false };
+  const verdicts = await photoVerdicts();
+  const { src } = socialPhoto(photo);
+  if (photoRelook(verdicts, photo))
+    return {
+      text: "its photo hasn't had the full-size look yet (only an old, stricter flag)",
+      fixable: true,
+    };
+  if (photoFlagged(verdicts, photo))
+    return { text: "its photo shows a recognizable person", fixable: false };
+  if (verdicts.stale.has(src) && !verdicts.clearSha.has(src))
+    return {
+      text: "its photo changed on BPRD's site since its look",
+      fixable: true,
+    };
+  if (!verdicts.clearSha.has(src))
+    return {
+      text: "its photo hasn't had the full-size look yet",
+      fixable: true,
+    };
+  const tag = (await photoSeasons([src])).get(src);
+  if (!mediaInSeason(tag, months))
+    return {
+      text: `its photo is tagged ${tag}, not right for this weekend`,
+      fixable: false,
+    };
+  return null;
+}
+
 /** The last sent issue's Wheel Pick (the carousels give it room). */
 async function lastFeatured(): Promise<string | null> {
   const [r] = await db
@@ -946,10 +987,14 @@ function photosToCheck(
         : [],
     )
     // A file that changed on its site first (it was clear before), then
-    // the parks that can be a Wheel Pick.
+    // one with only an old, stricter flag (it may be a Wheel Pick's photo
+    // the crayon card stood in for), then the parks that can be a Wheel
+    // Pick.
     .sort(
       (a, b) =>
         Number(verdicts.stale.has(b.src)) - Number(verdicts.stale.has(a.src)) ||
+        Number(verdicts.draw.relook?.has(b.src) ?? false) -
+          Number(verdicts.draw.relook?.has(a.src) ?? false) ||
         Number(pickable(b.park)) - Number(pickable(a.park)),
     );
   return { batch: todo.slice(0, PHOTO_CHECKS_PER_PLAN), left: todo.length };
@@ -1385,6 +1430,10 @@ export async function ensureCodePost(
       : composeStory(issue, park, storyDmsOn(), photo);
   // Only a photo that looks right for the weekend it's about.
   const photo = await checkedPhoto(park.slug, outingMonths(date));
+  // No usable photo: the report says why.
+  const whyNot = photo
+    ? null
+    : await photoWhyNot(park.slug, outingMonths(date)).catch(() => null);
   let spec = compose(photo);
   if (mentionProblems(spec.caption, postHandles(spec)).length) {
     tags = [];
@@ -1402,6 +1451,7 @@ export async function ensureCodePost(
   const R = await render();
   let photos = await R.photosFor(spec);
   const warnings: string[] = [];
+  if (whyNot) warnings.push(`The crayon card is used: ${whyNot.text}.`);
   if (
     photo &&
     spec.slides.some((s, i) => "photo" in s && s.photo && !photos[i])
@@ -1454,6 +1504,15 @@ export async function ensureCodePost(
       spec.slides.length,
       drawn.problems,
     );
+  // A look would have fixed it: James hears once a week (keyed on the
+  // issue, so the teaser and the Story share one email).
+  if (id != null && whyNot?.fixable && !photos.some(Boolean))
+    alertLater({
+      key: `social:no-photo:${park.slug}:${thursday}`,
+      subject: `${park.name}'s Instagram posts use the crayon card`,
+      text: `${park.name} is this week's Wheel Pick, but ${whyNot.text}, so the ${kind} for ${date} draws the crayon card. It's due a look in Sunday's photo check (photos_to_check).`,
+      everyMinutes: 7 * 24 * 60,
+    });
   return photos.some(Boolean) ? "made (with the park's photo)" : "made";
 }
 

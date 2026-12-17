@@ -24,7 +24,7 @@ import type { Plan } from "./plan-types";
 import { SITE_URL } from "@/lib/site";
 import { PROFILES, planProfile } from "@/lib/park-profiles";
 import { featureDraw, mediaInSeason, outingMonths } from "@/lib/season";
-import { photoSeasons } from "@/lib/social/public";
+import { photoReadyParks, photoSeasons } from "@/lib/social/public";
 import { getSeasonDrawsOn } from "@/lib/social/settings";
 import { currentProfiles } from "@/lib/park-profiles-check";
 import { addDays, calendarFlags, weekendOf } from "./time";
@@ -195,6 +195,14 @@ async function buildPlan(
     ? outingMonths(issueDate)
     : undefined;
   const live = await currentProfiles(new Date());
+  // Parks whose photo the teaser and Story can show for this weekend; a
+  // read that fails only loses the lean (the pick still happens).
+  const photoReady = await photoReadyParks(outingMonths(issueDate)).catch(
+    (e) => {
+      console.error("[news] photo-ready parks unreadable", (e as Error)?.name);
+      return undefined;
+    },
+  );
   const pick = wheelPick(parks, history, issueDate, labels, CATALOG.parks, {
     exclude: closed,
     profiles: PROFILES,
@@ -202,6 +210,7 @@ async function buildPlan(
     onInstagram,
     draws,
     drawProfiles: live,
+    photoReady,
   });
   const forDay = badDays[0] ?? null;
   const venues = forDay

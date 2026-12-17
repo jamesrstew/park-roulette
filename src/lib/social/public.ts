@@ -3,7 +3,8 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { socialPhotoChecks, socialPosts } from "@/db/schema";
-import { photoUrls } from "@/lib/news/catalog";
+import { CATALOG, photoUrls, socialPhoto } from "@/lib/news/catalog";
+import { mediaInSeason } from "@/lib/season";
 import { pacific } from "@/lib/news/time";
 import {
   GRID_KINDS,
@@ -100,6 +101,36 @@ export async function photoSeasons(
     console.error("[social] photo seasons unreadable", (e as Error)?.name);
   }
   return out;
+}
+
+/**
+ * The parks whose catalog photo Instagram can draw now, as Thursday's
+ * teaser and Friday's Story would (store.ts checkedPhoto): a full-size
+ * clear look on file for its bytes, never flagged at any size, and in
+ * season for every one of `months`. The Wheel Pick leans toward these, so
+ * the week's one park post shows the real park, not the crayon card.
+ */
+export async function photoReadyParks(
+  months: readonly number[],
+): Promise<Set<string>> {
+  const rows = await verdictRows();
+  const v = verdictsOf(rows, { draw: true });
+  const cleared = new Set(
+    rows.flatMap((r) => (v.clear.has(`${r.src} ${r.sha256}`) ? [r.src] : [])),
+  );
+  const ready = CATALOG.parks.flatMap((p) => {
+    if (!p.photo) return [];
+    const { src } = socialPhoto(p.photo);
+    return cleared.has(src) && !v.flagged.has(src)
+      ? [{ slug: p.slug, src }]
+      : [];
+  });
+  const seasons = await photoSeasons(ready.map((r) => r.src));
+  return new Set(
+    ready
+      .filter((r) => mediaInSeason(seasons.get(r.src), months))
+      .map((r) => r.slug),
+  );
 }
 
 /** Every photo verdict, as the public filter reads them (slides already out). */

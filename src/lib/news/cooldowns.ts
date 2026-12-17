@@ -398,6 +398,12 @@ export function wheelPick(
     draws?: Draws;
     /** The live profiles the plan shows (currentProfiles), for draws. */
     drawProfiles?: ReadonlyMap<string, Pick<ParkProfile, "traits">>;
+    /**
+     * Parks whose photo Instagram can draw for this weekend (social/
+     * public.ts photoReadyParks): soft, last, so the teaser and Story
+     * show the real park when one in the pool can.
+     */
+    photoReady?: ReadonlySet<string>;
   } = {},
 ): {
   park: PickPark;
@@ -488,6 +494,11 @@ export function wheelPick(
     narrow("A windy week, so a park with trees for a windbreak", (p) =>
       p.features.includes("shade"),
     );
+  // Last and soft: a park whose photo Instagram can show (James,
+  // December 2026: the real park, not the crayon card). Never moves the
+  // pick out of its ring or past the weather. Internal: no reason.
+  const ready = o.photoReady;
+  if (ready) narrow(null, (p) => ready.has(p.slug));
 
   const towns = new Map<string, PickPark[]>();
   for (const p of pool) towns.set(p.city, [...(towns.get(p.city) ?? []), p]);
