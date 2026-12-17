@@ -297,3 +297,55 @@ describe("skate parks first, in our real data", () => {
     ).toBeNull();
   });
 });
+
+describe("the Wheel Pick leans toward a park Instagram can show", () => {
+  const pool = [
+    park("a-bend", "Bend"),
+    park("b-bend", "Bend"),
+    park("c-bend", "Bend"),
+    park("r-redmond", "Redmond"),
+  ];
+
+  it("picks a park with a cleared photo whenever its ring has one", () => {
+    for (const d of DATES) {
+      const r = wheelPick(pool, [], d, [], noHints, {
+        photoReady: new Set(["b-bend", "r-redmond"]),
+      });
+      expect(r?.park.slug).toBe("b-bend");
+      // Internal: nothing for readers.
+      expect(r?.reasons).toEqual([]);
+    }
+  });
+
+  it("never leaves Bend or skips the weather for a photo", () => {
+    const r = wheelPick(pool, [], DATES[0], [], noHints, {
+      photoReady: new Set(["r-redmond"]),
+    });
+    expect(r?.park.city).toBe("Bend");
+    const windy = [
+      park("a-bend", "Bend", { features: ["shade"] }),
+      park("b-bend", "Bend"),
+    ];
+    for (const d of DATES) {
+      const w = wheelPick(windy, [], d, ["wind"], noHints, {
+        photoReady: new Set(["b-bend"]),
+      });
+      expect(w?.park.slug).toBe("a-bend");
+    }
+  });
+
+  it("spins as before with no photo ready, or no list at all", () => {
+    for (const d of DATES.slice(0, 8))
+      expect(
+        wheelPick(pool, [], d, [], noHints, { photoReady: new Set() })?.park,
+      ).toEqual(wheelPick(pool, [], d, [], noHints)?.park);
+    // Ready parks that can't be picked anyway (cooling down) change nothing.
+    const cool = used(["b-bend"], "2026-11-26");
+    for (const d of DATES.slice(0, 4))
+      expect(
+        wheelPick(pool, cool, d, [], noHints, {
+          photoReady: new Set(["b-bend"]),
+        })?.park,
+      ).toEqual(wheelPick(pool, cool, d, [], noHints)?.park);
+  });
+});

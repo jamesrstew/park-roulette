@@ -119,10 +119,11 @@ export const DAILY_PUBLISH_LIMIT = 50;
 export const PARK_COOLDOWN_WEEKS = 8;
 /**
  * Park photos the Sunday routine looks at per run (plan photos_to_check):
- * enough to cover the catalog in a few weeks, small enough to look at
- * each one properly.
+ * enough to cover the whole catalog (42 photos, about half looked at) in
+ * one run, so a Wheel Pick never waits weeks for its photo (James,
+ * December 17, 2026: Pine Nursery's teaser went out as the crayon card).
  */
-export const PHOTO_CHECKS_PER_PLAN = 12;
+export const PHOTO_CHECKS_PER_PLAN = 24;
 /** Cleared photos the Sunday plan fetches again to catch a swapped file. */
 export const PHOTO_REHASH_PER_PLAN = 6;
 /** An "at home" idea isn't repeated (by title similarity) for this many weeks. */

@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LayoutProblem } from "./layout-check";
 import type { PhotoRef, PostSpec, SlideSpec } from "./model";
+import { PHOTO_CHECKS_PER_PLAN } from "./model";
 
 /**
  * The Instagram publisher, drafts, the code posts and keyword DMs against a
@@ -1030,7 +1031,9 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       p.photo ? [socialPhoto(p.photo).src] : [],
     );
     let plan = await store.socialPlan(SUNDAY, WEEK);
-    expect(plan.photos_to_check).toHaveLength(12);
+    expect(plan.photos_to_check).toHaveLength(
+      Math.min(PHOTO_CHECKS_PER_PLAN, full.length),
+    );
     expect(plan.photos_unchecked).toBe(full.length);
     for (const p of plan.photos_to_check) expect(full).toContain(p.src);
     // Larkspur is on the map (a Wheel Pick could land there): it goes first.
@@ -1101,6 +1104,76 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect((await photoSeasons([LARKSPUR_EMAIL])).get(LARKSPUR_EMAIL)).toBe(
       "summer",
     );
+  });
+
+  it("the parks the Wheel Pick leans toward are exactly the ones the teaser can draw", async () => {
+    const { photoReadyParks } = await import("./public");
+    const { CATALOG } = await import("@/lib/news/catalog");
+    const agree = async (months: number[]) => {
+      const ready = await photoReadyParks(months);
+      for (const p of CATALOG.parks)
+        expect(ready.has(p.slug), p.slug).toBe(
+          (await store.checkedPhoto(p.slug, months)) !== null,
+        );
+      return ready;
+    };
+    // Nothing looked at: nothing ready, and the report says why.
+    expect((await agree([12])).size).toBe(0);
+    expect(await store.photoWhyNot("larkspur-park-bend", [12])).toEqual({
+      text: "its photo hasn't had the full-size look yet",
+      fixable: true,
+    });
+    // An older look (not the full-size graded one) doesn't count.
+    await q(`insert into social_photo_checks (src, sha256, verdict, method)
+      values ('${LARKSPUR_PHOTO}', '${"e".repeat(64)}', 'clear', 'full')`);
+    expect((await agree([12])).size).toBe(0);
+    // An old, stricter flag (before the December 10 rule): due a relook,
+    // and a fixable reason, until a graded look clears it.
+    await q(`insert into social_photo_checks (src, sha256, verdict, checked_at)
+      values ('${LARKSPUR_PHOTO}', '${"f".repeat(64)}', 'people', '2026-11-21')`);
+    expect((await agree([12])).size).toBe(0);
+    expect(await store.photoWhyNot("larkspur-park-bend", [12])).toEqual({
+      text: expect.stringMatching(/old, stricter flag/),
+      fixable: true,
+    });
+    // A full-size clear look: ready.
+    await saveChecks([
+      { src: LARKSPUR_PHOTO, sha256: "d".repeat(64), verdict: "clear" },
+    ]);
+    expect(await agree([12])).toEqual(new Set(["larkspur-park-bend"]));
+    // Tagged summer: not for a December weekend, ready for July.
+    await saveChecks([
+      {
+        src: LARKSPUR_PHOTO,
+        sha256: "d".repeat(64),
+        verdict: "clear",
+        season: "summer",
+      },
+    ]);
+    expect((await agree([12])).size).toBe(0);
+    expect(await store.photoWhyNot("larkspur-park-bend", [12])).toEqual({
+      text: expect.stringMatching(/tagged summer/),
+      fixable: false,
+    });
+    expect((await agree([7])).has("larkspur-park-bend")).toBe(true);
+    expect(await store.photoWhyNot("larkspur-park-bend", [7])).toBeNull();
+    // Its file changed on BPRD's site (the look went stale): not ready.
+    await q(`update social_photo_checks set stale_at = now()
+      where src = '${LARKSPUR_PHOTO}'`);
+    expect((await agree([7])).size).toBe(0);
+    expect(await store.photoWhyNot("larkspur-park-bend", [7])).toEqual({
+      text: expect.stringMatching(/changed on BPRD's site/),
+      fixable: true,
+    });
+    // Flagged at any size (the email's copy): never ready again.
+    await q(`update social_photo_checks set stale_at = null`);
+    await q(`insert into social_photo_checks (src, sha256, verdict)
+      values ('${LARKSPUR_EMAIL}', '${"b".repeat(64)}', 'people')`);
+    expect((await agree([7])).size).toBe(0);
+    expect(await store.photoWhyNot("larkspur-park-bend", [7])).toEqual({
+      text: expect.stringMatching(/recognizable person/),
+      fixable: false,
+    });
   });
 
   it("a clear photo is drawn with its credit; one that doesn't load falls back to the card", async () => {
@@ -1392,9 +1465,10 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
       `select status from social_posts where kind = 'teaser'`,
     );
     expect(row.status).toBe("queued");
-    expect(alerts.map((a) => a.key)).toEqual([
-      expect.stringMatching(/^social:layout:day:\d{4}-\d\d-\d\d$/),
-    ]);
+    // (Its crayon card, with no photo looked at, has its own email.)
+    expect(
+      alerts.map((a) => a.key).filter((k) => !k.startsWith("social:no-photo:")),
+    ).toEqual([expect.stringMatching(/^social:layout:day:\d{4}-\d\d-\d\d$/)]);
     await q(`delete from alert_log where key like 'social:layout:%'`);
   });
 
