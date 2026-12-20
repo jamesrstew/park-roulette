@@ -1,5 +1,20 @@
 import type { NextConfig } from "next";
 
+/**
+ * Bend Play Passport's domains (lib/brand.ts): front doors to this site,
+ * which stays on parkroulette.quest (texts, webhooks, sign-in and the
+ * installed app all live there). The bare domain lands on the scoop (the
+ * email, events and weather); any other path on the same path here.
+ * Temporary (307): nothing is cached, so the site can move later.
+ */
+const BRAND_HOSTS = [
+  "bendplaypassport.com",
+  "www.bendplaypassport.com",
+  "bendplaygroundpassport.com",
+  "www.bendplaygroundpassport.com",
+];
+const SITE_ORIGIN = "https://parkroulette.quest";
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   // Card renderers read fonts from public/fonts with readFile, which the
@@ -39,6 +54,25 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      ...BRAND_HOSTS.flatMap((host) => {
+        const has = [
+          { type: "host" as const, value: host.replace(/\./g, "\\.") },
+        ];
+        return [
+          {
+            source: "/",
+            has,
+            destination: `${SITE_ORIGIN}/news`,
+            permanent: false,
+          },
+          {
+            source: "/:path+",
+            has,
+            destination: `${SITE_ORIGIN}/:path+`,
+            permanent: false,
+          },
+        ];
+      }),
       // Issues moved to /newsletter before issue 1; a 308 keeps old links.
       {
         source: "/news/issues/:path*",

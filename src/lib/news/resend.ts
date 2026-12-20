@@ -1,5 +1,5 @@
 /**
- * Resend's email API, for Bend Playground Passport and its confirmation
+ * Resend's email API, for Bend Play Passport and its confirmation
  * emails (alerts have their own sender in lib/alerts.ts). With no
  * RESEND_API_KEY nothing is sent: the email goes to the server log.
  * Open and click tracking are off on the news.parkroulette.quest domain in
@@ -8,7 +8,7 @@
 
 export const NEWS_FROM = () =>
   process.env.NEWS_FROM ||
-  "James at Bend Playground Passport <james@news.parkroulette.quest>";
+  "James at Bend Play Passport <james@news.parkroulette.quest>";
 export const NEWS_REPLY_TO = () =>
   process.env.NEWS_REPLY_TO || "james@parkroulette.quest";
 

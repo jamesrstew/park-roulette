@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -112,7 +113,7 @@ function describe(f: Filters, rows: EventRow[]): string {
   return s || "Everything";
 }
 
-const TITLE = "Kids' events in Bend and Central Oregon | Park Roulette";
+const TITLE = "Kids' events in Bend and Central Oregon | Bend Play Passport";
 
 /** "Indoor kids' events in Redmond", "Free kids' events for ages 4-7 in Central Oregon". */
 function viewTitle(f: Filters, rows: EventRow[]): string {
@@ -127,7 +128,7 @@ function viewTitle(f: Filters, rows: EventRow[]): string {
     : "Kids' events";
   const ages = f.age ? ` for ages ${f.age}` : "";
   const where = f.town ? townName(f.town, rows) : "Central Oregon";
-  return `${kind}${ages} in ${where} | Park Roulette`;
+  return `${kind}${ages} in ${where} | ${BRAND_NAME}`;
 }
 
 export async function generateMetadata({
@@ -153,8 +154,8 @@ export default function EventsPage(props: Props) {
     <div className="flex flex-col gap-5">
       <div className="-mb-3 flex items-center justify-between gap-2">
         <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
-          <Link href="/" className="underline">
-            Park Roulette
+          <Link href="/news" className="underline">
+            The scoop
           </Link>{" "}
           › Kids&apos; events
         </nav>
@@ -587,8 +588,8 @@ async function Listing({ searchParams }: Props) {
                 {
                   "@type": "ListItem",
                   position: 1,
-                  name: "Park Roulette",
-                  item: SITE_URL,
+                  name: "The scoop",
+                  item: `${SITE_URL}/news`,
                 },
                 {
                   "@type": "ListItem",

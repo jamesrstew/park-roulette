@@ -329,7 +329,7 @@ describe.skipIf(!local)("the sender, against Postgres", () => {
     ]);
     // The welcome email: what arrives, and the way out.
     expect(singles).toHaveLength(1);
-    expect(singles[0].subject).toBe("You're in: Bend Playground Passport");
+    expect(singles[0].subject).toBe("You're in: Bend Play Passport");
     expect(singles[0].text).toContain("Didn't sign up? Unsubscribe anytime");
     expect(singles[0].text).toMatch(/news\/unsubscribe\?t=[A-Za-z0-9_-]{43}/);
     expect(singles[0].headers?.["List-Unsubscribe"]).toMatch(

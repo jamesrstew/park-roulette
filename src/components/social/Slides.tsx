@@ -9,6 +9,7 @@
  * then one point per slide, then the close.
  */
 
+import { BRAND_NAME } from "@/lib/brand";
 import type { ReactNode } from "react";
 import { WheelArt } from "@/components/me/brand-art";
 import { WeatherGlyph, type WeatherIcon } from "@/components/news/WeatherCard";
@@ -336,7 +337,7 @@ export function Frame({
         }}
       >
         <WheelArt size={64} />
-        <span>Park Roulette</span>
+        <span>{BRAND_NAME}</span>
       </div>
       {page ? (
         <div

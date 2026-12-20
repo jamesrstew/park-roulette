@@ -1,5 +1,5 @@
 /**
- * Pacific time and the calendar for Bend Playground Passport. Pure (no
+ * Pacific time and the calendar for Bend Play Passport. Pure (no
  * server imports), so tests can pin any moment.
  *
  * Dates are ISO strings ("2026-12-03") for a day in Pacific time. The

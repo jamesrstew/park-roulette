@@ -241,9 +241,13 @@ describe("reel specs", () => {
       /has a link/,
     );
     expect(wk((s) => (s.caption += "\nThanks @someone!")).join(" ")).toMatch(
-      /only @park_roulette/,
+      /only @bendplaypassport/,
     );
-    expect(wk((s) => (s.caption += "\nFollow @park_roulette"))).toEqual([]);
+    expect(wk((s) => (s.caption += "\nFollow @bendplaypassport"))).toEqual([]);
+    // The old name points at a placeholder now: never in a caption.
+    expect(wk((s) => (s.caption += "\nFollow @park_roulette"))).toEqual([
+      expect.stringMatching(/only @bendplaypassport/),
+    ]);
     expect(wk((s) => (s.caption += "\nFree hot cocoa!")).join(" ")).toMatch(
       /outside its event lines/,
     );

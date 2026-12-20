@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { BRAND_HOST } from "@/lib/brand";
 import { addDays, pacificInstant, weekdayOf } from "@/lib/news/time";
 import type { NewsFacts, NewsSlideSpec } from "./bend-news-types";
 import type { Tag } from "./handles";
 
 /**
- * Park Roulette on Instagram (@park_roulette): the post types, the weekly
+ * Bend Play Passport on Instagram (@bendplaypassport): the post types, the weekly
  * calendar, the fixed copy and the shapes the Sunday routine hands in.
  * Pure (no server imports). Spec: /tmp/pr-news/batch6/social-spec.md, with
  * decisions 7, 10 and 13 of batch6-decisions.md on top (no human photo
@@ -159,7 +160,10 @@ export const HEADLINE_MIN_WORDS = 4;
 export const HASHTAGS = ["#BendOregon", "#CentralOregon", "#BendKids"] as const;
 export const MAX_HASHTAGS = 3;
 
+/** Our site, for links in posts and the bio (never the brand domain: lib/brand.ts). */
 export const SITE = "https://parkroulette.quest";
+/** The address slides and captions print (lib/brand.ts). */
+const HOST = BRAND_HOST;
 /**
  * The link-in-bio page (the grid of our posts, with the signup on top),
  * with where the visit came from. Instagram's bio still says /ig, which
@@ -228,9 +232,9 @@ export const COPY = {
   eventsHeadline: "Family events this week in Bend",
   eventsHeadlineAround: "Family events this week in and around Bend",
   eventsHighlight: "week",
-  eventsDetails: "Details and more at parkroulette.quest/events",
+  eventsDetails: `Details and more at ${HOST}/events`,
   eventsDetailsLine: "Details and more at",
-  eventsUrl: "parkroulette.quest/events",
+  eventsUrl: `${HOST}/events`,
   /** The roundup's button: the bio page opens on the signup. */
   eventsBio: "Sign up: link in bio",
   eventsFine:
@@ -242,8 +246,7 @@ export const COPY = {
   /** The roundup caption's save prompt, at the end of the intro line near the top. */
   saveWeek: "Save this for the week.",
   /** The roundup caption's host line (the slide keeps `eventsFine`). */
-  eventsFineCaption:
-    "Hosts run these events, so check times and prices before you go. More at parkroulette.quest/events",
+  eventsFineCaption: `Hosts run these events, so check times and prices before you go. More at ${HOST}/events`,
   /** Water ideas for kids under 6 (code adds it; the model never has to). */
   waterSafety: "Water play: stay within arm's reach.",
   /** The keyword DM (comments and Story replies): code-written, the same for everyone. */

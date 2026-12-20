@@ -96,8 +96,8 @@ export default function EventPage(props: Props) {
   return (
     <div className="flex flex-col gap-5">
       <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
-        <Link href="/" className="underline">
-          Park Roulette
+        <Link href="/news" className="underline">
+          The scoop
         </Link>{" "}
         ›{" "}
         <Link href="/events" className="underline">
@@ -533,7 +533,7 @@ async function Event({ params }: Props) {
           <p className="leading-snug">
             In{" "}
             <Link href={`/newsletter/${featured}`} className="underline">
-              Bend Playground Passport, {monthDay(featured)}
+              Bend Play Passport, {monthDay(featured)}
             </Link>
             .
           </p>
@@ -567,8 +567,8 @@ async function Event({ params }: Props) {
               {
                 "@type": "ListItem",
                 position: 1,
-                name: "Park Roulette",
-                item: SITE_URL,
+                name: "The scoop",
+                item: `${SITE_URL}/news`,
               },
               {
                 "@type": "ListItem",

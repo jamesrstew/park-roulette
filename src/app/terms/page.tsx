@@ -11,31 +11,34 @@ import { LegalPage, Mail, OPERATOR, Section } from "@/components/legal/Legal";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The rules for playing Park Roulette.",
+  description: "The rules for Park Roulette and Bend Play Passport.",
 };
 
 export default function TermsPage() {
   return (
     <LegalPage
-      updated="November 19, 2026"
+      updated="December 20, 2026"
       lead="Terms of"
       accent="Service"
       intro={
         <>
           <p>
             <b>The short version.</b> Park Roulette is a free game for grown-ups
-            and their families. Be kind and honest, only post photos you have
-            the right to share, and watch your kids at the park. Park info comes
+            and their families, and Bend Play Passport is its free weekly email
+            and events list. Be kind and honest, only post photos you have the
+            right to share, and watch your kids at the park. Park info comes
             from people and maps and can be wrong, so look before you play.
           </p>
           <p>
             These terms are an agreement between you and {OPERATOR}, an Oregon
             limited liability company (&ldquo;we&rdquo; or &ldquo;us&rdquo;). By
-            using Park Roulette, you agree to them and to our{" "}
+            using Park Roulette or Bend Play Passport (our email, events pages
+            and social accounts), you agree to them and to our{" "}
             <Link href="/privacy" className="underline">
               Privacy Policy
             </Link>
-            . If you don&apos;t agree, please don&apos;t use Park Roulette.
+            . If you don&apos;t agree, please don&apos;t use Park Roulette or
+            Bend Play Passport.
           </p>
         </>
       }
@@ -109,20 +112,17 @@ export default function TermsPage() {
         </ul>
       </Section>
 
-      <Section
-        title="3a. Bend Playground Passport (the weekly email)"
-        id="park-news"
-      >
+      <Section title="3a. Bend Play Passport (the weekly email)" id="park-news">
         <p>
           If you give us your email, in the app or on our website, we&apos;ll
-          send Bend Playground Passport: weekly park picks for the forecast,
-          closures and indoor backups, every Thursday morning, starting right
-          away: we send a short welcome email when you sign up, and you can
-          unsubscribe anytime. No account needed. It&apos;s for grown-ups,
-          optional and never needed to play. Stop any time with the unsubscribe
-          link in any email, your mail app&apos;s unsubscribe button, or
-          &ldquo;Stop emails&rdquo; in Family &amp; settings. Event times and
-          prices in it come from the organizers; check with them before you go.
+          send Bend Play Passport: weekly park picks for the forecast, closures
+          and indoor backups, every Thursday morning, starting right away: we
+          send a short welcome email when you sign up, and you can unsubscribe
+          anytime. No account needed. It&apos;s for grown-ups, optional and
+          never needed to play. Stop any time with the unsubscribe link in any
+          email, your mail app&apos;s unsubscribe button, or &ldquo;Stop
+          emails&rdquo; in Family &amp; settings. Event times and prices in it
+          come from the organizers; check with them before you go.
         </p>
       </Section>
 

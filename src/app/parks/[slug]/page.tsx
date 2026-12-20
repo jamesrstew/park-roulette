@@ -123,7 +123,7 @@ async function ParkLoader({ params, searchParams }: Props) {
         <p className="mt-4 text-sm text-ink-soft">
           Featured in{" "}
           <Link href={`/newsletter/${featured}`} className="underline">
-            Bend Playground Passport,{" "}
+            Bend Play Passport,{" "}
             {new Date(`${featured}T12:00:00Z`).toLocaleDateString("en-US", {
               timeZone: "UTC",
               month: "short",

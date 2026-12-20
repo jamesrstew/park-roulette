@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/site";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -28,7 +29,7 @@ const RESULTS = {
   },
   expired: {
     icon: "calendar",
-    line: "That link ran out. Sign up again on parkroulette.quest/newsletter.",
+    line: `That link ran out. Sign up again on ${new URL(SITE_URL).host}/newsletter.`,
   },
   invalid: {
     icon: "warning",

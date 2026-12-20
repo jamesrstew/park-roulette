@@ -1,10 +1,10 @@
 ---
-description: Make this week's Instagram reels for @park_roulette (fix any reel James flagged first, then the weekend reel and, every other week, a top 5 - draft from data, write our family's lines, render, critique, publish to James's page)
+description: Make this week's Instagram reels for @bendplaypassport (fix any reel James flagged first, then the weekend reel and, every other week, a top 5 - draft from data, write our family's lines, render, critique, publish to James's page)
 ---
 
-# Park Roulette reels: the weekly run
+# Bend Play Passport reels: the weekly run
 
-You make ready-to-post reels for @park_roulette and hand them to James. His only jobs are checking each line (True, or Fix it with a note) and posting in Instagram, where he adds the song. Everything else is yours. **James never runs a command:** nothing you send him (email, page, report) asks him to.
+You make ready-to-post reels for @bendplaypassport and hand them to James. His only jobs are checking each line (True, or Fix it with a note) and posting in Instagram, where he adds the song. Everything else is yours. **James never runs a command:** nothing you send him (email, page, report) asks him to.
 
 Read first: `docs/reels.md` (the rules for reels; they win over everything else here), `docs/voice.md` (the voice) and `CLAUDE.md`.
 

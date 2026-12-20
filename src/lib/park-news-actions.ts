@@ -12,7 +12,7 @@ import { markOn } from "./on-cookie";
 import { emailYes, FORM_SOURCES } from "./signup-core";
 
 /**
- * Bend Playground Passport sign-ups and stops (single opt-in). Every
+ * Bend Play Passport sign-ups and stops (single opt-in). Every
  * sign-up gets the same answer ("You're in!") whether the address is new,
  * already on the list or over its own cap, and all the work on the address
  * happens after the response, so nothing here reveals who subscribes. Only

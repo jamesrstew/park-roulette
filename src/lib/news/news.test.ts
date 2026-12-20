@@ -1083,16 +1083,18 @@ describe("the template", () => {
     expect(html).not.toContain("mailto:");
     expect(html).not.toMatch(/featured?\b[^<]*Hit reply/i);
     // Quiet, and dark mode follows the .txt classes.
-    expect(html).toMatch(/class="txt-soft"[^>]*>Sponsor the Passport</);
+    expect(html).toMatch(/class="txt-soft"[^>]*>Sponsor Bend Play Passport</);
     expect(html).not.toMatch(/dashed[^>]*>\s*<div[^>]*>Sponsor/);
     // Plain text: after the signature.
     const text = renderText(issue, opts);
-    expect(text.indexOf("SPONSOR THE PASSPORT")).toBeGreaterThan(
+    expect(text.indexOf("SPONSOR BEND PLAY PASSPORT")).toBeGreaterThan(
       text.indexOf("See you at the park,"),
     );
     expect(SPONSOR_BLOCK.webEmail).toBe("hello@parkroulette.quest");
     // The footer no longer promises "no ads" (a sponsor slot is coming).
-    expect(html).toContain("Park Roulette is free and never sells your data.");
+    expect(html).toContain(
+      "Bend Play Passport is free and never sells your data.",
+    );
     expect(html + text).not.toMatch(/no ads/i);
     expect(JSON.stringify(SPONSOR_BLOCK)).not.toMatch(/feature|\u2014/i);
   });

@@ -52,7 +52,7 @@ import {
 export { bannedTopic, quotePrintsDate, whenDays } from "./news-facts";
 
 /**
- * Bend family news: Monday's news-desk carousel for @park_roulette (James,
+ * Bend family news: Monday's news-desk carousel for @bendplaypassport (James,
  * December 2026). The Bend Buzz and Bend Family Loop issues in our inbox
  * are a tip sheet, never a source: the Sunday news routine
  * (.claude/commands/bend-news.md) reads them, finds each story on its
@@ -975,7 +975,7 @@ export const NEWS_COPY = {
   fine: "Plans change, so check before you go.",
   captionClose:
     "Every Thursday we send the weekend forecast and one good plan. It's free.",
-  tap: "Tap @park_roulette",
+  tap: "Tap @bendplaypassport",
   plus: "Plus: free weekend picks every Thursday.",
   justIn: "Just in",
 } as const;

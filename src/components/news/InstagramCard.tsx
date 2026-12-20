@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- Satori (next/og) draws plain <img>. */
 /**
  * Parents' corner: a faithful light-mode Instagram post card for the Bend
- * Playground Passport email. Sits beside PostCard (X) and TikTokTile and uses
+ * Play Passport email. Sits beside PostCard (X) and TikTokTile and uses
  * the same crayon paper mat; only the mat is ours, the post keeps Instagram's
  * own look. Pure JSX + inline styles + inline SVG for next/og ImageResponse
  * (Satori). SVG helpers are plain functions, never JSX components.

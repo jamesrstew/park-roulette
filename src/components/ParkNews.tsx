@@ -231,7 +231,7 @@ function EmailRow({ email, trusted }: { email: EmailState; trusted: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="font-hand text-xl leading-tight">
-        Bend Playground Passport{" "}
+        Bend Play Passport{" "}
         <span className="font-body text-sm text-ink-soft">
           · Thursday mornings
         </span>

@@ -2,7 +2,7 @@ import { addDays, pacific } from "./news/time";
 
 /**
  * Ask moments: when the app may invite a family to the weekly picks
- * (Bend Playground Passport by email, the Weekend Pick by text). Pure, so
+ * (Bend Play Passport by email, the Weekend Pick by text). Pure, so
  * tests can pin any moment. Spec: /tmp/pr-news/ask-moments/spec.md.
  *
  * Three asks, one shared budget:

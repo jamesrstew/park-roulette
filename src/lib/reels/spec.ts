@@ -1,3 +1,4 @@
+import { IG_HANDLE } from "@/lib/brand";
 import { z } from "zod";
 import { MASHUP_THEMES } from "@/lib/social/model";
 import { usedTags } from "@/lib/social/handles";
@@ -475,11 +476,11 @@ export function renderProblems(
     ).map((t) => `@${t.handle}`.toLowerCase()),
   );
   const handles = (spec.caption.match(/@[\w.]+/g) ?? []).filter(
-    (h) => h.toLowerCase() !== "@park_roulette" && !tagged.has(h.toLowerCase()),
+    (h) => h.toLowerCase() !== IG_HANDLE && !tagged.has(h.toLowerCase()),
   );
   if (handles.length)
     out.push(
-      `caption names ${handles.join(", ")}: only @park_roulette goes in a caption`,
+      `caption names ${handles.join(", ")}: only ${IG_HANDLE} goes in a caption`,
     );
 
   // A list reel is all data: its own checks (lib/reels/list-format.ts).

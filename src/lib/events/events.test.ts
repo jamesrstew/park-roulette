@@ -421,7 +421,7 @@ describe("series, slugs and dates", () => {
     expect(t).toMatch(/, Nov 21 in Bend$/);
     expect(
       eventTitle(storedFrom(base(), null, ""), "one_off", base().dates[0]),
-    ).toBe("Fall Family Day, Nov 21 in Bend | Park Roulette");
+    ).toBe("Fall Family Day, Nov 21 in Bend | Bend Play Passport");
   });
 });
 

@@ -1102,13 +1102,13 @@ describe("composeEventsWeek", () => {
     expect(spec.slides.at(-1)).toMatchObject({
       t: "cta",
       line: "Details and more at",
-      url: "parkroulette.quest/events",
+      url: "BendPlayPassport.com/events",
       fine: COPY.eventsFine,
     });
     expect(spec.caption).toContain("Hosted by Deschutes Public Library.");
     expect(spec.caption).toContain(COPY.eventsFineCaption);
     expect(spec.caption).toContain(COPY.captionClose.events_week);
-    // "We" is Park Roulette's closing line only; never "I".
+    // "We" is Bend Play Passport's closing line only; never "I".
     expect(spec.caption).not.toMatch(/\b(i|me|my)\b/i);
     const lines = spec.caption!.split("\n");
     expect(lines[2]).toBe(

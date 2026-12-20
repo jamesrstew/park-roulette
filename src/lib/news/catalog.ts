@@ -3,7 +3,7 @@ import raw from "../../../data/news-catalog.json";
 import { PhotoSchema } from "./issue";
 
 /**
- * The curated catalog for Bend Playground Passport (data/news-catalog.json):
+ * The curated catalog for Bend Play Passport (data/news-catalog.json):
  * indoor backups, tips, passport challenges, event series, the calendar
  * file and the link allowlist. Issues refer to items by id only, so a
  * cooldown can't be dodged with new wording. Entries marked

@@ -447,7 +447,7 @@ describe.skipIf(!local)(
       // The alert and the publisher agree: the carousel stays home.
       const told = alerts.find((a) => /pairing reel not sent/.test(a.subject));
       expect(told?.text).toMatch(
-        /The carousel stays home because the reel may be up\. Check @park_roulette\./,
+        /The carousel stays home because the reel may be up\. Check @bendplaypassport\./,
       );
       expect(told?.text).not.toMatch(/goes out in its place|no pairings/);
       // It may be up: the rotation and the cooldown count it, and so does
@@ -542,7 +542,7 @@ describe.skipIf(!local)(
       expect(carouselCreates()).toHaveLength(0);
       expect((await carousel()).status).toBe("skipped");
       const told = alerts.find((a) => /unconfirmed/.test(a.subject));
-      expect(told?.text).toMatch(/It may be up: check @park_roulette first/);
+      expect(told?.text).toMatch(/It may be up: check @bendplaypassport first/);
       expect(told?.text).toMatch(
         /The carousel stays home because the reel may be up/,
       );

@@ -49,7 +49,7 @@ export function DesktopAside() {
             The whole bucket list
           </Link>
           <Link href="/newsletter" className="underline underline-offset-2">
-            Bend Playground Passport, the weekly email
+            Bend Play Passport, the weekly email
           </Link>
           <Link
             href="/privacy"

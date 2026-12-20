@@ -15,7 +15,7 @@ import { sweep } from "@/lib/sms";
  * (they hold phone numbers and IPs), and photo files nobody saved. A photo uploads the
  * moment it's picked, so a closed tab or a removed thumbnail leaves a file
  * with no review. Anything over a day old with no `media` row goes.
- * Also Bend Playground Passport's part: alert if Thursday's sender never
+ * Also Bend Play Passport's part: alert if Thursday's sender never
  * ran, and delete old send logs, webhook ids and confirmation records.
  * And the newsletter inbox's: stored issues over 120 days old go.
  * Mondays, season draws' weekly dry-run digest (lib/season-digest.ts), and

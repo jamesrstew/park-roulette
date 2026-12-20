@@ -2168,7 +2168,7 @@ describe.skipIf(!local)("Instagram, against Postgres", () => {
     expect(String(row.caption)).toContain(
       "Hosted by Deschutes Public Library.",
     );
-    expect(String(row.caption)).toContain("parkroulette.quest/events");
+    expect(String(row.caption)).toContain("BendPlayPassport.com/events");
     // Made once per slot.
     r = await store.runSocial(new Date("2026-11-24T15:00:00Z"), { fetchImpl });
     expect(r.notes).toContain("events_week: already made");

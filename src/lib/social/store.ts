@@ -772,7 +772,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         "A carousel item's what line may only use words from its own source (the venue's or event's what, or the park's features).",
       restrooms: restroomRule(months.posts),
       first_person:
-        'No I, me or my. "We", "our" and "us" only as Park Roulette in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
+        'No I, me or my. "We", "our" and "us" only as Bend Play Passport in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
       school_out:
         "Saying school is out needs break_id from breaks, covering the post's days and the towns you name.",
@@ -2846,8 +2846,8 @@ async function resolvePublishing(
         post,
         "unclear",
         post.kind === "reel"
-          ? "Publishing the weekly reel didn't answer, and its status still can't be read 2 hours later. It may already be up. Check @park_roulette first. Don't resend."
-          : "Publishing didn't answer and its status still can't be read 2 hours later. Check @park_roulette: it may or may not be up.",
+          ? "Publishing the weekly reel didn't answer, and its status still can't be read 2 hours later. It may already be up. Check @bendplaypassport first. Don't resend."
+          : "Publishing didn't answer and its status still can't be read 2 hours later. Check @bendplaypassport: it may or may not be up.",
       );
     }
     return;
@@ -2993,7 +2993,7 @@ async function tellReel(
     `pairing reel ${what}`,
     `${text}\n\n${
       !c.goes && c.mayBeUp
-        ? "The carousel stays home because the reel may be up. Check @park_roulette."
+        ? "The carousel stays home because the reel may be up. Check @bendplaypassport."
         : c.goes && c.already
           ? "The park pairings carousel went (or is going) out in its place, so the week has its pairings."
           : c.goes
@@ -3108,7 +3108,7 @@ async function reelStep(
     await tellReel(
       post,
       "not sent",
-      `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Check @park_roulette: if it isn't up, nothing went out. Don't resend.`,
+      `Reels mode turned ${mode === "stage" ? "to practice" : mode} while the weekly reel was going up, so it wasn't published. Check @bendplaypassport: if it isn't up, nothing went out. Don't resend.`,
       { now, runbook: false },
     );
     return;
@@ -3162,7 +3162,7 @@ async function reelStep(
         await tellReel(
           post,
           "unconfirmed",
-          "The pairing reel's container status still can't be read 2 hours after its time. It may be up: check @park_roulette first. Don't resend.",
+          "The pairing reel's container status still can't be read 2 hours after its time. It may be up: check @bendplaypassport first. Don't resend.",
           { now, runbook: false },
         );
         return;
@@ -3716,7 +3716,7 @@ async function reelWeekCheck(now: Date, notes: string[]) {
     alertLater({
       key: `social:reel-stuck:${today}`,
       subject: "Instagram reel: not out yet at 9:30 pm",
-      text: `The weekly reel post (${row.id}) is still ${row.status} at 9:30 pm, and the publisher's last run tonight is ${lastRunTonight(today)}. ${row.status === "publishing" ? "Its publish hasn't answered: check @park_roulette first. Don't resend." : "If it isn't up by then, it won't go out tonight (it's skipped once it's 2 hours late)."}`,
+      text: `The weekly reel post (${row.id}) is still ${row.status} at 9:30 pm, and the publisher's last run tonight is ${lastRunTonight(today)}. ${row.status === "publishing" ? "Its publish hasn't answered: check @bendplaypassport first. Don't resend." : "If it isn't up by then, it won't go out tonight (it's skipped once it's 2 hours late)."}`,
       everyMinutes: 24 * 60,
     });
   }
@@ -3931,8 +3931,8 @@ async function pairingWeekCheck(now: Date, notes: string[]) {
       subject: "Instagram pairing reel: not out yet at 9:30 pm",
       text: `The pairing reel post (${reel.id}) is still ${reel.status} at 9:30 pm, and the publisher's last run tonight is ${lastRunTonight(today)}. ${
         reel.status === "publishing"
-          ? "Its publish hasn't answered: check @park_roulette first. Don't resend. The carousel waits while it may be up."
-          : "Its container's status can't be read, so it isn't given up yet (it may have gone out): check @park_roulette. The carousel waits until it's settled."
+          ? "Its publish hasn't answered: check @bendplaypassport first. Don't resend. The carousel waits while it may be up."
+          : "Its container's status can't be read, so it isn't given up yet (it may have gone out): check @bendplaypassport. The carousel waits until it's settled."
       }`,
       everyMinutes: 24 * 60,
     });

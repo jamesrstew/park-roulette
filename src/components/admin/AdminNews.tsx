@@ -25,7 +25,7 @@ type IssueRow = {
   skipped: number;
 };
 
-/** Bend Playground Passport: the two switches and the recent issues. */
+/** Bend Play Passport: the two switches and the recent issues. */
 export function AdminNews({
   paused,
   dryRun,
@@ -78,7 +78,7 @@ export function AdminNews({
 }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-hand text-3xl">Bend Playground Passport</h2>
+      <h2 className="font-hand text-3xl">Bend Play Passport</h2>
       <div className="doodle-box-alt flex flex-col gap-2 p-3">
         <h3 className="font-hand text-2xl">All channels</h3>
         <Switch
@@ -154,7 +154,7 @@ export function AdminNews({
           line={
             social.dryRun
               ? "On: posts are drawn and checked, and the preview is emailed. Nothing posts, and the weekly reel goes no further than Practice."
-              : "Off: posts publish to @park_roulette. The weekly reel follows How reels post below."
+              : "Off: posts publish to @bendplaypassport. The weekly reel follows How reels post below."
           }
         />
         <span id="bend-news" />

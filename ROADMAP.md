@@ -29,7 +29,7 @@ playful first experience.
 
 ## Next
 
-4. **Bend Playground Passport, the weekly email** (built on branch
+4. **Bend Play Passport, the weekly email** (built on branch
    feat/playground-passport, 2026-11-19):
    double opt-in, one-click unsubscribe, Resend webhook, the plan, check and
    draft endpoints, the validator, the Thursday sender, the archive and

@@ -1,6 +1,6 @@
 # Reels: how we make them
 
-The rules for @park_roulette's countdown reels (James, November 2026). They
+The rules for @bendplaypassport's countdown reels (James, November 2026). They
 sit on top of `docs/voice.md`; where they differ, these win for reels.
 
 ## The point of view is our family's
@@ -163,7 +163,7 @@ both, by each one's day:
   its media id. A publish that never answered, whose status still can't
   be read 2 hours later, fails as **unconfirmed** (`report.unconfirmed`):
   it may be up, so nothing (not `--at now`, not a new render, not "Try
-  again") will send it again, and the alert says "Check @park_roulette
+  again") will send it again, and the alert says "Check @bendplaypassport
   first. Don't resend."
 - **What every post has, reels too:** the kill switch and
   `SOCIAL_PUBLISH=off` stop it, Meta's daily limit is read first, only
@@ -219,7 +219,7 @@ changed events). Under it:
   minutes before the publisher's last run that evening (9:15 pm in
   winter, 10:15 pm in summer), and never a pairing reel: **Try again**
   (the runbook's `--at now`).
-- Unconfirmed: "Check @park_roulette first. It may already be up." No
+- Unconfirmed: "Check @bendplaypassport first. It may already be up." No
   button.
 - Otherwise: "It'll try again next week. Nothing to do."
 
@@ -238,7 +238,7 @@ publish.mts --auto --at now` sends the same post at the next cron run
     (its facts are checked again first).
   - The cron only runs in the Thursday evening window. To go sooner,
     call `/api/cron/social` with `CRON_SECRET` as the bearer.
-- **Unconfirmed** ("Check @park_roulette first. Don't resend."; these
+- **Unconfirmed** ("Check @bendplaypassport first. Don't resend."; these
   alerts carry no runbook): look at the account. If the reel is up, paste
   its link on its page ("Paste its link"). If it clearly isn't, it waits
   for next week; every resend path refuses it while it's unconfirmed. To
@@ -328,7 +328,7 @@ of upcoming events" (James, November 2026).
   time chip and place under it, a send in its own crayon whose day comes
   from the events ("Send this to your Saturday crew.", or "weekend crew"
   when they span days), and a small, plain "More every Thursday at
-  parkroulette.quest" (no doodle, so it never reads as a fifth event), so a screenshot says where it came from (it may
+  BendPlayPassport.com" (no doodle, so it never reads as a fifth event), so a screenshot says where it came from (it may
   post Friday, so it never says "Thursday's email"). About 26.5 seconds.
   Red text is for the hook only; each event's chips and box take its own
   crayon, in turn (red, blue, green, purple). The hook doesn't repeat "this weekend" (the title
@@ -546,7 +546,7 @@ is code's, and its only Claude step writes the food places' lines ("The place
 lines"; `src/lib/reels/pairing.ts`).
 
 - **Bend first** (James, December 2026: locals rarely see content made
-  for Bend, and @park_roulette doesn't say it). The hook and the cover
+  for Bend, and @bendplaypassport doesn't say it). The hook and the cover
   open on where, huge: "Bend" (James, December 15, 2026: "someone's
   scrolling, they want to see content about where they live. The first
   0.5 seconds is crucial!"; see "The shape"). The reel's title (admin

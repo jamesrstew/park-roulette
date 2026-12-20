@@ -67,7 +67,7 @@ describe("the issue page's metadata", () => {
     expect(m.alternates?.canonical).toBe("/newsletter/2026-12-03");
     expect(m.openGraph).toMatchObject({
       url,
-      siteName: "Park Roulette",
+      siteName: "Bend Play Passport",
       title: "Juniper and the rain",
       description: "Plus a covered skate this week.",
     });

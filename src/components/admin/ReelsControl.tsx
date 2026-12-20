@@ -251,7 +251,7 @@ export function ReelPostActions({
     case "check-instagram":
       return (
         <p className="text-sm font-bold text-ink">
-          Check @park_roulette first. It may already be up.
+          Check @bendplaypassport first. It may already be up.
         </p>
       );
     case "next-week":

@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -23,9 +24,9 @@ import { NOINDEX } from "@/lib/site";
  */
 
 export const metadata: Metadata = {
-  title: "Our posts: tap the one you saw",
+  title: { absolute: `Our posts: tap the one you saw · ${BRAND_NAME}` },
   description:
-    "Every Park Roulette post for Central Oregon families, newest first, with its park, events or ideas one tap away.",
+    "Every Bend Play Passport post for Central Oregon families, newest first, with its park, events or ideas one tap away.",
   alternates: { canonical: "/social" },
   ...NOINDEX,
 };

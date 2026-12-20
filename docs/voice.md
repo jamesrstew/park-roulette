@@ -1,6 +1,12 @@
-# Park Roulette voice guide
+# Bend Play Passport voice guide
 
 For people and for the routines that write the newsletter, the Instagram posts, and the Friday text. If this guide and a routine's own file disagree, the routine's file wins until someone updates one of them. The places where this guide suggests a change are marked **Proposed change**.
+
+## Our names
+
+- **Bend Play Passport**: the Thursday email, the kids' events, Instagram (@bendplaypassport) and Facebook, and the site's reading pages. Always written in full.
+- **Park Roulette**: the spin-the-wheel game and app, and the sender of the Weekend Pick texts (they always start "Park Roulette:").
+- Never "Passport" alone: that's the app's stamps tab.
 
 ## Who we sound like
 
