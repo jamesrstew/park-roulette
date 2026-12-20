@@ -11,7 +11,7 @@ import { LegalPage, Mail, OPERATOR, Section } from "@/components/legal/Legal";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: "The rules for playing Park Roulette.",
+  description: "The rules for Park Roulette and Bend Play Passport.",
 };
 
 export default function TermsPage() {
@@ -37,7 +37,8 @@ export default function TermsPage() {
             <Link href="/privacy" className="underline">
               Privacy Policy
             </Link>
-            . If you don&apos;t agree, please don&apos;t use Park Roulette.
+            . If you don&apos;t agree, please don&apos;t use Park Roulette or
+            Bend Play Passport.
           </p>
         </>
       }

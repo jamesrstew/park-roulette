@@ -5,7 +5,7 @@ import { LegalPage, Mail, OPERATOR, Section } from "@/components/legal/Legal";
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
-    "What Park Roulette collects, who can see it, and how to delete it.",
+    "What Park Roulette and Bend Play Passport collect, who can see it, and how to delete it.",
 };
 
 export default function PrivacyPage() {
@@ -37,11 +37,11 @@ export default function PrivacyPage() {
       <Section title="Who we are">
         <p>
           Park Roulette and Bend Play Passport (bendplaypassport.com,
-          parkroulette.quest and @bendplaypassport on Instagram and Facebook)
-          are run by {OPERATOR}, an Oregon limited liability company
-          (&ldquo;we&rdquo; or &ldquo;us&rdquo;). This policy explains what we
-          collect, why, who sees it, and your choices. Questions, requests or
-          worries: <Mail />.
+          bendplaygroundpassport.com, parkroulette.quest, @bendplaypassport on
+          Instagram and our Facebook Page) are run by {OPERATOR}, an Oregon
+          limited liability company (&ldquo;we&rdquo; or &ldquo;us&rdquo;). This
+          policy explains what we collect, why, who sees it, and your choices.
+          Questions, requests or worries: <Mail />.
         </p>
       </Section>
 

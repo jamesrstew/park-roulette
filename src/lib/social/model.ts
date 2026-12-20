@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { BRAND_HOST } from "@/lib/brand";
-import { SITE_URL } from "@/lib/site";
 import { addDays, pacificInstant, weekdayOf } from "@/lib/news/time";
 import type { NewsFacts, NewsSlideSpec } from "./bend-news-types";
 import type { Tag } from "./handles";
@@ -161,8 +160,8 @@ export const HEADLINE_MIN_WORDS = 4;
 export const HASHTAGS = ["#BendOregon", "#CentralOregon", "#BendKids"] as const;
 export const MAX_HASHTAGS = 3;
 
-/** Our site (lib/site.ts), for links in posts and the bio. */
-export const SITE = SITE_URL;
+/** Our site, for links in posts and the bio (never the brand domain: lib/brand.ts). */
+export const SITE = "https://parkroulette.quest";
 /** The address slides and captions print (lib/brand.ts). */
 const HOST = BRAND_HOST;
 /**

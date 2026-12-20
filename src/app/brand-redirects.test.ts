@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
 import config from "../../next.config";
+import { OLD_IG_HANDLE } from "@/lib/brand";
+
+const BRAND_HOSTS = [
+  "bendplaypassport\\.com",
+  "www\\.bendplaypassport\\.com",
+  "bendplaygroundpassport\\.com",
+  "www\\.bendplaygroundpassport\\.com",
+];
 
 /** Bend Play Passport's domains are front doors to parkroulette.quest. */
 describe("the brand domains' redirects", () => {
@@ -8,23 +16,38 @@ describe("the brand domains' redirects", () => {
     const brand = all.filter((r) =>
       r.has?.some((h) => h.type === "host" && /bendplay/.test(String(h.value))),
     );
-    // Four hosts (with and without www), two rules each.
-    expect(brand).toHaveLength(8);
-    for (const r of brand) {
-      expect(r.permanent).toBe(false);
-      expect(r.destination).toMatch(/^https:\/\/parkroulette\.quest\//);
-    }
-    const root = brand.filter((r) => r.source === "/");
-    expect(root.map((r) => r.destination)).toEqual(
-      Array(4).fill("https://parkroulette.quest/news"),
+    // Exactly these hosts, dots escaped (Next anchors the value as a regex).
+    expect([...new Set(brand.map((r) => String(r.has![0].value)))]).toEqual(
+      BRAND_HOSTS,
     );
-    // Hosts are matched exactly (dots escaped), never parkroulette.quest.
-    const hosts = brand.map((r) => String(r.has![0].value));
-    expect(hosts).toContain("bendplaypassport\\.com");
-    expect(hosts.some((h) => /parkroulette/.test(h))).toBe(false);
+    for (const host of BRAND_HOSTS) {
+      const rules = brand
+        .filter((r) => r.has![0].value === host)
+        .map(({ source, destination, permanent }) => ({
+          source,
+          destination,
+          permanent,
+        }));
+      expect(rules).toEqual([
+        {
+          source: "/",
+          destination: "https://parkroulette.quest/news",
+          permanent: false,
+        },
+        {
+          source: "/:path+",
+          destination: "https://parkroulette.quest/:path+",
+          permanent: false,
+        },
+      ]);
+    }
     // The site's own host is never redirected.
     expect(
       all.some((r) => r.has?.some((h) => /parkroulette/.test(String(h.value)))),
     ).toBe(false);
+  });
+
+  it("knows the old handle, kept as a placeholder", () => {
+    expect(OLD_IG_HANDLE).toBe("@park_roulette");
   });
 });

@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Shortlist } from "@/components/events/Shortlist";
@@ -5,7 +6,7 @@ import { PageTitle } from "@/components/PageTitle";
 import { NOINDEX } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Saved events",
+  title: { absolute: `Saved events · ${BRAND_NAME}` },
   description: "Your family's shortlist of kids' events.",
   ...NOINDEX,
 };

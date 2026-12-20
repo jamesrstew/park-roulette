@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -21,7 +22,10 @@ import { latestIssue } from "@/lib/news/data";
 import type { TextPeriod } from "@/lib/news/tiers";
 import { issueRow, scoopEvents, scoopWeather } from "@/lib/scoop";
 
-export const metadata: Metadata = { title: "The scoop" };
+export const metadata: Metadata = {
+  // The brand domain's landing page (next.config.ts): its own name.
+  title: { absolute: `The scoop · ${BRAND_NAME}` },
+};
 
 /**
  * The scoop: Bend's next 3 days, this week's pick, kids' events coming up,
@@ -37,6 +41,9 @@ export default function NewsPage() {
         color="teal"
         underline="pink"
         underlineWidth="w-28"
+        subtitle={
+          <p>From {BRAND_NAME}: the weekend, the weather and what&apos;s on.</p>
+        }
       />
       <Suspense fallback={<Placeholder className="h-[10.25rem]" />}>
         <Weather />
