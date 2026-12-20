@@ -11,16 +11,17 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <LegalPage
-      updated="December 10, 2026"
+      updated="December 20, 2026"
       lead="Privacy"
       accent="Policy"
       intro={
         <>
           <p>
             <b>The short version.</b> Park Roulette is a free game for families
-            visiting playgrounds in Central Oregon. It&apos;s run by {OPERATOR},
-            a small Oregon company. We collect as little as we can, we never
-            sell it, and we don&apos;t track you. We count page visits with a
+            visiting playgrounds in Central Oregon, and Bend Play Passport is
+            its free weekly email and events list. Both are run by {OPERATOR}, a
+            small Oregon company. We collect as little as we can, we never sell
+            it, and we don&apos;t track you. We count page visits with a
             privacy-friendly tool that uses no cookies and doesn&apos;t identify
             you.
           </p>
@@ -35,10 +36,12 @@ export default function PrivacyPage() {
     >
       <Section title="Who we are">
         <p>
-          Park Roulette (parkroulette.quest) is run by {OPERATOR}, an Oregon
-          limited liability company (&ldquo;we&rdquo; or &ldquo;us&rdquo;). This
-          policy explains what we collect, why, who sees it, and your choices.
-          Questions, requests or worries: <Mail />.
+          Park Roulette and Bend Play Passport (bendplaypassport.com,
+          parkroulette.quest and @bendplaypassport on Instagram and Facebook)
+          are run by {OPERATOR}, an Oregon limited liability company
+          (&ldquo;we&rdquo; or &ldquo;us&rdquo;). This policy explains what we
+          collect, why, who sees it, and your choices. Questions, requests or
+          worries: <Mail />.
         </p>
       </Section>
 
@@ -298,7 +301,7 @@ export default function PrivacyPage() {
             Instagram, Facebook, email or text), once per visit.
           </li>
           <li>
-            <b>Resend</b> sends our emails. If you sign up for Bend Playground
+            <b>Resend</b> sends our emails. If you sign up for Bend Play
             Passport, it gets your email address to send it and the welcome
             email, and tells us if an email bounces or is marked as spam. Open
             and click tracking are off. Resend also sends our team alerts about
@@ -352,16 +355,16 @@ export default function PrivacyPage() {
 
       <Section title="Bend Play Passport and Weekend Pick" id="park-news">
         <p>
-          If you choose to, you can give us your email for Bend Playground
-          Passport: weekly park picks for the forecast, closures and indoor
-          backups, every Thursday morning. You can sign up in the app or on our
-          website, with or without an account. It&apos;s never required, our
-          email signup is for grown-ups, and kids are never asked. When you sign
-          up, we send one short welcome email with an unsubscribe link, in case
-          it wasn&apos;t you. Unsubscribe anytime. If you&apos;re signed in and
-          type an address that&apos;s already on our list, we email that address
-          a link to connect it to your family instead; the link works for 7
-          days, and nothing connects unless it&apos;s tapped.
+          If you choose to, you can give us your email for Bend Play Passport:
+          weekly park picks for the forecast, closures and indoor backups, every
+          Thursday morning. You can sign up in the app or on our website, with
+          or without an account. It&apos;s never required, our email signup is
+          for grown-ups, and kids are never asked. When you sign up, we send one
+          short welcome email with an unsubscribe link, in case it wasn&apos;t
+          you. Unsubscribe anytime. If you&apos;re signed in and type an address
+          that&apos;s already on our list, we email that address a link to
+          connect it to your family instead; the link works for 7 days, and
+          nothing connects unless it&apos;s tapped.
         </p>
         <ul>
           <li>

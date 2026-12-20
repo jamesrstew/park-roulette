@@ -154,8 +154,8 @@ export default function EventsPage(props: Props) {
     <div className="flex flex-col gap-5">
       <div className="-mb-3 flex items-center justify-between gap-2">
         <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
-          <Link href="/" className="underline">
-            {BRAND_NAME}
+          <Link href="/news" className="underline">
+            The scoop
           </Link>{" "}
           › Kids&apos; events
         </nav>
@@ -588,8 +588,8 @@ async function Listing({ searchParams }: Props) {
                 {
                   "@type": "ListItem",
                   position: 1,
-                  name: BRAND_NAME,
-                  item: SITE_URL,
+                  name: "The scoop",
+                  item: `${SITE_URL}/news`,
                 },
                 {
                   "@type": "ListItem",

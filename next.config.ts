@@ -1,19 +1,19 @@
 import type { NextConfig } from "next";
 
-/** The site's own address (lib/site.ts SITE_URL, read here at build). */
-const SITE_ORIGIN = (
-  process.env.NEXT_PUBLIC_SITE_URL ?? "https://parkroulette.quest"
-).replace(/\/$/, "");
-const SITE_HOST = new URL(SITE_ORIGIN).host;
-/** Every host of ours that should land on the site's own host. */
-const OTHER_HOSTS = [
-  "parkroulette.quest",
-  "www.parkroulette.quest",
+/**
+ * Bend Play Passport's domains (lib/brand.ts): front doors to this site,
+ * which stays on parkroulette.quest (texts, webhooks, sign-in and the
+ * installed app all live there). The bare domain lands on the scoop (the
+ * email, events and weather); any other path on the same path here.
+ * Temporary (307): nothing is cached, so the site can move later.
+ */
+const BRAND_HOSTS = [
   "bendplaypassport.com",
   "www.bendplaypassport.com",
   "bendplaygroundpassport.com",
   "www.bendplaygroundpassport.com",
 ];
+const SITE_ORIGIN = "https://parkroulette.quest";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -54,17 +54,25 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      // Bend Play Passport (lib/brand.ts): every other host we own sends
-      // its pages to the site's own host, path and query kept. Inert until
-      // NEXT_PUBLIC_SITE_URL names the new domain (it skips the site's own
-      // host). Never /api: webhooks (Twilio, Resend, Meta) and the
-      // routines post to parkroulette.quest and must not be redirected.
-      ...OTHER_HOSTS.filter((h) => h !== SITE_HOST).map((host) => ({
-        source: "/:path((?!api/).*)",
-        has: [{ type: "host" as const, value: host }],
-        destination: `${SITE_ORIGIN}/:path`,
-        permanent: true,
-      })),
+      ...BRAND_HOSTS.flatMap((host) => {
+        const has = [
+          { type: "host" as const, value: host.replace(/\./g, "\\.") },
+        ];
+        return [
+          {
+            source: "/",
+            has,
+            destination: `${SITE_ORIGIN}/news`,
+            permanent: false,
+          },
+          {
+            source: "/:path+",
+            has,
+            destination: `${SITE_ORIGIN}/:path+`,
+            permanent: false,
+          },
+        ];
+      }),
       // Issues moved to /newsletter before issue 1; a 308 keeps old links.
       {
         source: "/news/issues/:path*",

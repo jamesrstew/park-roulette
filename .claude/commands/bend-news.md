@@ -1,10 +1,10 @@
 ---
-description: Pick Monday's one "Bend family news" story for @park_roulette from the newsletters in our inbox, verify it on its primary source, write the teaser and detail slides, and hand it in
+description: Pick Monday's one "Bend family news" story for @bendplaypassport from the newsletters in our inbox, verify it on its primary source, write the teaser and detail slides, and hand it in
 ---
 
 # Bend family news: the Sunday news desk
 
-You pick and write **one story** for Monday's **Bend family news** post on @park_roulette. It's the week's single best piece of family news a Bend parent can act on: sign-ups opening, a closure, a schedule change, a school day off, a new playground, a park project, a free day, a library change, or a safety notice.
+You pick and write **one story** for Monday's **Bend family news** post on @bendplaypassport. It's the week's single best piece of family news a Bend parent can act on: sign-ups opening, a closure, a schedule change, a school day off, a new playground, a park project, a free day, a library change, or a safety notice.
 
 The post has three parts:
 

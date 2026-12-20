@@ -1,4 +1,4 @@
-import { IG_HANDLE, OLD_IG_HANDLE } from "@/lib/brand";
+import { IG_HANDLE } from "@/lib/brand";
 import { z } from "zod";
 import { MASHUP_THEMES } from "@/lib/social/model";
 import { usedTags } from "@/lib/social/handles";
@@ -476,10 +476,7 @@ export function renderProblems(
     ).map((t) => `@${t.handle}`.toLowerCase()),
   );
   const handles = (spec.caption.match(/@[\w.]+/g) ?? []).filter(
-    (h) =>
-      h.toLowerCase() !== IG_HANDLE &&
-      h.toLowerCase() !== OLD_IG_HANDLE &&
-      !tagged.has(h.toLowerCase()),
+    (h) => h.toLowerCase() !== IG_HANDLE && !tagged.has(h.toLowerCase()),
   );
   if (handles.length)
     out.push(

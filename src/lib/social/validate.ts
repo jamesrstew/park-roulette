@@ -203,7 +203,7 @@ const norm = (s: string) => s.replace(/[‘’]/g, "'");
 // Any spacing or case, as the issue and events checkers.
 const COMPETITORS = /bend[\s_.-]*(family[\s_.-]*loop|buzz)/i;
 /**
- * No "I". "We" is Park Roulette, the publisher, and only in a few fixed
+ * No "I". "We" is Bend Play Passport, the publisher, and only in a few fixed
  * frames ("This week we're featuring ...", "we picked", "our pick"): any
  * other we, our or us reads as a family that went, or a plan to meet, and
  * is refused. Words that aren't ours (an event's own summary) take no
@@ -355,7 +355,7 @@ export function textProblems(
   }: {
     month: number;
     label: string;
-    /** May "we" and "our" appear (Park Roulette speaking)? Default yes. */
+    /** May "we" and "our" appear (Bend Play Passport speaking)? Default yes. */
     plural?: boolean;
   },
 ): string[] {
@@ -364,7 +364,7 @@ export function textProblems(
   if (COMPETITORS.test(t)) out.push(`${label}: never name another newsletter.`);
   if (FIRST_PERSON.test(t))
     out.push(
-      `${label}: no first person singular ("I", "me", "my"). "We" is Park Roulette.`,
+      `${label}: no first person singular ("I", "me", "my"). "We" is Bend Play Passport.`,
     );
   if (!plural && FIRST_PERSON_PLURAL.test(t))
     out.push(

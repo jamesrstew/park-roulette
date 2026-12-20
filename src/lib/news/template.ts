@@ -641,7 +641,7 @@ export function renderCard(v: View): string {
   parts.push(
     row(
       `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="middle" width="56" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="Park Roulette" style="${SQUARE(56)} border-radius:12px; object-fit:contain; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
+<td valign="middle" width="56" style="padding-right:14px;"><a href="${esc(v.site)}" style="text-decoration:none;"><img src="${esc(v.site)}/icon/512" width="56" height="56" alt="" style="${SQUARE(56)} border-radius:12px; object-fit:contain; font-family:${BODY}; font-size:12px; color:${C.ink};"></a></td>
 <td valign="middle"><div class="txt" style="font-family:${HAND}; font-size:26px; line-height:30px; font-weight:bold; color:${C.ink};">${esc(NEWS_NAME)}</div>
 <div class="txt-soft" style="font-family:${BODY}; font-size:14px; line-height:20px; color:${C.soft};">${esc(v.dateLine)}</div></td>
 </tr></table>`,

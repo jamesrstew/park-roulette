@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import { z } from "zod";
 import { type Ages, ageTags } from "./ages";
 import { CATALOG } from "@/lib/news/catalog";
@@ -690,7 +691,7 @@ export function domainOf(url: string): string {
 // --- Titles and descriptions -------------------------------------------------
 
 /**
- * "{Title}, {Nov 21} in {Town} | Park Roulette", at most 65 characters:
+ * "{Title}, {Nov 21} in {Town} | Bend Play Passport", at most 65 characters:
  * drop the suffix first, then shorten the event name, never the date or
  * the town. A series uses its pattern ("Saturdays in Bend") or "next Nov 21".
  */
@@ -706,7 +707,7 @@ export function eventTitle(
       : next
         ? `${kind === "one_off" ? "" : "next "}${monthDay(next.day)} in ${e.venue.town}`
         : `in ${e.venue.town}`;
-  const full = `${e.title}, ${when} | Park Roulette`;
+  const full = `${e.title}, ${when} | ${BRAND_NAME}`;
   if (full.length <= 65) return full;
   const bare = `${e.title}, ${when}`;
   if (bare.length <= 65) return bare;

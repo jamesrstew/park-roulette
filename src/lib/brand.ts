@@ -8,6 +8,13 @@
  */
 export const BRAND_NAME = "Bend Play Passport";
 
+/**
+ * The address we print on slides, reels and captions: our front door
+ * (next.config.ts sends it on to parkroulette.quest), in camel case so
+ * it reads at a glance. Never a link target in code: links use SITE_URL.
+ */
+export const BRAND_HOST = "BendPlayPassport.com";
+
 /** Our Instagram account (renamed from @park_roulette). */
 export const IG_HANDLE = "@bendplaypassport";
 

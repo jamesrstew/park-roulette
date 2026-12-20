@@ -96,7 +96,11 @@ export default function TextsPage({ searchParams }: Props) {
         color="green"
         underline="orange"
         underlineWidth="w-40"
-        subtitle={<p>{TEXTS_COPY.subtitle}</p>}
+        subtitle={
+          <p>
+            {TEXTS_COPY.subtitle} {TEXTS_COPY.from}
+          </p>
+        }
       />
       <Suspense fallback={<CrayonLoading label="One sec…" />}>
         <Optin searchParams={searchParams} />

@@ -254,7 +254,7 @@ export default function NewsletterPage() {
         › {NEWS_NAME}
       </nav>
       <PageTitle
-        lead="Bend Playground"
+        lead="Bend Play"
         accent="Passport"
         color="blue"
         underline="yellow"
@@ -288,7 +288,8 @@ export default function NewsletterPage() {
         .
       </p>
       <p className="text-sm text-ink-soft">
-        Written by James, a Bend dad who made Park Roulette.{" "}
+        Written by James, a Bend dad who also made Park Roulette, the
+        spin-for-a-park game.{" "}
         <a href="/newsletter/rss.xml" className="underline">
           RSS
         </a>

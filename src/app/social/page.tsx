@@ -25,7 +25,7 @@ import { NOINDEX } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Our posts: tap the one you saw",
   description:
-    "Every Park Roulette post for Central Oregon families, newest first, with its park, events or ideas one tap away.",
+    "Every Bend Play Passport post for Central Oregon families, newest first, with its park, events or ideas one tap away.",
   alternates: { canonical: "/social" },
   ...NOINDEX,
 };

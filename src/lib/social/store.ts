@@ -772,7 +772,7 @@ export async function socialPlan(now: Date, weekOf = planWeek(now)) {
         "A carousel item's what line may only use words from its own source (the venue's or event's what, or the park's features).",
       restrooms: restroomRule(months.posts),
       first_person:
-        'No I, me or my. "We", "our" and "us" only as Park Roulette in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
+        'No I, me or my. "We", "our" and "us" only as Bend Play Passport in these frames: we\'re featuring, this week we\'re featuring, we picked, our pick, this week\'s pick, we send, our free Thursday email, we hope (a wish: "we hope the sun holds for Saturday"). Every other we, our or us is refused.',
       dated: `Dated items start ${DATED_LEAD_HOURS}+ hours after the post goes out.`,
       school_out:
         "Saying school is out needs break_id from breaks, covering the post's days and the towns you name.",

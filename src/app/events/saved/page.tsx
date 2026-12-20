@@ -19,8 +19,8 @@ export default function SavedEventsPage() {
   return (
     <div className="flex flex-col gap-5">
       <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
-        <Link href="/" className="underline">
-          Park Roulette
+        <Link href="/news" className="underline">
+          The scoop
         </Link>{" "}
         ›{" "}
         <Link href="/events" className="underline">

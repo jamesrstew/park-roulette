@@ -162,6 +162,8 @@ export const TEXTS_COPY = {
   codeFirst: "We'll text you a code first.",
   title: "Weekend Pick",
   subtitle: "One playground for the weekend, texted Friday afternoons.",
+  /** The texts come from the game's name (their carrier registration). */
+  from: "Texts come from Park Roulette, our spin-for-a-park game.",
   firstLooksLike:
     "First we'll send a quick confirmation. Your Friday texts will look like this:",
   off: "One playground to try, every Friday, by text.",

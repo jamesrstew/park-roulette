@@ -1328,7 +1328,7 @@ export function composeTeaser(
       t: "headline",
       words: headline,
       highlight: word ?? park.name.split(" ")[0],
-      kicker: "Bend Play Passport",
+      kicker: "Today's free email",
       swipe: true,
     },
     ...(usable(issue)

@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { BRAND_HOST } from "@/lib/brand";
 import { SITE_URL } from "@/lib/site";
 import { addDays, pacificInstant, weekdayOf } from "@/lib/news/time";
 import type { NewsFacts, NewsSlideSpec } from "./bend-news-types";
 import type { Tag } from "./handles";
 
 /**
- * Park Roulette on Instagram (@bendplaypassport): the post types, the weekly
+ * Bend Play Passport on Instagram (@bendplaypassport): the post types, the weekly
  * calendar, the fixed copy and the shapes the Sunday routine hands in.
  * Pure (no server imports). Spec: /tmp/pr-news/batch6/social-spec.md, with
  * decisions 7, 10 and 13 of batch6-decisions.md on top (no human photo
@@ -162,8 +163,8 @@ export const MAX_HASHTAGS = 3;
 
 /** Our site (lib/site.ts), for links in posts and the bio. */
 export const SITE = SITE_URL;
-/** Its bare host, as a slide or caption prints it ("bendplaypassport.com"). */
-const HOST = new URL(SITE_URL).host;
+/** The address slides and captions print (lib/brand.ts). */
+const HOST = BRAND_HOST;
 /**
  * The link-in-bio page (the grid of our posts, with the signup on top),
  * with where the visit came from. Instagram's bio still says /ig, which

@@ -45,7 +45,7 @@ type Props = {
 };
 
 /** The kicker: what this is, for a parent who tapped a text or a forward. */
-const KICKER = `${NEWS_NAME}, from Park Roulette: a free weekend plan for Central Oregon families, every Thursday`;
+const KICKER = `${NEWS_NAME}: a free weekend plan for Central Oregon families, every Thursday`;
 
 /** "Nov 20 to 22" (or "Nov 29 to Dec 1"). */
 function weekendRange(date: string): string {
@@ -104,7 +104,7 @@ export async function generateMetadata({
     openGraph: {
       type: "article",
       url,
-      siteName: "Park Roulette",
+      siteName: NEWS_NAME,
       title: subject,
       description: issue.preview,
       images: [image],
