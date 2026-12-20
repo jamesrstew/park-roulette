@@ -110,7 +110,7 @@ describe("Vercel's numbers", () => {
       ],
       events: { Spin: { count: 12, visitors: 5 } },
       askShownBy: {},
-      arrivedBy: { ig: 3, fb: 1, email: 4 },
+      arrivedBy: { ig: 3, fb: 1, bpp: 2, email: 4 },
       daily: [],
     };
     const m: Record<string, number | null> = {};
@@ -122,6 +122,7 @@ describe("Vercel's numbers", () => {
     expect(m.spins).toBe(12);
     expect(m.code_requested).toBe(0);
     expect(m.arrived_social).toBe(4);
+    expect(m.arrived_bpp).toBe(2);
     expect(d.topPaths?.map((p) => p.path)).toEqual(["/"]);
   });
 });
@@ -196,6 +197,7 @@ describe("the reading", () => {
 
   it("reads which of our links a landing came from", () => {
     expect(arrivalSource("ig", null, null)).toBe("ig");
+    expect(arrivalSource("bpp", null, null)).toBe("bpp");
     expect(arrivalSource(null, "email", null)).toBe("email");
     expect(arrivalSource(null, null, "text")).toBe("text");
     expect(arrivalSource("<script>", null, null)).toBeNull();

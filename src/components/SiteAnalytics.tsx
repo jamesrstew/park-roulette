@@ -48,6 +48,14 @@ export function SiteAnalytics() {
     }
     trackEvent(EVENTS.arrived, { from: arrivedFrom });
   }, [arrivedFrom]);
+  // from=bpp (next.config.ts) is only for the count above: drop it so a
+  // shared link doesn't count again. Nothing else reads it.
+  useEffect(() => {
+    if (arrivedFrom !== "bpp") return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("from");
+    window.history.replaceState(window.history.state, "", url);
+  }, [arrivedFrom]);
   useEffect(() => {
     if (!evKey) return;
     if (Object.prototype.hasOwnProperty.call(URL_EVENTS, evKey)) {

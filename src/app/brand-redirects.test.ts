@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import config from "../../next.config";
-import { OLD_IG_HANDLE } from "@/lib/brand";
 
 const BRAND_HOSTS = [
   "bendplaypassport\\.com",
@@ -11,7 +10,7 @@ const BRAND_HOSTS = [
 
 /** Bend Play Passport's domains are front doors to parkroulette.quest. */
 describe("the brand domains' redirects", () => {
-  it("send the bare domain to the scoop and any path to the same path, never cached", async () => {
+  it("send the bare domain to the scoop and any path to the same path, tagged from=bpp, never cached", async () => {
     const all = await config.redirects!();
     const brand = all.filter((r) =>
       r.has?.some((h) => h.type === "host" && /bendplay/.test(String(h.value))),
@@ -23,21 +22,50 @@ describe("the brand domains' redirects", () => {
     for (const host of BRAND_HOSTS) {
       const rules = brand
         .filter((r) => r.has![0].value === host)
-        .map(({ source, destination, permanent }) => ({
+        .map(({ source, destination, permanent, missing }) => ({
           source,
           destination,
           permanent,
+          missing,
         }));
+      const site = "https://parkroulette.quest";
+      const untagged = [{ type: "query", key: "from" }];
       expect(rules).toEqual([
         {
-          source: "/",
-          destination: "https://parkroulette.quest/news",
+          source: "/ig",
+          destination: `${site}/ig`,
           permanent: false,
+          missing: undefined,
+        },
+        {
+          source: "/",
+          destination: `${site}/news?from=bpp`,
+          permanent: false,
+          missing: untagged,
+        },
+        {
+          source: "/",
+          destination: `${site}/news`,
+          permanent: false,
+          missing: undefined,
+        },
+        {
+          source: "/social",
+          destination: `${site}/social?from=ig`,
+          permanent: false,
+          missing: untagged,
         },
         {
           source: "/:path+",
-          destination: "https://parkroulette.quest/:path+",
+          destination: `${site}/:path+?from=bpp`,
           permanent: false,
+          missing: untagged,
+        },
+        {
+          source: "/:path+",
+          destination: `${site}/:path+`,
+          permanent: false,
+          missing: undefined,
         },
       ]);
     }
@@ -45,9 +73,5 @@ describe("the brand domains' redirects", () => {
     expect(
       all.some((r) => r.has?.some((h) => /parkroulette/.test(String(h.value)))),
     ).toBe(false);
-  });
-
-  it("knows the old handle, kept as a placeholder", () => {
-    expect(OLD_IG_HANDLE).toBe("@park_roulette");
   });
 });

@@ -6,6 +6,12 @@ import type { NextConfig } from "next";
  * installed app all live there). The bare domain lands on the scoop (the
  * email, events and weather); any other path on the same path here.
  * Temporary (307): nothing is cached, so the site can move later.
+ *
+ * Arrivals are tagged ?from=bpp (lib/growth/arrival.ts), since a redirect
+ * leaves no trace of the host in analytics. Links that already say where
+ * they're from keep their own from=. /social is the Instagram and Facebook
+ * bio link, so it's tagged ig like parkroulette.quest/ig. /ig itself
+ * passes through untouched, so its own route adds from=ig.
  */
 const BRAND_HOSTS = [
   "bendplaypassport.com",
@@ -58,20 +64,30 @@ const nextConfig: NextConfig = {
         const has = [
           { type: "host" as const, value: host.replace(/\./g, "\\.") },
         ];
+        const untagged = [{ type: "query" as const, key: "from" }];
         return [
+          { source: "/ig", has, destination: `${SITE_ORIGIN}/ig` },
           {
             source: "/",
             has,
-            destination: `${SITE_ORIGIN}/news`,
-            permanent: false,
+            missing: untagged,
+            destination: `${SITE_ORIGIN}/news?from=bpp`,
+          },
+          { source: "/", has, destination: `${SITE_ORIGIN}/news` },
+          {
+            source: "/social",
+            has,
+            missing: untagged,
+            destination: `${SITE_ORIGIN}/social?from=ig`,
           },
           {
             source: "/:path+",
             has,
-            destination: `${SITE_ORIGIN}/:path+`,
-            permanent: false,
+            missing: untagged,
+            destination: `${SITE_ORIGIN}/:path+?from=bpp`,
           },
-        ];
+          { source: "/:path+", has, destination: `${SITE_ORIGIN}/:path+` },
+        ].map((r) => ({ ...r, permanent: false }));
       }),
       // Issues moved to /newsletter before issue 1; a 308 keeps old links.
       {

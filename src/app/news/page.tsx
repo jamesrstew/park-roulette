@@ -25,6 +25,8 @@ import { issueRow, scoopEvents, scoopWeather } from "@/lib/scoop";
 export const metadata: Metadata = {
   // The brand domain's landing page (next.config.ts): its own name.
   title: { absolute: `The scoop · ${BRAND_NAME}` },
+  // Arrivals carry ?from=bpp; the page itself is just /news.
+  alternates: { canonical: "/news" },
 };
 
 /**
