@@ -17,6 +17,3 @@ export const BRAND_HOST = "BendPlayPassport.com";
 
 /** Our Instagram account (renamed from @park_roulette). */
 export const IG_HANDLE = "@bendplaypassport";
-
-/** The account's old name: still ours, kept so nobody else takes it. */
-export const OLD_IG_HANDLE = "@park_roulette";

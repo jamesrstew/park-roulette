@@ -95,7 +95,7 @@ export type Traffic = {
   events: Record<string, { count: number; visitors: number }>;
   /** "Ask shown" by channel (email, text, both). */
   askShownBy: Record<string, number>;
-  /** "Arrived" by from (ig, ig_dm, fb, email, text). */
+  /** "Arrived" by from (ig, ig_dm, fb, bpp, email, text). */
   arrivedBy: Record<string, number>;
   /** Visitors per UTC day (for the web view's chart). */
   daily: { day: string; visitors: number; pageviews: number }[];
@@ -302,4 +302,5 @@ export function applyTraffic(t: Traffic, metrics: Metrics, details: Details) {
   metrics.code_requested = t.events["Code requested"]?.count ?? 0;
   metrics.arrived_social =
     (t.arrivedBy.ig ?? 0) + (t.arrivedBy.ig_dm ?? 0) + (t.arrivedBy.fb ?? 0);
+  metrics.arrived_bpp = t.arrivedBy.bpp ?? 0;
 }
