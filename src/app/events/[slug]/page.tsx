@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -97,7 +98,7 @@ export default function EventPage(props: Props) {
     <div className="flex flex-col gap-5">
       <nav aria-label="Breadcrumb" className="text-sm text-ink-soft">
         <Link href="/" className="underline">
-          Park Roulette
+          {BRAND_NAME}
         </Link>{" "}
         ›{" "}
         <Link href="/events" className="underline">
@@ -533,7 +534,7 @@ async function Event({ params }: Props) {
           <p className="leading-snug">
             In{" "}
             <Link href={`/newsletter/${featured}`} className="underline">
-              Bend Playground Passport, {monthDay(featured)}
+              Bend Play Passport, {monthDay(featured)}
             </Link>
             .
           </p>
@@ -567,7 +568,7 @@ async function Event({ params }: Props) {
               {
                 "@type": "ListItem",
                 position: 1,
-                name: "Park Roulette",
+                name: BRAND_NAME,
                 item: SITE_URL,
               },
               {

@@ -16,7 +16,7 @@ import { blockedLink, MENTIONS } from "./validate";
 /**
  * Parents' corner suggestions, the pure half (lib/news/suggestions.ts
  * talks to Meta and the database). James shares a post with
- * @park_roulette by Instagram DM; the post goes to the top of the plan's
+ * @bendplaypassport by Instagram DM; the post goes to the top of the plan's
  * Instagram list, marked suggested_by. A suggestion only raises priority:
  * the post still passes every rule a found post passes (likes showing and
  * over the floor, the page's own content, no other creator credited, no
@@ -212,25 +212,25 @@ export function dmAlert(
     listing: {
       key: "news:suggestions:dm",
       subject: "Couldn't read your Instagram DMs",
-      head: "The daily read of your DMs to @park_roulette couldn't list your thread, so no new suggestions came in today. It tries again tomorrow.",
+      head: "The daily read of your DMs to @bendplaypassport couldn't list your thread, so no new suggestions came in today. It tries again tomorrow.",
       every: ALERT_EVERY_MINUTES,
     },
     unreadable: {
       key: "news:suggestions:dm-unreadable",
       subject: "Some of your DM'd posts can't be read",
-      head: `Meta wouldn't show ${n} of your DMs to @park_roulette for 3 days in a row. They're tried daily for up to a week, then dropped, and you'll get one more email if that happens.`,
+      head: `Meta wouldn't show ${n} of your DMs to @bendplaypassport for 3 days in a row. They're tried daily for up to a week, then dropped, and you'll get one more email if that happens.`,
       every: 60,
     },
     lost: {
       key: "news:suggestions:dm-lost",
       subject: "Some of your DM'd posts couldn't be read",
-      head: `${n} of your DMs to @park_roulette couldn't be read after a week, so they won't reach the newsletter. Meta only shows the most recent messages in a thread. Please re-send any you still want in the Parents' corner.`,
+      head: `${n} of your DMs to @bendplaypassport couldn't be read after a week, so they won't reach the newsletter. Meta only shows the most recent messages in a thread. Please re-send any you still want in the Parents' corner.`,
       every: 60,
     },
     unlisted: {
       key: "news:suggestions:dm-unlisted",
       subject: "Some of your DM'd posts were never read",
-      head: `Meta stopped listing ${n} of your DMs to @park_roulette before they could be read, so they won't reach the newsletter. Please re-send any you still want in the Parents' corner.`,
+      head: `Meta stopped listing ${n} of your DMs to @bendplaypassport before they could be read, so they won't reach the newsletter. Please re-send any you still want in the Parents' corner.`,
       every: 60,
     },
     permissions: {

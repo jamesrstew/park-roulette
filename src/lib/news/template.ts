@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import { ageTags } from "@/lib/events/ages";
 import type { Catalog } from "./catalog";
 import {
@@ -9,7 +10,7 @@ import type { ForecastDay, Issue } from "./issue";
 import { longDate, shortDay } from "./time";
 
 /**
- * THE email template for Bend Playground Passport: issue JSON in, HTML and
+ * THE email template for Bend Play Passport: issue JSON in, HTML and
  * plain text out. All styling lives in this file (the crayon palette and
  * table layout from the first mockup), so a designer can rework it without
  * touching the pipeline. Pure: no server imports.
@@ -18,7 +19,8 @@ import { longDate, shortDay } from "./time";
  * HTML.
  */
 
-export const NEWS_NAME = "Bend Playground Passport";
+/** The email's name: the brand itself (lib/brand.ts). */
+export const NEWS_NAME = BRAND_NAME;
 
 /**
  * Every subject starts "This weekend: " (James, December 2026). Code adds
@@ -856,9 +858,9 @@ function footer(v: View): string {
     .filter(Boolean)
     .join(" &middot; ");
   return `<tr><td class="px txt-soft" style="padding:20px 32px 8px 32px; font-family:${BODY}; font-size:13px; line-height:20px; color:${C.soft}; text-align:center;">
-You're getting ${esc(NEWS_NAME)} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.<br>
+You're getting ${esc(NEWS_NAME)} because you signed up at ${esc(new URL(v.site).host)} and confirmed your email. Every Thursday morning.<br>
 ${esc(TEXTS_CROSS_SELL.lead)} ${a(`${v.site}${TEXTS_CROSS_SELL.path}`, TEXTS_CROSS_SELL.text)}.<br>
-Park Roulette is free and never sells your data.<br>
+${esc(NEWS_NAME)} is free and never sells your data.<br>
 ${links}<br>
 True Craft Ventures LLC${v.postal ? ` &middot; ${esc(v.postal)}` : ""}
 </td></tr>`;
@@ -1014,9 +1016,9 @@ export function renderText(issue: Issue, o: RenderOptions): string {
     `${SPONSOR_BLOCK.body} ${SPONSOR_BLOCK.reply}`,
     "",
     "--",
-    `You're getting ${NEWS_NAME} because you signed up at parkroulette.quest and confirmed your email. Every Thursday morning.`,
+    `You're getting ${NEWS_NAME} because you signed up at ${new URL(v.site).host} and confirmed your email. Every Thursday morning.`,
     `${TEXTS_CROSS_SELL.lead} ${TEXTS_CROSS_SELL.text}: ${v.site}${TEXTS_CROSS_SELL.path}`,
-    "Park Roulette is free and never sells your data.",
+    `${NEWS_NAME} is free and never sells your data.`,
   );
   if (v.unsubscribeUrl) out.push(`Unsubscribe: ${v.unsubscribeUrl}`);
   out.push(`View online: ${v.site}/newsletter/${v.date}`);
@@ -1077,7 +1079,7 @@ function shortMail(o: {
     ...(o.smallLink
       ? [`${o.smallLink.lead} ${o.smallLink.text}: ${o.smallLink.href}`, ""]
       : []),
-    "James, Park Roulette",
+    `James, ${NEWS_NAME}`,
     `True Craft Ventures LLC${postalOnly(o.postalAddress) ? `, ${postalOnly(o.postalAddress)}` : ""}`,
   ].join("\n");
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(o.subject)}</title></head>
@@ -1092,7 +1094,7 @@ ${o.button ? `<div style="margin:16px 0;">${button(o.button.href, o.button.text,
 ${o.small ? para(esc(o.small), ` color:${C.soft}; font-size:14px;`) : ""}
 ${o.quietLink ? para(`${esc(o.quietLink.lead)} ${a(o.quietLink.href, o.quietLink.text)}.`, ` color:${C.soft}; font-size:14px;`) : ""}
 ${o.smallLink ? para(`${esc(o.smallLink.lead)} ${a(o.smallLink.href, o.smallLink.text)}`, ` color:${C.soft}; font-size:14px;`) : ""}
-${para(`James, ${a(o.site, "Park Roulette")}`)}
+${para(`James, ${a(o.site, NEWS_NAME)}`)}
 </td></tr>
 <tr><td style="padding:14px 8px; font-family:${BODY}; font-size:12px; line-height:18px; color:${C.soft}; text-align:center;">True Craft Ventures LLC${postalOnly(o.postalAddress) ? ` &middot; ${esc(postalOnly(o.postalAddress) ?? "")}` : ""}</td></tr>
 </table></td></tr></table></body></html>`;

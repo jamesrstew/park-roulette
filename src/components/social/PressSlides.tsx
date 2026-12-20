@@ -1,3 +1,4 @@
+import { BRAND_NAME } from "@/lib/brand";
 import type { ReactNode } from "react";
 import { WheelArt } from "@/components/me/brand-art";
 import { CRAYONS } from "@/lib/crayons";
@@ -359,7 +360,7 @@ function Brand() {
       }}
     >
       <WheelArt size={64} />
-      <span>Park Roulette</span>
+      <span>{BRAND_NAME}</span>
     </div>
   );
 }

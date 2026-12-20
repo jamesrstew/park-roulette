@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Satori (next/og) draws plain <img>. */
 /**
- * Parents' corner: a faithful X post card for the Bend Playground Passport
+ * Parents' corner: a faithful X post card for the Bend Play Passport
  * email. Pure JSX + inline styles + inline SVG for next/og ImageResponse
  * (Satori). SVG helpers are plain functions (xLogo(), heart(), ...), never
  * JSX components, because Satori needs that.

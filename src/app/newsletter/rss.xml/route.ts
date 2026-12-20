@@ -7,7 +7,7 @@ import { SITE_URL } from "@/lib/site";
 const x = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** RSS for Bend Playground Passport: every issue that went out. */
+/** RSS for Bend Play Passport: every issue that went out. */
 export async function GET() {
   await connection();
   const issues = await sentIssues(50);

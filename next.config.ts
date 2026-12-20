@@ -1,5 +1,20 @@
 import type { NextConfig } from "next";
 
+/** The site's own address (lib/site.ts SITE_URL, read here at build). */
+const SITE_ORIGIN = (
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://parkroulette.quest"
+).replace(/\/$/, "");
+const SITE_HOST = new URL(SITE_ORIGIN).host;
+/** Every host of ours that should land on the site's own host. */
+const OTHER_HOSTS = [
+  "parkroulette.quest",
+  "www.parkroulette.quest",
+  "bendplaypassport.com",
+  "www.bendplaypassport.com",
+  "bendplaygroundpassport.com",
+  "www.bendplaygroundpassport.com",
+];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   // Card renderers read fonts from public/fonts with readFile, which the
@@ -39,6 +54,17 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Bend Play Passport (lib/brand.ts): every other host we own sends
+      // its pages to the site's own host, path and query kept. Inert until
+      // NEXT_PUBLIC_SITE_URL names the new domain (it skips the site's own
+      // host). Never /api: webhooks (Twilio, Resend, Meta) and the
+      // routines post to parkroulette.quest and must not be redirected.
+      ...OTHER_HOSTS.filter((h) => h !== SITE_HOST).map((host) => ({
+        source: "/:path((?!api/).*)",
+        has: [{ type: "host" as const, value: host }],
+        destination: `${SITE_ORIGIN}/:path`,
+        permanent: true,
+      })),
       // Issues moved to /newsletter before issue 1; a 308 keeps old links.
       {
         source: "/news/issues/:path*",

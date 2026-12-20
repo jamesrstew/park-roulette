@@ -109,7 +109,7 @@ export type ReelReport = {
   previous?: string[];
   /**
    * A publish that never answered, and whose container's state couldn't
-   * be read: it may be up. Never resent (check @park_roulette).
+   * be read: it may be up. Never resent (check @bendplaypassport).
    */
   unconfirmed?: boolean;
   /** Why it was skipped (the admin's chip). */

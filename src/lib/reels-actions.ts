@@ -188,7 +188,7 @@ export async function linkReel(input: {
     );
     if (!hit)
       throw new UserError(
-        "We couldn't find that reel in our last 100 posts. Is it a reel from @park_roulette?",
+        "We couldn't find that reel in our last 100 posts. Is it a reel from @bendplaypassport?",
       );
     const at = hit.timestamp ? new Date(hit.timestamp) : null;
     const done = await setReelMedia(
@@ -250,5 +250,5 @@ export async function retryReelPostAction(
 
 const retryWords = (e: Error) =>
   /may already be up/.test(e.message)
-    ? "Check @park_roulette first. It may already be up."
+    ? "Check @bendplaypassport first. It may already be up."
     : "This one can't go again. Next week's will.";

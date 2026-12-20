@@ -1,5 +1,5 @@
 /**
- * Sample Bend Playground Passport issues in the friend voice
+ * Sample Bend Play Passport issues in the friend voice
  * (docs/voice.md, "The Thursday email tells the weekend as one plan"),
  * rendered as the email's HTML and text, for review before a voice change
  * ships. Illustrative copy, never sent.

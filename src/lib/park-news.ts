@@ -2,6 +2,7 @@
  * Park news by email: the words people agree to, and email helpers.
  * Pure (no server imports), so the browser and tests can use it too.
  */
+import { BRAND_NAME } from "@/lib/brand";
 
 /** Bump the version whenever the words people see change. */
 export const CONSENT_VERSION = "email-2026-11-21";
@@ -52,11 +53,12 @@ export function emailConsentVersionFor(source: string): string {
 /**
  * The glossary (one set of names everywhere): the umbrella is "the weekly
  * park picks" ("Park picks" as a card title); the email is "Bend
- * Playground Passport" ("the weekly email" only where a short label is
+ * Play Passport" ("the weekly email" only where a short label is
  * needed, never just "Passport", which is the stamps tab); the text is
  * "Weekend Pick" (its carrier name is "Park Roulette Weekend Pick").
  */
-export const NEWS_NAME = "Bend Playground Passport";
+/** The email's name: the brand itself (lib/brand.ts). */
+export const NEWS_NAME = BRAND_NAME;
 export const TEXTS_NAME = "Weekend Pick";
 
 export const PARK_NEWS = {
@@ -77,7 +79,7 @@ export const PARK_NEWS = {
   on: "Every Thursday morning.",
   /** An address this account asked to connect, link not tapped yet. */
   connecting: "Waiting for you to connect this email (check your inbox).",
-  off: "Bend Playground Passport: the weekend forecast, a park to try and a warm backup, Thursday mornings.",
+  off: "Bend Play Passport: the weekend forecast, a park to try and a warm backup, Thursday mornings.",
 } as const;
 
 /** Lowercased and trimmed, or null if it doesn't look like an email. */

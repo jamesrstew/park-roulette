@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Satori (next/og) draws plain <img>. */
 /**
- * Parents' corner: a TikTok video tile for the Bend Playground Passport email.
+ * Parents' corner: a TikTok video tile for the Bend Play Passport email.
  * The video's thumbnail (copied into our Blob store at draft time, passed in
  * as a data URL), cropped to 4:5 (default) or 9:16, with a centered play
  * button and a bottom bar holding the TikTok logo and the @handle.

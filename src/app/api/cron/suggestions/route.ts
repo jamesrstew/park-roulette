@@ -3,7 +3,7 @@ import { bearerOk } from "@/lib/news/tokens";
 
 /**
  * Daily (vercel.json, 3:05 am Pacific in winter, before Thursday's 4:30
- * am plan): read the posts James shared with @park_roulette by Instagram
+ * am plan): read the posts James shared with @bendplaypassport by Instagram
  * DM into news_ig_suggestions (lib/news/suggestions.ts). The only reader
  * of the inbox: Meta takes 2 to 13 seconds a message, far more than the
  * plan can wait, so the reading happens here, stored one message at a

@@ -471,7 +471,7 @@ export const METRICS: readonly MetricDef[] = [
     "Instagram and Facebook",
     "flow",
     IG,
-    "Visits to @park_roulette.",
+    "Visits to @bendplaypassport.",
   ),
   m(
     "ig_link_taps",

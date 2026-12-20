@@ -672,7 +672,7 @@ async function safeToPublish(
     tellEcho(
       e.post,
       "photo flagged",
-      `A photo was flagged after an earlier publish of its Story (${label(e, i)}) didn't answer. Check @park_roulette's Stories and delete it if it's up.`,
+      `A photo was flagged after an earlier publish of its Story (${label(e, i)}) didn't answer. Check @bendplaypassport's Stories and delete it if it's up.`,
     );
   notes.push(`${e.post.id}: echo ${label(e, i)} skipped (photo flagged)`);
   return false;
@@ -857,7 +857,7 @@ async function resolveFrame(
       tellEcho(
         e.post,
         "unclear",
-        `Publishing ${label(e, i)} didn't answer and its status still can't be read. Check @park_roulette: it may or may not be up.${sentLine(e)}`,
+        `Publishing ${label(e, i)} didn't answer and its status still can't be read. Check @bendplaypassport: it may or may not be up.${sentLine(e)}`,
       );
     }
     return "stop";

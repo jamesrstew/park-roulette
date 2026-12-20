@@ -1092,7 +1092,9 @@ describe("the template", () => {
     );
     expect(SPONSOR_BLOCK.webEmail).toBe("hello@parkroulette.quest");
     // The footer no longer promises "no ads" (a sponsor slot is coming).
-    expect(html).toContain("Park Roulette is free and never sells your data.");
+    expect(html).toContain(
+      "Bend Play Passport is free and never sells your data.",
+    );
     expect(html + text).not.toMatch(/no ads/i);
     expect(JSON.stringify(SPONSOR_BLOCK)).not.toMatch(/feature|\u2014/i);
   });

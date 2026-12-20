@@ -64,7 +64,7 @@ export const explorers = pgTable(
     emailOptIn: boolean("email_opt_in").notNull().default(false),
     /**
      * Set when they tap the link in our confirmation email (double opt-in).
-     * Only confirmed addresses get Bend Playground Passport.
+     * Only confirmed addresses get Bend Play Passport.
      */
     emailConfirmedAt: timestamp("email_confirmed_at", { withTimezone: true }),
     /**
@@ -419,7 +419,7 @@ export const contactConsents = pgTable(
 );
 
 /**
- * Who gets Bend Playground Passport: one row per address, with or without
+ * Who gets Bend Play Passport: one row per address, with or without
  * an account (the footer and /newsletter sign people up signed out).
  * Single opt-in: a sign-up is confirmed at once and gets the email
  * (pending rows are only from before, and were carried over by migration
@@ -546,7 +546,7 @@ export const emailConfirmations = pgTable(
 );
 
 /**
- * One row per Thursday issue of Bend Playground Passport. The writer posts
+ * One row per Thursday issue of Bend Play Passport. The writer posts
  * a draft; the sender re-validates it and sends it, or skips the week.
  * Only `sent` issues are public (/newsletter/<date>) and only they count
  * as history for cooldowns and repeats.

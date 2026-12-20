@@ -80,7 +80,7 @@ export default function PrivacyPage() {
           <li>
             <b>Your email</b>, only if you sign up for the weekly email (see{" "}
             <a href="#park-news" className="underline">
-              Bend Playground Passport and Weekend Pick
+              Bend Play Passport and Weekend Pick
             </a>
             ). No account needed.
           </li>
@@ -329,9 +329,9 @@ export default function PrivacyPage() {
             anything from Instagram.
           </li>
           <li>
-            <b>Our Instagram account</b> (@park_roulette): when we offer it, if
-            you comment PARK on one of our posts or reply PICK to our Story, we
-            send you one direct message with a link to sign up. To do that we
+            <b>Our Instagram account</b> (@bendplaypassport): when we offer it,
+            if you comment PARK on one of our posts or reply PICK to our Story,
+            we send you one direct message with a link to sign up. To do that we
             read comments on our own posts and replies to our own Stories
             through Instagram&apos;s tools, and we keep only Instagram&apos;s
             ids for the comment or message (so we never send two), for our reply
@@ -350,7 +350,7 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="Bend Playground Passport and Weekend Pick" id="park-news">
+      <Section title="Bend Play Passport and Weekend Pick" id="park-news">
         <p>
           If you choose to, you can give us your email for Bend Playground
           Passport: weekly park picks for the forecast, closures and indoor

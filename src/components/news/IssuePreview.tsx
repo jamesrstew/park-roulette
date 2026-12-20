@@ -11,7 +11,7 @@ import {
  * The issue's link preview, 1200 x 630 (iMessage shows a landscape image
  * this size large, full width). Drawn from the frozen issue only:
  *
- *   top band   the "Bend Playground Passport" wordmark and the date
+ *   top band   the "Bend Play Passport" wordmark and the date
  *   left 640   the featured park's photo, its credit drawn on at 22 px
  *   right 560  the crayon weather card, Saturday and Sunday, highs 64+ px
  *
@@ -207,7 +207,7 @@ export function IssuePreview({ dateLabel, days, photo, title }: PreviewInput) {
             }}
           />
           <div style={{ display: "flex", position: "relative" }}>
-            Bend Playground Passport
+            Bend Play Passport
           </div>
         </div>
         <div style={{ display: "flex", fontSize: 42, color: SOFT }}>

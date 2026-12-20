@@ -478,7 +478,7 @@ describe.skipIf(!local)(
       expect(p.status).toBe("failed");
       expect(p.report.unconfirmed).toBe(true);
       expect(reelAlerts().at(-1)!.text).toMatch(
-        /Check @park_roulette first. Don't resend./,
+        /Check @bendplaypassport first. Don't resend./,
       );
       await expect(reels.rescheduleReel(WEEK)).rejects.toThrow(
         /may already be up/,

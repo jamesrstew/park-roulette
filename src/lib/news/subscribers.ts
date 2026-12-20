@@ -35,7 +35,7 @@ import {
 import { alertLater } from "@/lib/alerts";
 
 /**
- * Who gets Bend Playground Passport (email_subscribers): single opt-in
+ * Who gets Bend Play Passport (email_subscribers): single opt-in
  * with a welcome email, with or without an account, and every way of stopping. One live row per
  * address. Signing up never reveals whether an address is already on the
  * list: the reply, and its timing, are the same (the email goes out after

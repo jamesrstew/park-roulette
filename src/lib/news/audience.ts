@@ -6,7 +6,7 @@ import type { Recipient } from "./chunks";
 import { stopByAddress, type Tx } from "./subscribers";
 
 /**
- * Who Bend Playground Passport goes to, in one place: confirmed rows in
+ * Who Bend Play Passport goes to, in one place: confirmed rows in
  * email_subscribers (with or without an account), one per address. The
  * sender, /admin and the webhook only use the functions here (and
  * stopByAddress); nothing else joins subscribers to explorers.

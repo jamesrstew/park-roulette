@@ -324,7 +324,7 @@ export async function upsertAutoReel(
     if (!canReplace(post, { now: !!o.publishAt }))
       throw new ReelPostError(
         reelReport(post!.report).unconfirmed
-          ? `this week's reel post (${post!.id}) may already be up (its publish never answered): check @park_roulette first. Don't resend.`
+          ? `this week's reel post (${post!.id}) may already be up (its publish never answered): check @bendplaypassport first. Don't resend.`
           : `this week's reel post (${post!.id}) is ${post!.status}, so it can't be replaced${neverWentOut(post!) ? " (add --at now to send a new one)" : ""}`,
       );
     const r = await writeReel(tx, o, true);
@@ -446,7 +446,7 @@ export async function rescheduleReel(
     if (!canReschedule(post))
       throw new ReelPostError(
         reelReport(post.report).unconfirmed
-          ? `this week's reel post (${post.id}) may already be up (its publish never answered): check @park_roulette first. Don't resend.`
+          ? `this week's reel post (${post.id}) may already be up (its publish never answered): check @bendplaypassport first. Don't resend.`
           : `this week's reel post (${post.id}) is ${post.status}${hasReel(post.body) ? "" : " with no reel"}: only one that never went out, with its reel, can go again`,
       );
     const rep = reelReport(post.report);

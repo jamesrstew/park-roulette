@@ -25,7 +25,7 @@ import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Bend Playground Passport: a free weekly playground email",
+    absolute: "Bend Play Passport: a free weekly playground email",
   },
   description:
     "Every Thursday morning: the weekend forecast, one Central Oregon playground to try, an indoor backup for bad weather, and park closures. Free.",

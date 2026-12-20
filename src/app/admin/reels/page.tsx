@@ -59,7 +59,7 @@ function StatusChip({ s }: { s: { label: string; color: string } }) {
 /** An automatic reel's kind (its post's slot), the list reel by default. */
 const autoKind = (k: unknown) => (isAutoKind(k) ? k : "list");
 
-/** Every reel made for @park_roulette, newest first (admins only). */
+/** Every reel made for @bendplaypassport, newest first (admins only). */
 async function Reels() {
   const me = await getMe();
   if (!me?.isAdmin || !me.trusted) notFound();

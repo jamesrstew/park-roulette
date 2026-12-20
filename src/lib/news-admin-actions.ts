@@ -26,7 +26,7 @@ export type NewsSwitch =
   | "seasonDraws";
 
 /**
- * /admin's two switches for Bend Playground Passport: the kill switch
+ * /admin's two switches for Bend Play Passport: the kill switch
  * (the sender sends nothing, even mid-send) and dry run (each issue goes
  * only to ALERT_EMAIL). Admins signed in with a code only.
  */

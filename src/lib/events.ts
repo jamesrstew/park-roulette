@@ -26,7 +26,7 @@ export const EVENTS = {
   parkFix: "Park fix",
   reportSent: "Report sent",
   installed: "Installed",
-  /** Bend Playground Passport, with a `source` (footer, newsletter, ...). */
+  /** Bend Play Passport, with a `source` (footer, newsletter, ...). */
   emailSignup: "Email signup",
   /** Weekend texts, with a `source`. */
   textSignup: "Text signup",
