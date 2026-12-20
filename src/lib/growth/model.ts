@@ -133,11 +133,11 @@ export const METRICS: readonly MetricDef[] = [
   ),
   m(
     "arrived_bpp",
-    "Came through BendPlayPassport.com",
+    "Arrived from BendPlayPassport.com",
     "Visitors",
     "flow",
     `${VERCEL} (Arrived event)`,
-    "Landings through BendPlayPassport.com or bendplaygroundpassport.com (typed, or a link printed on a post), once per browser session. The bio link at /social counts as Instagram instead.",
+    "Landings from BendPlayPassport.com or BendPlaygroundPassport.com (typed, or a link printed on a post), once per browser session; typed visits also count in Direct or unknown. The bio link (/social) counts under Arrived from our posts.",
   ),
   m(
     "email_clicks",
