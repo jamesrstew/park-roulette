@@ -136,3 +136,32 @@ export function CrayonStick({
     </svg>
   );
 }
+
+/**
+ * Bend Play Passport's mark (James, December 21, 2026): the profile
+ * picture without its word, a cream disc in a yellow ring with the Three
+ * Sisters in green crayon. The wheel stays Park Roulette's.
+ */
+export function MountainMark({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100">
+      <circle cx={50} cy={50} r={48} fill="#f7c933" />
+      <circle
+        cx={50}
+        cy={50}
+        r={37}
+        fill={PAPER}
+        stroke={INK}
+        strokeWidth={4.5}
+      />
+      <path
+        d="M22 64 L34 46 L42 56 L52 34 L62 54 L69 45 L79 64"
+        fill="none"
+        stroke="#3aa35b"
+        strokeWidth={7.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

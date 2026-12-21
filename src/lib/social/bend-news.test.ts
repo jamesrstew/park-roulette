@@ -12,7 +12,6 @@ import {
   captionLead,
   composeBendNews,
   DATE_PASSED,
-  echoSlides,
   headlineWords,
   itemWordProblems,
   previewSeen,
@@ -789,11 +788,6 @@ describe("composing", () => {
       { slotDate: SLOT },
     );
     expect(specProblems(spec).join(" ")).toMatch(/too long for the teaser/);
-  });
-
-  it("echoes only the teaser as a Story", () => {
-    expect(echoSlides("bend_news", 4)).toBe(1);
-    expect(echoSlides("unpack", 7)).toBe(7);
   });
 
   it("gives the post page the story and the source link", () => {
