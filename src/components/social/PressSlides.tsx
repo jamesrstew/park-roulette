@@ -1,6 +1,6 @@
 import { BRAND_NAME } from "@/lib/brand";
 import type { ReactNode } from "react";
-import { WheelArt } from "@/components/me/brand-art";
+import { MountainMark } from "@/components/me/brand-art";
 import { CRAYONS } from "@/lib/crayons";
 import { STORY } from "@/lib/social/model";
 import type { PressPost } from "@/lib/social/press";
@@ -359,7 +359,7 @@ function Brand() {
         color: SOFT,
       }}
     >
-      <WheelArt size={64} />
+      <MountainMark size={64} />
       <span>{BRAND_NAME}</span>
     </div>
   );

@@ -22,7 +22,6 @@ import {
   HASHTAGS,
   MAX_HASHTAGS,
   OVERLAP_LIMIT,
-  type PostKind,
   type PostSpec,
   type SlideSpec,
   SENTENCE_MAX_WORDS,
@@ -1206,14 +1205,6 @@ export function composeBendNews(
     modelText: ourWords(story),
     facts: { news: facts, parks: [], events: [], venues: [], issue: null },
   };
-}
-
-/**
- * How many of a post's slides its Story echo draws: a news post echoes
- * its teaser only.
- */
-export function echoSlides(kind: PostKind | string, slides: number): number {
-  return kind === "bend_news" ? Math.min(1, slides) : slides;
 }
 
 // --- Validating (with the network through deps) ----------------------------------

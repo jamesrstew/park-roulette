@@ -23,7 +23,6 @@ import { fetchPageHtml } from "../src/lib/news/fetcher";
 import {
   BendNewsDraft,
   composeBendNews,
-  echoSlides,
   hostOf,
   validateBendNews,
 } from "../src/lib/social/bend-news";
@@ -157,7 +156,7 @@ async function draw(spec: PostSpec, dir: string, prefix: string) {
       join(dir, `${prefix}slide-${i + 1}.png`),
       await slidePng(spec.slides, i, null),
     );
-  for (let i = 0; i < echoSlides("bend_news", spec.slides.length); i++)
+  for (let i = 0; i < spec.slides.length; i++)
     await writeFile(
       join(dir, "story", `${prefix}slide-${i + 1}.png`),
       await slidePng(spec.slides, i, null, "story"),

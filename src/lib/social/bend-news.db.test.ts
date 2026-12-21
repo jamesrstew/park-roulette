@@ -16,7 +16,7 @@ import type { PostSpec } from "./model";
  * Bend family news against a real (local) Postgres: the hand-in, the
  * switch, the Monday re-check (story, then backups), the missing-post
  * alerts, and the whole publisher path (gate, redraw, container, publish,
- * Facebook, the one-frame Story echo). Opt-in: set TEST_DATABASE_URL.
+ * Facebook, the Story echo: one frame per slide). Opt-in: set TEST_DATABASE_URL.
  * Pages, rendering, Blob and Meta are stubs.
  */
 const URL_ = process.env.TEST_DATABASE_URL ?? "";
@@ -594,16 +594,18 @@ describe.skipIf(!local)("Bend family news, against Postgres", () => {
     );
   });
 
-  it("dry run: the gate, then the preview, and a one-frame Story echo", async () => {
+  it("dry run: the gate, then the preview, and a Story frame per slide", async () => {
     await queued();
     const r = await store.runSocial(MONDAY, { newsFetch: fetchStub });
     expect(r.notes.join(" ")).toMatch(/1: dry run/);
     const [row] = await q(
-      "select status, echo_status, echo_frames from social_posts",
+      "select status, echo_status, echo_frames, spec from social_posts",
     );
     expect(row.status).toBe("dry_run");
-    expect(echoes).toEqual([0]);
-    expect((row.echo_frames as unknown[]).length).toBe(1);
+    const n = (row.spec as { slides: unknown[] }).slides.length;
+    expect(n).toBeGreaterThan(1);
+    expect(echoes).toEqual([...Array(n).keys()]);
+    expect((row.echo_frames as unknown[]).length).toBe(n);
   });
 
   it("live: a changed story gives way to a backup, then container, publish and Facebook", async () => {

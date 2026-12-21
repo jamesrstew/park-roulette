@@ -12,7 +12,6 @@ import {
   captionLead,
   composeBendNews,
   DATE_PASSED,
-  echoSlides,
   headlineWords,
   itemWordProblems,
   previewSeen,
@@ -791,10 +790,28 @@ describe("composing", () => {
     expect(specProblems(spec).join(" ")).toMatch(/too long for the teaser/);
   });
 
-  it("echoes only the teaser as a Story", () => {
-    expect(echoSlides("bend_news", 4)).toBe(1);
-    expect(echoSlides("unpack", 7)).toBe(7);
-  });
+  it("draws every slide as a Story frame with the bands above and below the card bare", async () => {
+    const sharp = (await import("sharp")).default;
+    const { slidePng } = await import("./render");
+    const spec = composeBendNews(item(), { slotDate: SLOT });
+    for (const [i, s] of spec.slides.entries()) {
+      const png = await slidePng(spec.slides, i, null, "story");
+      const meta = await sharp(png).metadata();
+      expect([meta.width, meta.height]).toEqual([1080, 1920]);
+      for (const [top, height] of [
+        [0, 190],
+        [1634, 286],
+      ]) {
+        const band = await sharp(png)
+          .extract({ left: 0, top, width: 1080, height })
+          .png()
+          .toBuffer();
+        const stats = await sharp(band).stats();
+        for (const c of stats.channels.slice(0, 3))
+          expect(c.max - c.min, `${s.t} rows ${top}+`).toBeLessThanOrEqual(2);
+      }
+    }
+  }, 60_000);
 
   it("gives the post page the story and the source link", () => {
     const spec = composeBendNews(item(), { slotDate: SLOT });

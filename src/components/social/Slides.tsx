@@ -11,7 +11,7 @@
 
 import { BRAND_NAME } from "@/lib/brand";
 import type { ReactNode } from "react";
-import { WheelArt } from "@/components/me/brand-art";
+import { MountainMark } from "@/components/me/brand-art";
 import { WeatherGlyph, type WeatherIcon } from "@/components/news/WeatherCard";
 import { ALIASES, DRAWINGS } from "@/components/icons/drawings";
 import { compile, type Mark } from "@/components/icons/kit";
@@ -336,10 +336,11 @@ export function Frame({
           color: SOFT,
         }}
       >
-        <WheelArt size={64} />
+        <MountainMark size={64} />
         <span>{BRAND_NAME}</span>
       </div>
-      {page ? (
+      {/* A Story has Instagram's own progress bars: no page count. */}
+      {page && !story ? (
         <div
           style={{
             position: "absolute",

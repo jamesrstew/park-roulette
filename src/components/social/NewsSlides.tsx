@@ -51,6 +51,9 @@ import {
 
 type Where = { page?: { n: number; of: number }; story?: boolean };
 
+/** The close's tap line on a Story frame, where the account name sits up top. */
+export const STORY_TAP = "Tap our name up top";
+
 const MARKER = "rgba(247, 201, 51, 0.85)";
 
 function Icon({ name, size }: { name: string; size: number }) {
@@ -690,7 +693,8 @@ export function NewsCloseSlide({
             color: CRAYONS.red,
           }}
         >
-          {s.tap}
+          {/* A handle in a Story can't be tapped; our name up top can. */}
+          {story ? STORY_TAP : s.tap}
         </div>
       </div>
       <Gap min={SPACE.xl} />
