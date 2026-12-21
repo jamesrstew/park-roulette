@@ -339,7 +339,8 @@ export function Frame({
         <MountainMark size={64} />
         <span>{BRAND_NAME}</span>
       </div>
-      {page ? (
+      {/* A Story has Instagram's own progress bars: no page count. */}
+      {page && !story ? (
         <div
           style={{
             position: "absolute",

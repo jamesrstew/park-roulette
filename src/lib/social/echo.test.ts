@@ -119,7 +119,7 @@ describe("Story echo frames: layout", () => {
     expect(f.height - f.content.top - f.content.bottom).toBe(
       STORY_CONTENT.height,
     );
-    // The footer (the 64 px wheel and "Park Roulette") ends above the
+    // The footer (the 64 px mark and "Bend Play Passport") ends above the
     // reply bar (the bottom 340 px).
     expect(STORY_SAFE.bottom).toBe(1920 - 340);
     expect(f.height - f.foot).toBeLessThanOrEqual(STORY_SAFE.bottom);
